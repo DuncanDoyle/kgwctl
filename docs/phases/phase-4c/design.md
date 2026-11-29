@@ -104,7 +104,7 @@ New: `kgwctl bundle analyze <archive>`:
 **Evaluated evidence** is what this version of the command decides from. In 4c.3 that is the manifest, the recorded check report, and the listener evidence of every inventoried proxy replica. From 4c.4 it adds the inputs of each offline check. Everything else is shown in coverage and listed as "not evaluated by this version".
 
 The gap rule is **deliberately conservative** *(our call)*: it doesn't try to attribute a failure to the evidence it affects. A **gap** is any of:
-- any record in the manifest whose status is not `ok`: items (including the proxy inventory and install detection), collectors and replicas, whatever produced them, including collectors left out with `--skip`. `--no-endpoints` produces no record and is not a gap in 4c.3, which evaluates no endpoint evidence; it is shown in the header, and from 4c.4 a check that needs endpoints reads "could not check";
+- any record in the manifest whose status is not `ok`: items (including the proxy inventory and install detection), collectors and replicas, whatever produced them, including collectors left out with `--skip`. `--no-endpoints` produces no record and is not a gap in 4c.3, which evaluates no Envoy endpoint evidence; it is shown in the header. It only leaves out Envoy's EDS data and `clusters.txt`; Kubernetes Services and EndpointSlices are still collected (§5.1). From 4c.4, each check's offline availability follows its own inputs, so a check that reads EndpointSlices (KGWUI-023) is not affected;
 - a manifest that was cut (any omission counter above zero), truncated or a placeholder, or finalized as anything other than `complete`;
 - the check report missing, inconsistent or `incomplete`;
 - an inventoried proxy replica without a usable dump (§6.4), or whose listener section is missing, skipped or malformed;
@@ -212,7 +212,7 @@ Message-parsing checks (KGWUI-013, 015) treat an unreliable file's messages as u
 Sections in order: Bundle (header and alert), Coverage, Findings recorded at capture, Proxies, Not evaluated, and in 4c.4 Findings recomputed offline plus Differences. Each section says when it is empty. Exact wording is left to the builder within these rules.
 
 ### 6.3 JSON
-`kind: BundleAnalysis`, fields: `bundle` (format, producer, capture window, scope, alert, alertGap), `coverage` (verdict, gaps, items, collectors, omissions, exclusions, format metadata state, missing inputs for format 0), `recorded` (the saved `Check` item as written, plus its producer), `proxies` (per replica: identity, usable, reason, listeners, `routes: unknown`, `convergence: unknown`), `notEvaluated`, `recomputed` and `differences` (4c.4; absent before). Recorded and recomputed findings are never merged into one list.
+`kind: BundleAnalysis`, fields: `bundle` (format, producer, capture window, scope, alert, alertGap), `coverage` (verdict, gaps, items, collectors, omissions, `memberLimit`, exclusions, format metadata state, missing inputs for format 0), `recorded` (the saved `Check` item as written, plus its producer), `proxies` (per replica: identity, usable, reason, listeners, `routes: unknown`, `convergence: unknown`), `notEvaluated`, `recomputed` and `differences` (4c.4; absent before). Recorded and recomputed findings are never merged into one list.
 
 ### 6.4 Replica evidence rule
 A config dump is usable when it is the committed record for its path, its member is consistent, it is not truncated, and its source matches an inventoried replica by namespace, Pod and UID with identity `verified`.
@@ -230,7 +230,7 @@ Shape agreed in principle with the xdsview session (2026-11-29): additive in one
 
 The xdsview session confirmed (2026-11-29) that today's join never changes a listener's ID, name, state or error: IDs are ordinal in dump order and status comes from which state field exists. Listener-only mode keeps those fields identical to a full parse; an xdsview test pins that.
 
-**When the listener evidence counts as present.** The used listeners section exists, decoded, and every entry in it decoded. A missing section, a section that failed to decode, or any entry-level warning makes the replica a gap (§3.3). Redaction keeps the JSON type of every field the listener decode reads (names, state objects, `error_state`, addresses); credential fields keep their D-026 handling, which those fields don't include. A writer test pins it. A format-0 dump whose listener section fails to decode is a gap like any other.
+**When the listener evidence counts.** The used section must be the last listeners section in the dump, and it must have decoded. Every valid entry in it is evidence: a listener with `error_state` is a finding (§3.3) even when another entry was skipped. A skipped entry, a missing section, a section that failed to decode, or a fallback to an earlier section makes the replica's listener evidence incomplete, which is a gap (§3.3). Warnings from an earlier, replaced section don't count against the used one. Redaction keeps the JSON type of every field the listener decode reads (names, state objects, `error_state`, addresses); credential fields keep their D-026 handling, which those fields don't include. A writer test pins it. A format-0 dump whose listener section fails to decode is a gap like any other.
 
 Route joins are not decided from a bundle *(our call)*:
 - Redaction rewrites strings into placeholders. Two different values can become the same placeholder, and xdsview joins route configurations by name and compares inline and static route configurations by content (`xdsview parser/parser.go:591`). A false match would attach the wrong routes; a false mismatch would claim `rds-missing`.
@@ -298,8 +298,8 @@ Snellius designs the offline API in its bundle-mode phase; these are kgwctl's re
 
 | Sub-phase | Content | Waits on |
 |---|---|---|
-| 4c.1 | the format module: wire types, format version, metadata, legacy mapping, reconciliation, safe reader, evidence and redaction rules, fixtures; tag `v0.1.0`; kgwctl writer converts to it; register under E16; xdsview `v0.7.3` | O1 |
-| 4c.2 | bundle additions (§5.1), alert context, check-report producer, the member-count refusal; module `v0.2.0` with the new fields; pin; E16 update | 4c.1 |
+| 4c.1 | the format module: wire types, format version, member limit in the writer, metadata, legacy mapping, reconciliation, safe reader, evidence and redaction rules, fixtures; tag `v0.1.0`; kgwctl writer converts to it; register under E16; xdsview `v0.7.3` | O1 |
+| 4c.2 | bundle additions (§5.1), alert context, check-report producer; module `v0.2.0` with the new fields; pin; E16 update | 4c.1 |
 | 4c.3 | `bundle analyze`: header, coverage, recorded report, proxies; text, JSON, YAML, exit codes. Release milestone *(our call: `v0.2.0`)* | 4c.2; xdsview listener-only minor (O5) |
 | 4c.4 | writer accounting (§5.2), offline recompute and differences; a module minor and E16 update | Snellius offline API (O2) |
 

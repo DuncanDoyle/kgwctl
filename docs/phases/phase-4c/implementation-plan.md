@@ -67,7 +67,7 @@ r5, 2026-11-29. Status: draft, waiting for the owner. r2–r5 take the Codex des
 **Interfaces:** `Bundle.Missing() []string` (format 0); `func DumpEvidence(b *Bundle, replica Replica) (Dump, Reason)` per §6.4 with `EndpointsCaptured`; `func UnreliableMessages(b *Bundle, path string) bool` per §5.5.
 - [ ] Format `0` lists the inputs format `1` adds (§5.1).
 - [ ] `DumpEvidence`: not committed, inconsistent, truncated, UID mismatch, identity not verified → unusable with the reason; `--no-endpoints` → `EndpointsCaptured == false`.
-- [ ] Writer-produced fixtures with expected JSON summaries also cover: an active listener with `error_state`; an empty listener section; a missing listener section; a listener section that fails to decode; a `null` static and a `null` dynamic listener entry; two listener sections where the last fails to decode; a failed proxy inventory; a successful empty proxy list; a `--no-endpoints` bundle that is otherwise clean (exit 0).
+- [ ] Writer-produced fixtures with expected JSON summaries also cover: an active listener with `error_state`; an empty listener section; a missing listener section; a listener section that fails to decode; a `null` static and a `null` dynamic listener entry; two listener sections where the last fails to decode (gap); an earlier section with a malformed entry followed by a valid last section (no gap, exit 0 if otherwise clean); a last section with one malformed entry and one listener with `error_state` (exit 1, gap reported); a failed proxy inventory; a successful empty proxy list; a `--no-endpoints` bundle that is otherwise clean (exit 0).
 - [ ] `UnreliableMessages`: `redactions == 0` → false; message pattern hit, `findingsOmitted > 0`, missing entry or unusable footer → true; an unrelated hit → false.
 - [ ] Writer-produced fixtures with expected JSON summaries: clean, reader role only, rejected listener, dump with redactions, dump without a route section, `--no-endpoints`, a dropped oversize dump, a truncated `ok` log, identity changed, a cut manifest, `v0.1.1`.
 
@@ -108,13 +108,13 @@ r5, 2026-11-29. Status: draft, waiting for the owner. r2–r5 take the Codex des
 - [ ] R4; R5 on both sides of +5 minutes and for a negative gap (Review Focus 5).
 
 ### Task 11: Coverage and gaps
-- [ ] R6, R7: records, collectors (including `partial`), omission counters, finalization, exclusions, metadata state, unlisted and inconsistent members, `Missing()` for format 0 (Review Focus 1, 3, 4).
+- [ ] R6, R7: records, collectors (including `partial`), omission counters, `memberLimit` (test on a bounded writer-produced manifest whose dropped-item records were cut), finalization, exclusions, metadata state, unlisted and inconsistent members, `Missing()` for format 0 (Review Focus 1, 3, 4).
 - [ ] The conservative gap rule of §3.3: any non-`ok` record anywhere, a cut or placeholder manifest, the check report missing or `incomplete`, an inventoried replica without listener evidence; `notEvaluated` (before 4c.4: the offline checks, logs, stats, metrics).
 
 ### Task 12: Recorded report and proxies
 - [ ] R8, R9: the saved `Check` as written, with its `incomplete` flag and producer; resources and the check report are used even when a Pod-sourced item fails identity (Review Focus 4).
 - [ ] Pin the xdsview listener-only minor (O5).
-- [ ] R10, R11 through `DumpEvidence` and `parser.Parse` with `Options.ListenersOnly` (§6.4): listener evidence counts when the used section is the last listeners section, it decoded, and no entry-level warning; a skipped entry, a fallback to an earlier section or a missing section is a gap; `routes: unknown` and `convergence: unknown` for every replica; endpoint evidence unknown without endpoints (Review Focus 2).
+- [ ] R10, R11 through `DumpEvidence` and `parser.Parse` with `Options.ListenersOnly` (§6.4): the used section must be the last listeners section and decoded; every valid entry in it is evidence, so a listener with `error_state` is a finding even when another entry was skipped; a skipped entry, a fallback to an earlier section or a missing section is a gap; warnings from an earlier replaced section don't count; `routes: unknown` and `convergence: unknown` for every replica; endpoint evidence unknown without endpoints (Review Focus 2).
 
 ### Task 13: Command, output, exit codes, release
 **Files:** `internal/app/bundle_analyze.go`, `internal/print`, goldens, `docs/output.md`, README.
