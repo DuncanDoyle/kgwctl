@@ -6,7 +6,7 @@ Base: 7e0ef6f99a783a426e66adcbcf2a044d8f90affc
 Author: claude (Opus 5.5)
 Advisory: none
 Docs: docs/phases/phase-4c/
-Status: design — started 2026-11-29 (owner: "Start 4c")
+Status: design r5 and plan r5 written; five Codex design rounds triaged (reviews/design-codex*.md), no P1 open. Waiting for the owner: design approval and open items O1–O5 (design §13).
 
 ### Queue
 n/a
