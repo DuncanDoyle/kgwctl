@@ -83,8 +83,11 @@ One command that collects what support asks for, so nobody hand-collects it (D-0
 Analyze a support bundle without access to the cluster (D-037).
 - `bundle analyze <archive>`: the Snellius checks and xdsview per proxy replica, run on the bundle. Text and versioned JSON.
 - Coverage from `manifest.json`: absent, denied and uncollected data are reported as such, never as clean. Checks that need data over time report "could not check".
-- The `check` report from collection time stays separate from the new findings.
+- Each finding says where it comes from: the `check` report recorded at capture time, or recomputed offline from the bundle.
+- A finding that needs a hold (such as KGWUI-023's 30-second hold) is never proven by one snapshot. A matching bundle corroborates it, and the result says so.
+- `kgwctl bundle` takes optional alert context (cluster, install, finding code, alert time) and records it in `manifest.json`. A bundle captured after recovery may explain nothing about the alert; `bundle analyze` shows the gap between alert time and capture time.
 - The bundle adds EndpointSlices and namespace labels.
+- kgwctl stays capture and one-shot. A long-running exporter belongs to Snellius, not kgwctl.
 - The JSON is the input for an agent analyzer; kgwctl ships no agent.
 
 ### Phase 5 — Full analysis
