@@ -2,11 +2,11 @@
 
 ## Phase
 Phase: 4c — Bundle analysis (D-037)
-Base: n/a (recorded at phase start)
-Author: n/a
+Base: 7e0ef6f99a783a426e66adcbcf2a044d8f90affc
+Author: claude (Opus 5.5)
 Advisory: none
 Docs: docs/phases/phase-4c/
-Status: not started — the owner decides when to start it
+Status: design — started 2026-11-29 (owner: "Start 4c")
 
 ### Queue
 n/a
@@ -26,7 +26,8 @@ n/a
 - Program file: https://github.com/DuncanDoyle/kgateway-tooling/blob/main/program.md (local: `../kgateway-tooling-claude/program.md`)
 - Consumed in Phase 4b: E15 (xdsview `v0.7.1`, kgwctl#15 and #17) and the Snellius part of E7 (`v0.9.0`, kgwctl#16).
 - xdsview D-023 (owner approved 2026-11-26): downstream builds replace the kgateway module with a wrapping module under their own name. The module set passed to `provenance.Compose` is a seam a downstream build changes through `pkg/cli`. Never select claims by `Claim.Module` or `kgateway.ModuleName`; use `Resolve` and the assertions.
-- Waiting on: none to start Phase 4c. E16 (proposed, snellius#74): where the bundle-to-snapshot reader lives is agreed with Snellius in the 4c design. Phase 5 follows 4c. Phase 6 needs E7 and E15, and both are delivered.
+- Phase 4c start (2026-11-29): program read at kgateway-tooling 6bc00f9 (Component roles: kgwctl owns the bundle format, capture and redaction; Snellius owns the engine and bundle mode). Open cross-repo issues: kgwctl #19 (xdsview v0.7.3, optional bump, taken in 4c), #13 (E14), #8 (E2), #2 (E5); snellius #74 (E16, with the owner's alert-to-bundle inputs of 2026-11-29). xdsview: none.
+- Waiting on: E16 (proposed, snellius#74): where the bundle-to-snapshot reader lives is agreed with Snellius in the 4c design. Phase 5 follows 4c. Phase 6 needs E7 and E15, and both are delivered.
 - Consumers: Snellius bundle mode (E16, proposed).
 
 ## Carry-over (deferred to later phases)
