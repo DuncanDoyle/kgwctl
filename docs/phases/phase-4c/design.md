@@ -53,7 +53,7 @@ Rejected:
 - **A nested module in the kgwctl repo.** Its import path changes when kgwctl moves into kgateway-dev/kgateway (Phase 7), and Snellius would then import from the kgateway repo.
 - **Two decoders from a written spec.** Two archive readers drift, and each needs its own security fixes.
 
-The new module needs its own repo, which is a new program component (open item O1). Working name: `github.com/DuncanDoyle/kgwbundle` *(our call)*. It depends on the standard library and a YAML package only, and is Apache-2.0 like the other components.
+The new module has its own repo, `github.com/DuncanDoyle/kgwbundle` (O1, created by the owner), and is a new program component. It depends on the standard library and a YAML package only, and is Apache-2.0 like the other components.
 
 **Wire types, not collector types (DD-2).** kgwctl's `pkg/bundle` types (`Source`, `Replica`, …) use Kubernetes types (`types.UID`, `corev1.PodPhase`) and `Op` with its own text encoding. Aliasing them to a dependency-light module would either pull in Kubernetes or break downstream collector code. So `pkg/bundle` keeps its public types, `ValidatePath` and `ErrInvalidPath` unchanged (D-009). The format module defines its own wire types with plain fields (`UID string`, `Phase string`, `Operation string`). kgwctl converts at the manifest-writing boundary, and the manifest JSON stays byte-identical apart from added fields: `Op` converts through its text encoding and is omitted at zero, `omitzero` on nested structs and times is kept, and the envelope's key order and encoder settings don't change.
 
@@ -130,7 +130,7 @@ This order differs from `check`, which returns 2 for failed required access befo
 - A new command, `bundle analyze`.
 - RBAC: no new rules. The reader role already grants `namespaces`, `endpointslices` and `customresourcedefinitions` (`docs/rbac.yaml:39-52`).
 
-## 4. Format module (`kgwbundle`, working name)
+## 4. Format module (`kgwbundle`)
 
 ### 4.1 Content
 - Wire types for the manifest, item, source, replica, container, statuses, scope, install, discovery scope, window and exclusions (DD-2).
@@ -309,7 +309,7 @@ Phase 4c closes after 4c.4, not at the 4c.3 release: D-037, E16 and Phase 5 need
 Exact text wording, the internal package layout in kgwctl, and golden file names.
 
 ## 13. Open items (owner)
-- **O1.** Create the repo `DuncanDoyle/kgwbundle` (name open) as a new program component, owned by kgwctl? Needs a program decision.
+- **O1.** Decided 2026-11-29: the owner created `github.com/DuncanDoyle/kgwbundle` (public, empty). Still to do: register it as a program component owned by kgwctl.
 - **O2.** Should Snellius ship (c)+(d) as a library-only minor before bundle mode's UI, so kgwctl 4c.4 can follow sooner?
 - **O3.** Release `v0.2.0` at 4c.3 and keep Phase 4c open until 4c.4? (Default in this design.)
 - **O5.** File a `[from kgwctl]` cross-repo issue in xdsview for `Options.ListenersOnly` with per-entry listener decode and warnings for the used section (DD-4)? 4c.3 waits on that xdsview minor.
