@@ -4,9 +4,9 @@
 
 r5, 2026-11-29. Status: draft, waiting for the owner. r2–r5 take the Codex design reviews ([`reviews/design-codex.md`](reviews/design-codex.md), [`-r2`](reviews/design-codex-r2.md), [`-r3`](reviews/design-codex-r3.md), [`-r4`](reviews/design-codex-r4.md)).
 
-**Goal:** `kgwctl bundle analyze <archive>` reads a bundle offline through a shared format module, shows coverage, the recorded check report and per-replica listener evidence; `kgwctl bundle` writes a versioned format with the inputs the checks need and optional alert context; 4c.4 adds the Snellius offline recompute.
+**Goal:** `kgwctl bundle analyze <archive>` reads a bundle offline through a shared format module, shows coverage, the recorded check report and per-replica listener evidence; `kgwctl bundle` writes a versioned format with the inputs the checks need; 4c.4 adds the Snellius offline recompute.
 
-**Architecture:** the format module (`kgwbundle`, working name, design §4) holds the wire types, format metadata handling, the reconciling safe reader and the evidence and redaction rules. kgwctl's writer keeps its `pkg/bundle` collector types and converts to the wire types when it writes the manifest (DD-2). `internal/bundleview` *(new)* builds the `BundleAnalysis` view from the reader result. `internal/app/bundle_analyze.go` *(new)* is the command.
+**Architecture:** the format module (`kgwbundle`, design §4) holds the wire types, format metadata handling, the reconciling safe reader and the evidence and redaction rules. kgwctl's writer keeps its `pkg/bundle` collector types and converts to the wire types when it writes the manifest (DD-2). `internal/bundleview` *(new)* builds the `BundleAnalysis` view from the reader result. `internal/app/bundle_analyze.go` *(new)* is the command.
 
 **Tech Stack:** Go 1.26, cobra, client-go v0.36.x, Snellius v0.9.0 for 4c.1–4c.3 (the offline-API release, still to come, for 4c.4), xdsview v0.7.3, the new format module (stdlib plus a YAML package).
 
@@ -36,7 +36,6 @@ r5, 2026-11-29. Status: draft, waiting for the owner. r2–r5 take the Codex des
 2. A config dump dropped at its 64Mi cap: the replica is listed as unusable, the run exits 2 when nothing else is found.
 3. A bundle captured with only the reader role (logs and port-forward denied): exit 2 with coverage gaps, not 0.
 4. A Pod restarted during capture (identity changed, new UID): its evidence is not joined to the new Pod, while resources and the check report are still used.
-5. Alert time after capture start (clock skew or a wrong flag): a negative gap, shown as "before the alert", with no "may not explain" note.
 
 ---
 
@@ -77,7 +76,7 @@ r5, 2026-11-29. Status: draft, waiting for the owner. r2–r5 take the Codex des
 - [ ] Bump xdsview to `v0.7.3`; goldens unchanged; close kgwctl#19 with the commit.
 - [ ] File the xdsview cross-repo issue for the listener-only mode (§6.4, DD-4) after the owner's O5 decision; 4c.3 pins that xdsview minor.
 
-## Sub-phase 4c.2 — Bundle additions and alert context
+## Sub-phase 4c.2 — Bundle additions
 
 ### Task 5: Namespaces, EndpointSlices, backend Services
 **Files:** `internal/bundle/collect/workloads.go`, `internal/app/bundle_scope.go`, tests.
@@ -93,19 +92,17 @@ r5, 2026-11-29. Status: draft, waiting for the owner. r2–r5 take the Codex des
 ### Task 7: Check-report producer
 - [ ] `check/check.json` adds `producer: {kgwctl, snellius}` (additive; the `Check` golden updates).
 
-### Task 8: Alert flags
-**Files:** `internal/app/bundle.go`, tests.
-- [ ] `--alert-time` (RFC 3339), `--alert-code`, `--alert-install` (`ns/name`), `--alert-cluster`; each ≤256 printable bytes, pattern-redacted; invalid input → exit 2 before collection.
-- [ ] Manifest `alert` absent without flags; present with each set field.
+### Task 8: Removed
+Alert flags dropped (D-038); the number is kept so later task numbers don't change.
 
 ### Task 9: Module v0.2.0
-- [ ] The module's wire types and reader expose the 4c.2 fields (alert, served kinds, CRDs, producer); tag `v0.2.0`; kgwctl pins it; E16 update in the program file.
+- [ ] The module's wire types and reader expose the 4c.2 fields (served kinds, CRDs, producer); tag `v0.2.0`; kgwctl pins it; E16 update in the program file.
 
 ## Sub-phase 4c.3 — `bundle analyze`
 
 ### Task 10: View and header
 **Files:** `internal/bundleview/view.go`, `header.go`, tests.
-- [ ] R4; R5 on both sides of +5 minutes and for a negative gap (Review Focus 5).
+- [ ] R4: format version, producer, capture start and end, scope.
 
 ### Task 11: Coverage and gaps
 - [ ] R6, R7: records, collectors (including `partial`), omission counters, `memberLimit` (test on a bounded writer-produced manifest whose dropped-item records were cut), finalization, exclusions, metadata state, unlisted and inconsistent members, `Missing()` for format 0 (Review Focus 1, 3, 4).

@@ -305,3 +305,12 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 - Checks that need data over time cannot decide from a bundle, and convergence stays `unknown` (E14).
 - An agent analyzer reads the `bundle analyze` JSON. kgwctl ships no agent; logs in a bundle are untrusted input for any agent.
 - Phase numbers 5–7 stay the same.
+
+## D-038 — No alert context in bundles (2026-11-29, phase 4c design) — decided by the owner 2026-11-29 (owner request, Codex consulted)
+**Context:** The Phase 4c design (r5) added `--alert-time`, `--alert-code`, `--alert-install` and `--alert-cluster` to `kgwctl bundle`. kgwctl only copied them into `manifest.json`, and `bundle analyze` showed them with the alert-to-capture gap and a note from +5 minutes. They changed nothing that is collected or found.
+**Decision:** Drop the alert flags, the manifest `alert` field, the JSON `alert` and `alertGap` fields and the 5-minute note. The header keeps the capture start and end.
+**Alternatives:** Keep the four flags (rejected: the operator's ticket already holds the alert, and the capture time gives the delay). One free-text field (rejected: it still needs validation, redaction and a schema field).
+**Consequences:**
+- Exit codes, coverage, the 4c.4 recompute and Snellius bundle mode don't depend on it.
+- An optional manifest field can be added later without breaking older readers; removing a shipped one could break consumers.
+- Owner input 3 on snellius#74 (show alert context in the view) is dropped.
