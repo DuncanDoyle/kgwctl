@@ -1,6 +1,8 @@
 # Phase 4c — Bundle analysis: Design
 
-r2, 2026-11-29. Author: Claude (Opus 5.5). Status: draft, waiting for the owner. r2 takes the Codex design review ([`reviews/design-codex.md`](reviews/design-codex.md), all 12 findings accepted) and three corrections from the Snellius session.
+r3, 2026-11-29. Author: Claude (Opus 5.5). Status: draft, waiting for the owner.
+- r2 took the round-1 Codex review ([`reviews/design-codex.md`](reviews/design-codex.md)) and three corrections from the Snellius session.
+- r3 takes the round-2 review ([`reviews/design-codex-r2.md`](reviews/design-codex-r2.md)). Its main change: a bundle no longer decides Envoy route joins (`rds-missing`, routes attached to listeners), because redaction can change the names the join uses (§6.4).
 
 Sources: roadmap Phase 4c, D-037, program edge E16 and Component roles (kgateway-tooling `6bc00f9`), snellius#74 with the owner's inputs of 2026-11-29, the research in `.agents-tmp/4c-research.md` (kgwctl `7e0ef6f`, Snellius `v0.9.0`, xdsview `v0.7.2`), a Codex consult on placement (`.agents-tmp/4c-reader-codex.md`) and the Snellius session's view (2026-11-29). Items marked *(our call)* are the author's choices; the owner confirms them with the design.
 
@@ -23,12 +25,13 @@ In scope:
 
 ### Anti-goals
 - No daemon, exporter or schedule in kgwctl. Continuous signals are `snellius-agent`'s (program Component roles).
-- Never report "clean" for data the bundle doesn't hold. Absent, denied, skipped, failed, truncated, excluded and out-of-scope data stay visible as such.
+- Never report "clean" for evaluated evidence the bundle doesn't hold (§3.3).
 - Never mature a hold by advancing the clock. One snapshot can't prove a finding that needs time.
 - No finding logic in kgwctl. Findings come from the Snellius engine; kgwctl renders them.
 - No AI agent in kgwctl. The JSON is the agent's input; bundle text is untrusted input for any agent.
 - No upload, hosting or authorization model in kgwctl. Bundle mode's authorization is Snellius's.
 - No change to the capture boundary: `-n` still bounds every collector (Phase 4 design §8.1), and scope exclusions stay counts.
+- No decision from a bundle that depends on a redacted value matching another value (§6.4).
 
 ## 2. Where each piece lives (DD-1)
 
@@ -40,7 +43,7 @@ kgwctl imports Snellius, so Snellius can't import the kgwctl module without a lo
 | (b) Safe archive reader | the same module | one set of archive rules; a security fix lands once |
 | (c) Bundle → `cache.Snapshot`, `collect.Snapshot`, `engine.Config` without discovery | Snellius `pkg/` | Snellius knows its engine inputs |
 | (d) Offline semantics: fixed capture time, holds "corroborated, not established", coverage → unknown | Snellius engine and health code | each rule owns what one snapshot can prove |
-| (e) xdsview per replica | xdsview for the analysis; the replica evidence rule (§6.4) written in the format module's docs | same evidence rule in both consumers |
+| (e) xdsview per replica | xdsview for the analysis; the replica evidence rule (§6.4) in the format module | same evidence rule in both consumers |
 | (f) Rendering | kgwctl: text and versioned JSON. Snellius: the UI | presentation, no finding logic |
 
 Rejected:
@@ -50,7 +53,7 @@ Rejected:
 
 The new module needs its own repo, which is a new program component (open item O1). Working name: `github.com/DuncanDoyle/kgwbundle` *(our call)*. It depends on the standard library and a YAML package only, and is Apache-2.0 like the other components.
 
-**Wire types, not collector types (DD-2).** kgwctl's `pkg/bundle` types (`Source`, `Replica`, …) use Kubernetes types (`types.UID`, `corev1.PodPhase`) and `Op` with its own text encoding. Aliasing them to a dependency-light module would either pull in Kubernetes or break downstream collector code. So `pkg/bundle` keeps its public types, `ValidatePath` and `ErrInvalidPath` unchanged (D-009). The format module defines its own wire types with plain fields (`UID string`, `Phase string`, `Operation string`) whose JSON matches today's bytes. kgwctl converts at the manifest-writing boundary. A downstream fixture that uses the typed fields, `ValidatePath` and `errors.Is(err, ErrInvalidPath)` must keep compiling.
+**Wire types, not collector types (DD-2).** kgwctl's `pkg/bundle` types (`Source`, `Replica`, …) use Kubernetes types (`types.UID`, `corev1.PodPhase`) and `Op` with its own text encoding. Aliasing them to a dependency-light module would either pull in Kubernetes or break downstream collector code. So `pkg/bundle` keeps its public types, `ValidatePath` and `ErrInvalidPath` unchanged (D-009). The format module defines its own wire types with plain fields (`UID string`, `Phase string`, `Operation string`). kgwctl converts at the manifest-writing boundary, and the manifest JSON stays byte-identical apart from added fields: `Op` converts through its text encoding and is omitted at zero, `omitzero` on nested structs and times is kept, and the envelope's key order and encoder settings don't change.
 
 Agreed with the Snellius session (2026-11-29): (c) and (d) land in Snellius's bundle-mode phase, right after its Phase 9, as its first sub-phase. Snellius estimates `v0.11.0` if Phase 9 ships as `v0.10.0` (O2). Snellius designs that API; §7 lists kgwctl's requirements only.
 
@@ -72,7 +75,7 @@ Each value is at most 256 bytes of printable text and goes through the redaction
 New: `kgwctl bundle analyze <archive>`:
 - `<archive>` is a path or `-` for stdin.
 - `-o text|json|yaml`, default text.
-- `--max-size`: cap on the uncompressed archive, default `1Gi` *(our call)*; members keep their per-kind caps (§4.3).
+- `--max-size`: cap on the uncompressed archive, default `1Gi` *(our call)*; members keep their size-class caps (§4.4).
 - It makes no Kubernetes API request and needs no kubeconfig.
 
 ### 3.2 Requirements (input → output)
@@ -81,33 +84,47 @@ New: `kgwctl bundle analyze <archive>`:
 |---|---|---|
 | R1 | A bundle from kgwctl `v0.1.x` (no format version) | Read as format `0` through a written legacy mapping. The report lists the inputs that format lacks. |
 | R2 | A bundle with a newer major format version than the reader knows | Exit 2, stdout empty, stderr: "bundle format N is newer than this kgwctl supports". |
-| R3 | A malformed or hostile archive: a link, `..`, a second root, a duplicate name, a member over its cap, a total over `--max-size`, a gzip bomb, trailing data or a second gzip stream, YAML with deep nesting or aliases | Exit 2, stdout empty, the reason on stderr. No file is written to disk. |
+| R3 | A malformed or hostile archive: a link, `..`, a second root, a duplicate name, a member over its cap, a total over `--max-size`, too many members, a gzip bomb, trailing data or a second gzip stream, YAML with deep nesting or aliases | Exit 2, stdout empty, the reason on stderr. No file is written to disk. |
 | R4 | A readable bundle | A header: format version, the kgwctl build that wrote it, capture start and end, scope (namespaces, installs, `--all-controllers`, `-n`, `--no-endpoints`), and the alert context with the gap between alert time and capture start. |
-| R5 | Alert time and capture start | The gap is shown with its sign, e.g. "captured 14m after the alert". From +5 minutes on *(our call)*, the text adds that the capture may not explain the alert. A negative gap gets no such note and is shown as "before the alert". |
-| R6 | Items and collectors with a status other than `ok` | Coverage lists each with path, status and reason, plus collector-level failures and timeouts. Scope exclusions show as counts per kind and reason. A truncated or interrupted manifest is shown with its omitted counts. |
-| R7 | An item that is `ok` but truncated, inconsistent with its member (§4.2), or whose source identity is not `verified` | Listed in coverage. Its content is not used as evidence. |
-| R8 | `check/check.json` present and usable | Its findings are shown as "recorded at capture", with the check time, its own `incomplete` flag and the producing kgwctl and Snellius versions when the bundle has them. |
+| R5 | Alert time and capture start | The gap is shown with its sign, e.g. "captured 14m after the alert". From +5 minutes on *(our call)*, the text adds that the capture may not explain the alert. A negative gap is shown as "before the alert", with no such note. |
+| R6 | Items and collectors with a status other than `ok`, omitted manifest entries, a cut or placeholder manifest | Coverage lists each with path, status and reason, collector statuses (including `partial`), the omission counters and scope exclusions per kind and reason. |
+| R7 | A Pod-sourced item (one whose source names a Pod) that is truncated, inconsistent (§4.2) or whose identity is not `verified`; any item that is truncated or inconsistent | Listed in coverage and not used as evidence. Items without a Pod source (resources, workloads, the check report) have no identity to verify. |
+| R8 | `check/check.json` committed and consistent | Its findings are shown as "recorded at capture", with the check time, its own `incomplete` flag and the producing kgwctl and Snellius versions when the bundle has them. |
 | R9 | `check/check.json` absent or not usable | Coverage says so. No recorded findings are invented. |
-| R10 | A proxy replica with a usable config dump (§6.4) | Per replica: listener states (active, warming, draining, rejected with Envoy's error details), xdsview warnings, and `rds-missing` only under §6.4's key rule. Convergence with the controller is shown as `unknown` (E14). |
-| R11 | A replica whose dump is not usable | The replica is listed with the reason. No `rds-missing` claim is made. |
+| R10 | A proxy replica with a usable config dump (§6.4) | Per replica: listener states (active, warming, draining, rejected) with Envoy's own error details. Route joins and controller convergence are shown as `unknown` (§6.4, E14). |
+| R11 | A replica in the inventory whose dump is not usable | The replica is listed with the reason. |
 | R12 | 4c.4: Snellius offline API available | Findings "recomputed offline" are shown next to the recorded ones. Hold-based codes read "corroborated, not established". Inputs the bundle lacks give "could not check". Differences are classified (§7). |
-| R13 | `-o json` or `-o yaml` | One envelope, `kind: BundleAnalysis`, in `kgwctl.kgateway.dev/v1alpha2` (additive kind, §6.3). The coverage verdict is always present, whatever the exit code. |
+| R13 | `-o json` or `-o yaml` on a readable archive | One envelope, `kind: BundleAnalysis`, in `kgwctl.kgateway.dev/v1alpha2` (additive kind, §6.3). The coverage verdict is present for exit 0, 1 and 2 alike. An unreadable archive (R2, R3) prints no envelope. |
 | R14 | Exit codes | See §3.3. |
 
 ### 3.3 Exit codes (DD-3)
 
-"Evaluated evidence" is what this version of the command analyses: the manifest, the recorded check report, the proxy dumps, and from 4c.4 the offline recompute. Checks the command doesn't evaluate (before 4c.4: all offline checks) are reported as "not evaluated by this version" and don't affect the exit code.
+**Evaluated evidence** is what this version of the command decides from. In 4c.3 that is:
+1. the manifest itself;
+2. the recorded check report;
+3. the config dump of every proxy replica in the manifest's inventory.
 
-Precedence, first match wins *(our call, same order as `check`, `internal/app/check.go:302`)*:
+From 4c.4 it adds the inputs of each offline check. Everything else (logs, stats, metrics before 4c.4) is shown in coverage but is "not evaluated by this version" and doesn't affect the exit code.
+
+A **gap** is any of:
+- a manifest that was cut (`itemsOmitted`, `replicasOmitted` or `collectorsOmitted` above zero), truncated or a placeholder, or finalized as anything other than `complete`;
+- the check report missing, not `ok`, inconsistent or `incomplete`;
+- an inventoried proxy replica without a usable dump (§6.4), for any reason, including denied port-forward;
+- a `partial`, `failed` or `timeout` status of a collector that produces evaluated evidence (`check`, `proxy-admin`), or either of them skipped with `--skip`;
+- from 4c.4: a check that reads "could not check".
+
+Scope exclusions are deliberate and are not gaps; they are shown. A route join that reads `unknown` (§6.4) is not evaluated in 4c.3, so it is not a gap.
+
+Precedence, first match wins *(our call)*:
 
 | # | Condition | Exit |
 |---|---|---|
 | 1 | The archive can't be read (R2, R3) | 2 |
-| 2 | At least one finding of severity warning or error: recorded, recomputed, or from a proxy (rejected listener, `rds-missing`). Info findings don't count, as in `check` (`internal/view/check.go:200`). 4c.4: "corroborated, not established" counts as a finding. | 1 |
-| 3 | A gap in the evaluated evidence: recorded report missing, unusable or `incomplete`; a proxy dump unusable; a collector failed or timed out; a truncated manifest; 4c.4: a check that reads "could not check" | 2 |
+| 2 | At least one finding of severity warning or error: recorded, recomputed, or a rejected listener. Info findings don't count, as in `check` (`internal/view/check.go:200`). From 4c.4, "corroborated, not established" counts. | 1 |
+| 3 | At least one gap | 2 |
 | 4 | Otherwise | 0 |
 
-Exit 0 therefore certifies: no warning or error in the evaluated evidence, and no gap in it. It never certifies checks that this version doesn't evaluate. The coverage verdict is in the JSON for every exit code.
+This order differs from `check`, which returns 2 for failed required access before counting findings (`internal/app/check.go:302`). A bundle is read after the fact: a problem it shows is the actionable answer, even when other evidence is missing. Scripts read the coverage verdict from JSON for the gaps. Exit 0 certifies: no warning or error and no gap in the evaluated evidence, nothing more.
 
 ### 3.4 What changes for users
 
@@ -119,27 +136,36 @@ Exit 0 therefore certifies: no warning or error in the evaluated evidence, and n
 ## 4. Format module (`kgwbundle`, working name)
 
 ### 4.1 Content
-- Wire types for the manifest, item, source, replica, container, statuses, scope, install, discovery scope, window and exclusions, with JSON identical to today's (DD-2).
-- A format version: `formatVersion` in the manifest, starting at `1`, separate from the envelope's `schemaVersion`. Minor additions keep the major version; a reader ignores unknown fields. The reader limits in §4.3 are part of the format version: a change to them is a format change.
+- Wire types for the manifest, item, source, replica, container, statuses, scope, install, discovery scope, window and exclusions (DD-2).
+- A format version: `formatVersion` in the manifest, starting at `1`, separate from the envelope's `schemaVersion`. Minor additions keep the major version; a reader ignores unknown fields. The reader limits in §4.4 are part of the format version: a change to them is a format change.
 - The legacy mapping for format `0` (kgwctl `v0.1.x`).
-- The replica evidence rule (§6.4), as documentation and as a function both consumers call.
-- Conformance fixtures: small bundles that both readers must decode the same way, including hostile ones (R3).
+- The replica evidence rule (§6.4) and the redaction rule (§5.5), as documentation and as functions both consumers call.
+- Conformance fixtures: writer-produced bundles that both readers must decode the same way, plus hostile ones (R3).
 
 kgwctl keeps the collectors, the `Sink` and `Collector` interfaces, `Env`, redaction and its public `pkg/bundle` types (DD-2).
 
-### 4.2 Reconciliation of manifest and members
+### 4.2 Format metadata
+The root files `manifest.json`, `redactions.json`, `errors.txt` and `run.log` are format metadata, not items. The reader knows these paths, decodes them under their own caps, and reports for each: present, valid, and truncated or clipped. A normal archive has no unlisted payload.
+- A missing or invalid manifest makes the archive unreadable (R3).
+- A missing, invalid or clipped `redactions.json` makes the §5.5 rule treat every file as unreliable.
+
+### 4.3 Reconciliation of manifest and members
 The writer can record several attempts for one path (an `ok` record and a `dropped` duplicate, `internal/bundle/staging.go:52`), cut manifest lists, or write a minimal or placeholder manifest. The reader keeps all of it:
 - Per path it returns every record, and marks the committed one: the record whose status is `ok` and whose member exists with the recorded size.
 - An `ok` record with a missing or size-mismatched member is `inconsistent` and never evidence.
-- A member with no record is `unlisted`. Analysis doesn't use it as evidence. When the manifest was cut, coverage shows the omitted counts next to the unlisted members.
-- A replica's evidence joins on namespace, Pod and UID, matched against the manifest's replica inventory; identity `verified` alone is not enough.
-- Collector statuses and the manifest's `truncated` flag are exposed as coverage.
+- A payload member with no record is `unlisted`. Analysis doesn't use it as evidence. When the manifest was cut, coverage shows the omitted counts next to the unlisted members.
+- A Pod-sourced item joins to a replica on namespace, Pod and UID, matched against the manifest's replica inventory; identity `verified` alone is not enough.
+- Collector statuses, the omission counters, `truncated` and the finalization state are exposed for coverage (§3.3).
 
-### 4.3 Reader limits
+### 4.4 Reader limits
 - Streams the tar.gz in memory; never extracts to disk. Reads the archive to the end: checks the gzip trailer and rejects trailing data and a second gzip stream.
 - Rejects non-regular members (links, devices), paths outside the single root, `..`, case-insensitive duplicates and file/folder clashes.
-- Classifies each member by path into a cap: the writer's payload caps (`internal/bundle/stage.go:40-44`: logs 10Mi, config dump 64Mi, metrics 8Mi, manifest 4Mi, other 16Mi) and its footer caps for `redactions.json`, `errors.txt` and `run.log`. Unknown members use the "other" cap and are ignored by analysis.
-- Caps the total uncompressed bytes (caller-set) and the member count.
+- **Size classes.** A member's cap comes from its path:
+  - known kgwctl paths get the writer's cap for their content (`internal/bundle/stage.go:40-44`): logs 10Mi, config dump 64Mi, kgwctl's own `metrics.txt` and `stats.txt` 8Mi;
+  - every other payload path, including downstream collectors' and format 0's, gets the largest writer payload cap, 64Mi, so a valid writer artifact is never rejected;
+  - format metadata gets fixed reader ceilings at least as large as the writer's largest footer reserve (manifest 4Mi; the others pinned in the module, independent of the writer's scaling for small budgets).
+- **Counts.** At most 200 000 members *(our call)*. The writer refuses to commit more, so every archive it writes stays readable.
+- Caps the total uncompressed bytes (caller-set).
 - Bounds decoding: JSON and YAML depth, YAML aliases, object count.
 - The same limits apply to a path and to stdin.
 
@@ -152,23 +178,40 @@ All additions stay inside the existing capture boundary: the run's namespace bou
 |---|---|---|
 | Namespaces: name and labels only | KGWUI-004, 007, 009 (scope) | the namespaces the run collects from |
 | EndpointSlices and Services | KGWUI-013, 023 | in workload namespaces plus the backend namespaces the existing workload selection already adds (`internal/app/bundle_scope.go:206`), within the `-n` bound |
-| Served kinds: group, version, resource, kind, namespaced; discovery failures | KGWUI-008, 014 hints | records the API server's view, so an empty kind still leaves a trace |
+| Served kinds: group, version, resource, kind, namespaced; discovery failures | KGWUI-008, 014 hints | the API server's view, so an empty kind still leaves a trace |
 | Gateway API CRDs: name, served versions, bundle-version and channel annotations | KGWUI-022 | metadata only, no schemas |
-| Retained-evidence outcome per kind and namespace | coverage | `none found` only for a successful list with no exclusions and no dropped writes; `partial` with counts otherwise. Bounded like the other manifest lists, with omitted counts |
+| Kind outcomes (§5.2) | coverage, 4c.4 | |
+| Observation interval per collector: start and end of its reads | §7 time joins | |
 
 The event lookback start is already recorded (`Window.Since`); capture start is `Window.Start`.
 
-### 5.2 Format version and manifest
-`formatVersion: 1`, the build that wrote it, and the additions above. The minimal and placeholder manifests (`internal/bundle/manifest.go:299`, `footers.go:38`) keep `formatVersion`, so a bounded format-1 bundle never reads as format 0. The recorded flags keep `--no-endpoints`, which §6.4 reads.
+### 5.2 Kind outcomes
+The resources collector lists each kind cluster-wide or per namespace, filters per object, and stages objects one by one; the archive can still drop staged members at commit (`internal/bundle/commit.go:83`). So outcomes are computed after commit, per kind, in the domain the kind was listed in (cluster or one namespace):
 
-### 5.3 Check report
-`check/check.json` gains `producer: {kgwctl, snellius}` versions.
+| Outcome | Meaning |
+|---|---|
+| `complete` | the list succeeded; every kept object is committed; `retained` gives the count, which may be 0 |
+| `filtered` | as `complete`, but objects were excluded on purpose; counts per reason |
+| `incomplete` | the list succeeded but a kept object was dropped or failed to write; counts |
+| `failed` | the list was denied, failed or timed out |
+| `not attempted` | the kind was skipped, disabled or not reached |
+
+Outcomes are bounded like the other manifest lists, with an omitted count. `--all-controllers` removes the ownership and discovery filters, but `-n`, failed lists and dropped writes can still leave a kind `incomplete` or `failed`.
+
+### 5.3 Format version, manifest and check report
+- `formatVersion: 1`, the build that wrote it, and the additions above. The minimal and placeholder manifests (`internal/bundle/manifest.go:299`, `footers.go:38`) keep `formatVersion`, so a bounded format-1 bundle never reads as format 0.
+- The recorded flags keep `--no-endpoints`, which §6.4 reads.
+- `check/check.json` gains `producer: {kgwctl, snellius}` versions.
 
 ### 5.4 Alert context
 `alert: {time, code, install, cluster}` in the manifest, from §3.1.
 
 ### 5.5 Redaction
-`redactions.json` already lists rule, location and count per file, without values (D-026). Its locations aggregate array elements (`[]`) and map keys, and the footer can omit entries. No new locator format is added *(our call)*. Instead, a conservative rule: when a file has a pattern hit in a condition message, a label value or a Prometheus sample, or its footer entry was omitted, message-parsing checks (KGWUI-013, 015) treat that whole file as unreliable. What is redacted doesn't change.
+`redactions.json` already lists rule, location and count per file, without values (D-026). Its locations aggregate array elements and map keys, a file entry can carry `findingsOmitted`, and the footer can omit whole files. No new locator format is added *(our call)*. Instead, a conservative rule, implemented once in the format module:
+- A file is **unreliable for message parsing** when its item has `redactions > 0` and its footer entry has a pattern hit at a condition message, a label value or a Prometheus sample, or has `findingsOmitted > 0`, or is missing, or `redactions.json` is not usable (§4.2).
+- A file with `redactions == 0` had no rewrite and is reliable.
+
+Message-parsing checks (KGWUI-013, 015) treat an unreliable file's messages as unknown. What is redacted doesn't change.
 
 ## 6. `bundle analyze`
 
@@ -176,7 +219,7 @@ The event lookback start is already recorded (`Window.Since`); capture start is 
 1. Read the archive with the format module (§4). Stop on R2 or R3.
 2. Build the header (R4, R5) and coverage (R6, R7).
 3. Show the recorded report (R8, R9).
-4. Analyze each proxy replica with xdsview (§6.4).
+4. Analyze each inventoried proxy replica with xdsview (§6.4).
 5. 4c.4: run the Snellius offline API and compare (R12, §7).
 6. Render text or the `BundleAnalysis` envelope; set the exit code (§3.3).
 
@@ -184,40 +227,57 @@ The event lookback start is already recorded (`Window.Since`); capture start is 
 Sections in order: Bundle (header and alert), Coverage, Findings recorded at capture, Proxies, Not evaluated, and in 4c.4 Findings recomputed offline plus Differences. Each section says when it is empty. Exact wording is left to the builder within these rules.
 
 ### 6.3 JSON
-`kind: BundleAnalysis`, fields: `bundle` (format, producer, capture window, scope, alert, alertGap), `coverage` (verdict, items, collectors, exclusions, evidence outcomes, missing inputs for format 0), `recorded` (the saved `Check` item as written, plus its producer), `proxies` (per replica: identity, usable, reason, listeners, warnings, convergence `unknown`), `notEvaluated`, `recomputed` and `differences` (4c.4; absent before). Recorded and recomputed findings are never merged into one list.
+`kind: BundleAnalysis`, fields: `bundle` (format, producer, capture window, scope, alert, alertGap), `coverage` (verdict, gaps, items, collectors, omissions, exclusions, kind outcomes, format metadata state, missing inputs for format 0), `recorded` (the saved `Check` item as written, plus its producer), `proxies` (per replica: identity, usable, reason, listeners, `routes: unknown`, `convergence: unknown`), `notEvaluated`, `recomputed` and `differences` (4c.4; absent before). Recorded and recomputed findings are never merged into one list.
 
 ### 6.4 Replica evidence rule
-A config dump is usable when it is the committed `ok` record for its path, its member is consistent, it is not truncated, and its source matches a replica in the inventory by namespace, Pod and UID with identity `verified`.
+A config dump is usable when it is the committed record for its path, its member is consistent, it is not truncated, and its source matches an inventoried replica by namespace, Pod and UID with identity `verified`.
 
-A usable dump is parsed as complete (`model.CaptureComplete`), because the bundle fetched the full `/config_dump`, with two limits:
-- **Endpoints.** A bundle taken with `--no-endpoints` has no EDS section. Its dumps are complete except EDS; warnings that depend on endpoints read as unknown.
-- **Join keys.** Redaction rewrites strings but removes no resource. Rewritten values are placeholders: nothing compares or hashes them. A pattern pass can make two different route config names identical, which would hide a missing route config. So `rds-missing` is claimed, and a route config counts as found, only when `redactions.json` shows no pattern hit on route config names or `route_config_name` fields in that dump. Otherwise the RDS join reads `unknown`. This also covers format-0 dumps; a missing footer entry means `unknown`.
+From a usable dump, `bundle analyze` reports listener-level evidence only: each listener's state and Envoy's own error details (`error_state`). These come from the listener section and don't depend on matching names across sections.
 
-Convergence with the controller is never decided from a bundle (E14); each replica shows it as `unknown`.
+Route joins are not decided from a bundle *(our call)*:
+- Redaction rewrites strings into placeholders. Two different values can become the same placeholder, and xdsview joins route configurations by name and compares inline and static route configurations by content (`xdsview parser/parser.go:591`). A false match would attach the wrong routes; a false mismatch would claim `rds-missing`.
+- `redactions.json` can't prove a join key untouched: clean files have no footer entry, join fields are not in its location allowlist (`internal/redact/fields.go:34`), and entries can be clipped.
+- So `rds-missing`, `rds-ambiguous` and routes attached to listeners read `unknown` for every replica, and nothing compares or hashes a redacted value.
+- Deciding joins offline needs placeholder-aware parsing in xdsview, or join keys that redaction never rewrites. That is a later cross-repo ask, outside 4c.
+- A bundle taken with `--no-endpoints` has no EDS section; endpoint evidence reads unknown.
+
+Convergence with the controller is never decided from a bundle (E14).
 
 ## 7. Offline recompute (4c.4, after the Snellius release)
 
 Snellius designs the offline API in its bundle-mode phase; these are kgwctl's requirements for it. The owner approves both designs.
-- **Input:** the format module's reader result, including the discovery scope and exclusion counts, so out-of-scope objects read as excluded, not absent. No kubeconfig, no discovery client. The snapshot builder also takes plain objects and facts, not only an archive, so Phase 5 can overlay manifests on a live baseline without building an archive.
-- **Time:** `Now` is the capture end in the manifest *(our call)*; fresh engine state; one `Compute`; the clock never advances. Items keep their own `capturedAt`, and joins across items respect it.
+- **Input:** the format module's reader result, including the discovery scope, exclusions and kind outcomes, so out-of-scope objects read as excluded, not absent. No kubeconfig, no discovery client. The snapshot builder also takes plain objects and facts, not only an archive, so Phase 5 can overlay manifests on a live baseline without building an archive.
+- **Time:** `Now` is the capture end in the manifest *(our call)*; fresh engine state; one `Compute`; the clock never advances. Each collector's observation interval (§5.1) bounds when its data was read; `capturedAt` on an item is staging time, not observation time. A check that joins inputs from collectors whose intervals are further apart than its own tolerance reads "could not check"; a missing interval (format 0) counts as too far apart.
 - **Holds:** hold-based codes return "corroborated, not established" with the evidence that would establish them (for KGWUI-023: the Service, port and endpoint counts, not only a pending count, `snellius pkg/health/endpoints.go:145`).
 - **History:** branches that need history (event deltas, reject growth, counter growth) return "could not check". Instant branches of mixed checks still decide (KGWUI-024: the withheld signal decides, the release branch can't, `pkg/health/withheld.go:138`).
-- **Coverage:** inputs the bundle lacks map to unknown access, never to empty. Excluded routes leave KGWUI-004 undecided offline unless the bundle was taken with `--all-controllers`.
+- **Coverage:** inputs the bundle lacks map to unknown access, never to empty. KGWUI-004 stays undecided offline whenever routes were filtered, a list failed, or `-n` bounded the run.
 - **Versions:** the result carries the Snellius version.
-- **Differences** between recorded and recomputed are classified: `changed` (both decided, different result), `undecided offline` (recorded, but the offline run lacks evidence or hits a hold), `new offline` (recomputed only, e.g. a newer rule).
+- **Differences** between recorded and recomputed:
+  - `changed`: both decided, with a different result;
+  - `cleared offline`: recorded, and the offline run decides clean from the same evidence;
+  - `undecided offline`: recorded, but the offline run lacks evidence or hits a hold;
+  - `new offline`: recomputed only, e.g. a newer rule.
 
 ## 8. Testing
 
-- **Format module:** conformance fixtures, hostile archives (R3, including trailing data and a second gzip stream), legacy format `0` (a real `v0.1.1` bundle from the kind cluster), round trip writer → reader on a path and on stdin, reconciliation cases (§4.2: duplicate records, `ok` without member, unlisted member, cut manifest).
-- **kgwctl compatibility:** a downstream collector fixture that uses `pkg/bundle`'s typed fields, `ValidatePath` and `errors.Is(err, ErrInvalidPath)` compiles unchanged (DD-2). Existing `manifest.json` bytes change only by `formatVersion`.
-- **kgwctl writer:** the additions in §5 in the extracted-archive tests; `-n` still bounds them (a backend in another namespace is not collected under `-n` and is reported); minimal and placeholder manifests keep `formatVersion`; alert flag validation.
-- **`bundle analyze`:** goldens for text, JSON and YAML on writer-produced fixtures: clean; reader role only; a rejected listener; a usable dump that gives `rds-missing`; a dump whose route config names were redacted (RDS `unknown`); a `--no-endpoints` bundle; a dropped oversize config dump; a truncated `ok` text item; identity changed; a cut manifest; `v0.1.1`. Exit codes per §3.3, including R2 and R3 with empty stdout, and both sides of the 5-minute alert threshold.
+- **Format module:**
+  - conformance fixtures; hostile archives (R3, including trailing data, a second gzip stream, the member count);
+  - legacy format `0` (a real `v0.1.1` bundle from the kind cluster);
+  - round trip writer → reader, on a path and on stdin;
+  - reconciliation (§4.3: duplicate records, `ok` without member, unlisted member, cut manifest), format metadata states (§4.2);
+  - size classes: a downstream text artifact at a non-kgwctl path between 8Mi and 16Mi is accepted;
+  - the §5.5 rule: clean file, unrelated redaction, message redaction, `findingsOmitted > 0` without a visible matching finding, missing footer entry, clipped `redactions.json`.
+- **kgwctl compatibility:**
+  - `make test` builds a downstream collector package (a normal `_test` package, not under `testdata`) that uses `pkg/bundle`'s typed fields, `ValidatePath` and `errors.Is(err, ErrInvalidPath)` (DD-2);
+  - manifest bytes, old writer against new, for populated, zero-value, minimal and placeholder manifests: equal apart from the added fields.
+- **kgwctl writer:** the additions in §5 in the extracted-archive tests; `-n` still bounds them (a backend in another namespace is not collected under `-n` and is reported); kind outcomes for an empty successful list, a filtered object, a denied list and a member dropped at commit; minimal and placeholder manifests keep `formatVersion`; the member-count refusal; alert flag validation.
+- **`bundle analyze`:** goldens for text, JSON and YAML on writer-produced fixtures: clean; reader role only; a rejected listener; a dump with redactions (routes `unknown`); a dump whose route section is missing (routes `unknown`); `--no-endpoints`; a dropped oversize config dump; a truncated `ok` log; identity changed; a cut manifest; `v0.1.1`. Exit codes per §3.3, one test per gap kind without a finding to mask it, R2 and R3 with empty stdout, both sides of the 5-minute alert threshold.
 - **Live:** `hack/live-check.sh bundle-analyze` on kind `kgwctl-live`: capture with alert flags, analyze offline, check the header and the proxies section.
-- **4c.4:** fixtures with independent expectations for KGWUI-023 (corroborated, not established), KGWUI-024 (withheld decides, release undecided) and KGWUI-004 (recorded, undecided offline because the route was excluded); parity with Snellius on the shared fixtures.
+- **4c.4:** fixtures with independent expectations for KGWUI-023 (corroborated, not established), KGWUI-024 (withheld decides, release undecided), KGWUI-004 (recorded, undecided offline because routes were filtered) and a `cleared offline` case; parity with Snellius on the shared fixtures.
 
 ## 9. Dependencies
 
-- New module `kgwbundle` (O1): tagged before kgwctl pins it, and registered under E16 before a kgwctl release uses it.
+- New module `kgwbundle` (O1): tagged before kgwctl pins it, and registered under E16 before a kgwctl release uses it. Each later module change gets its own tag, pin and E16 update.
 - xdsview `v0.7.3` (kgwctl#19).
 - 4c.4 waits on the Snellius release with the offline API (O2).
 
@@ -225,20 +285,21 @@ Snellius designs the offline API in its bundle-mode phase; these are kgwctl's re
 
 | Risk | Mitigation |
 |---|---|
-| A partial bundle reads as clean | §3.3 exit precedence; coverage per item, collector and kind; "not evaluated" listed |
-| A hostile archive | §4.3 limits and path rules; fixtures |
+| A partial bundle reads as clean | §3.3 gaps and precedence; coverage per item, collector and kind; "not evaluated" listed |
+| A hostile archive | §4.4 limits and path rules; fixtures |
 | Recorded and recomputed findings disagree and confuse users | separate lists, classified differences, both producer versions |
 | The format contract drifts between writer and readers | one module, a format version that includes the limits, conformance fixtures |
-| Pod name reuse joins the wrong evidence | join on namespace, Pod and UID (§4.2) |
-| Redaction hides a missing route config | §6.4 key rule |
+| Pod name reuse joins the wrong evidence | join on namespace, Pod and UID (§4.3) |
+| Redaction creates a false route match | no route joins from bundles (§6.4) |
+| Users expect `rds-missing` from a bundle | "routes: unknown" with the reason in text and JSON; a later cross-repo ask |
 | Owner declines a new repo | fall back to Snellius `pkg/` for the format, with kgwctl approving format changes (O1) |
 
 ## 11. Proposed sub-phases
 
 | Sub-phase | Content | Waits on |
 |---|---|---|
-| 4c.1 | the format module: wire types, format version, legacy mapping, reconciliation, safe reader, evidence rule, fixtures; tag it; kgwctl writer converts to it; register under E16; xdsview `v0.7.3` | O1 |
-| 4c.2 | bundle additions (§5), alert context, check-report producer | 4c.1 |
+| 4c.1 | the format module: wire types, format version, metadata, legacy mapping, reconciliation, safe reader, evidence and redaction rules, fixtures; tag `v0.1.0`; kgwctl writer converts to it; register under E16; xdsview `v0.7.3` | O1 |
+| 4c.2 | bundle additions (§5), kind outcomes, observation intervals, alert context, check-report producer; module `v0.2.0` with the new fields; pin; E16 update | 4c.1 |
 | 4c.3 | `bundle analyze`: header, coverage, recorded report, proxies; text, JSON, YAML, exit codes. Release milestone *(our call: `v0.2.0`)* | 4c.2 |
 | 4c.4 | offline recompute and differences | Snellius offline API (O2) |
 
@@ -251,4 +312,4 @@ Exact text wording, the internal package layout in kgwctl, and golden file names
 - **O1.** Create the repo `DuncanDoyle/kgwbundle` (name open) as a new program component, owned by kgwctl? Needs a program decision.
 - **O2.** Should Snellius ship (c)+(d) as a library-only minor before bundle mode's UI, so kgwctl 4c.4 can follow sooner?
 - **O3.** Release `v0.2.0` at 4c.3 and keep Phase 4c open until 4c.4? (Default in this design.)
-- **O4.** Confirm the *(our call)* items: flag names, the 5-minute alert-gap note, `--max-size 1Gi`, the exit precedence (§3.3), `Now` = capture end, and the conservative redaction rule (§5.5).
+- **O4.** Confirm the *(our call)* items: flag names, the 5-minute alert-gap note, `--max-size 1Gi`, 200 000 members, the exit precedence (§3.3), `Now` = capture end, the conservative redaction rule (§5.5), and no route joins from bundles (§6.4).
