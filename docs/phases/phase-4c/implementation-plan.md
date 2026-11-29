@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-r3, 2026-11-29. Status: draft, waiting for the owner. r2 and r3 take the Codex design reviews ([`reviews/design-codex.md`](reviews/design-codex.md), [`reviews/design-codex-r2.md`](reviews/design-codex-r2.md)).
+r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex design reviews ([`reviews/design-codex.md`](reviews/design-codex.md), [`-r2`](reviews/design-codex-r2.md), [`-r3`](reviews/design-codex-r3.md)).
 
 **Goal:** `kgwctl bundle analyze <archive>` reads a bundle offline through a shared format module, shows coverage, the recorded check report and per-replica listener evidence; `kgwctl bundle` writes a versioned format with the inputs the checks need and optional alert context; 4c.4 adds the Snellius offline recompute.
 
@@ -10,7 +10,7 @@ r3, 2026-11-29. Status: draft, waiting for the owner. r2 and r3 take the Codex d
 
 **Tech Stack:** Go 1.26, cobra, client-go v0.36.x, Snellius v0.9.0 for 4c.1–4c.3 (the offline-API release, still to come, for 4c.4), xdsview v0.7.3, the new format module (stdlib plus a YAML package).
 
-**Spec:** [`design.md`](design.md) (r3). §n, DD-n and Rn refer to it.
+**Spec:** [`design.md`](design.md) (r4). §n, DD-n and Rn refer to it.
 
 ## Global Constraints
 
@@ -56,8 +56,8 @@ r3, 2026-11-29. Status: draft, waiting for the owner. r2 and r3 take the Codex d
 **Interfaces:** `func Read(r io.Reader, opts ReadOptions) (*Bundle, error)`; `ReadOptions{MaxTotal int64}`; `Bundle.Manifest()`, `Bundle.Metadata(name) MetaState` (present, valid, clipped), `Bundle.Records(path) []Record`, `Bundle.Committed(path) (Record, []byte, bool)`, `Bundle.Unlisted() []string`, `Bundle.Collectors()`, `Bundle.Omissions()`, `Bundle.Finalization()`; `Record` carries status, reason, redactions, truncated, `Consistent`, source.
 - [ ] Metadata (§4.2): the four root files are recognized; a normal writer archive has zero unlisted members; a missing manifest is an error; a clipped `redactions.json` reports `clipped`.
 - [ ] Reconciliation (§4.3): an `ok` and a `dropped` record for one path → both returned, the `ok` one committed; `ok` without member or with a different size → `Consistent == false`; a payload member without a record → `Unlisted`.
-- [ ] Limits (§4.4, R3): symlink, hardlink, `..`, second root, case-insensitive duplicate, file/folder clash, member over its class cap, total over cap, more than 200 000 members, gzip bomb, trailing data, a second gzip stream, YAML alias bomb, JSON depth 10 000: each returns an error naming the rule; nothing is written to disk. Same results through a pipe (stdin).
-- [ ] Size classes: kgwctl paths get the writer's content caps (a test pins them); a downstream text artifact of 12Mi at a non-kgwctl path is accepted; metadata ceilings pinned.
+- [ ] Limits (§4.4, R3): symlink, hardlink, `..`, second root, case-insensitive duplicate, file/folder clash, member over the 64Mi payload cap or its metadata ceiling, total over cap, more than 200 000 logical entries (PAX headers not counted), gzip bomb, trailing data, a second gzip stream, YAML alias bomb, JSON depth 10 000: each returns an error naming the rule; nothing is written to disk. Same results through a pipe (stdin).
+- [ ] Payload cap: writer members at their largest allowed size are accepted at their exact paths (a 64Mi config dump, a 16Mi `stats.txt`, a downstream `Text` artifact at a built-in `metrics.txt` path); metadata ceilings pinned; 199 996 payload members plus metadata accepted, one more refused.
 - [ ] A text member ending with the `[kgwctl: truncated: …]` line reports `Truncated`.
 - [ ] A newer major format → `ErrFormatTooNew` (R2).
 
@@ -66,6 +66,7 @@ r3, 2026-11-29. Status: draft, waiting for the owner. r2 and r3 take the Codex d
 **Interfaces:** `Bundle.Missing() []string` (format 0); `func DumpEvidence(b *Bundle, replica Replica) (Dump, Reason)` per §6.4 with `EndpointsCaptured`; `func UnreliableMessages(b *Bundle, path string) bool` per §5.5.
 - [ ] Format `0` lists the inputs format `1` adds (§5.1).
 - [ ] `DumpEvidence`: not committed, inconsistent, truncated, UID mismatch, identity not verified → unusable with the reason; `--no-endpoints` → `EndpointsCaptured == false`.
+- [ ] Writer-produced fixtures with expected JSON summaries also cover: an active listener with `error_state`; an empty listener section; a missing listener section; a listener section that fails to decode; a failed proxy inventory; a successful empty proxy list.
 - [ ] `UnreliableMessages`: `redactions == 0` → false; message pattern hit, `findingsOmitted > 0`, missing entry or unusable footer → true; an unrelated hit → false.
 - [ ] Writer-produced fixtures with expected JSON summaries: clean, reader role only, rejected listener, dump with redactions, dump without a route section, `--no-endpoints`, a dropped oversize dump, a truncated `ok` log, identity changed, a cut manifest, `v0.1.1`.
 
@@ -73,6 +74,7 @@ r3, 2026-11-29. Status: draft, waiting for the owner. r2 and r3 take the Codex d
 - [ ] Tag `kgwbundle` `v0.1.0`; kgwctl pins the tag (no `replace`).
 - [ ] Program file: E16 names the module and version (its own commit in kgateway-tooling, after the owner's O1 decision).
 - [ ] Bump xdsview to `v0.7.3`; goldens unchanged; close kgwctl#19 with the commit.
+- [ ] Ask xdsview (cross-repo issue after the owner's OK) for a test that pins listener fields as independent of the join (§6.4).
 
 ## Sub-phase 4c.2 — Bundle additions and alert context
 
@@ -82,12 +84,11 @@ r3, 2026-11-29. Status: draft, waiting for the owner. r2 and r3 take the Codex d
 - [ ] EndpointSlices and Services in the namespaces the existing workload selection already includes (`bundle_scope.go:206`), within the `-n` bound.
 - [ ] Tests: without `-n`, a cross-namespace backend's Services and EndpointSlices are collected; with `-n`, they are not, and the manifest records "outside the run's bound"; redaction tests still pass.
 
-### Task 6: Served kinds, CRD metadata, kind outcomes, observation intervals, member limit
+### Task 6: Served kinds, CRD metadata, member limit, JSON types
 - [ ] `cluster/served.json`: group, version, resource, kind, namespaced, plus discovery failures.
 - [ ] `cluster/crds.json`: Gateway API CRD names, served versions, bundle-version and channel annotations.
-- [ ] Kind outcomes per §5.2, computed after commit in the listing domain; tests for an empty successful list (`complete`, 0), a filtered object, a denied list and a member dropped at commit.
-- [ ] Each collector records its observation interval (start and end of its reads).
-- [ ] The writer refuses to commit more than 200 000 members, with a manifest reason.
+- [ ] The writer refuses to commit more than 199 996 payload members, with a manifest reason.
+- [ ] Config dump redaction keeps JSON types (a string stays a string, a number a number): a test over the recorded dumps.
 
 ### Task 7: Check-report producer
 - [ ] `check/check.json` adds `producer: {kgwctl, snellius}` (additive; the `Check` golden updates).
@@ -98,7 +99,7 @@ r3, 2026-11-29. Status: draft, waiting for the owner. r2 and r3 take the Codex d
 - [ ] Manifest `alert` absent without flags; present with each set field.
 
 ### Task 9: Module v0.2.0
-- [ ] The module's wire types and reader expose the 4c.2 fields (alert, kind outcomes, observation intervals, served kinds, CRDs, producer); tag `v0.2.0`; kgwctl pins it; E16 update in the program file.
+- [ ] The module's wire types and reader expose the 4c.2 fields (alert, served kinds, CRDs, producer, member-limit reason); tag `v0.2.0`; kgwctl pins it; E16 update in the program file.
 
 ## Sub-phase 4c.3 — `bundle analyze`
 
@@ -107,22 +108,22 @@ r3, 2026-11-29. Status: draft, waiting for the owner. r2 and r3 take the Codex d
 - [ ] R4; R5 on both sides of +5 minutes and for a negative gap (Review Focus 5).
 
 ### Task 11: Coverage and gaps
-- [ ] R6, R7: records, collectors (including `partial`), omission counters, finalization, exclusions, kind outcomes, metadata state, unlisted and inconsistent members, `Missing()` for format 0 (Review Focus 1, 3, 4).
-- [ ] The gap list of §3.3; `notEvaluated` (before 4c.4: the offline checks, logs, stats, metrics).
+- [ ] R6, R7: records, collectors (including `partial`), omission counters, finalization, exclusions, metadata state, unlisted and inconsistent members, `Missing()` for format 0 (Review Focus 1, 3, 4).
+- [ ] The conservative gap rule of §3.3: any non-`ok` record anywhere, a cut or placeholder manifest, the check report missing or `incomplete`, an inventoried replica without listener evidence; `notEvaluated` (before 4c.4: the offline checks, logs, stats, metrics).
 
 ### Task 12: Recorded report and proxies
 - [ ] R8, R9: the saved `Check` as written, with its `incomplete` flag and producer; resources and the check report are used even when a Pod-sourced item fails identity (Review Focus 4).
-- [ ] R10, R11 through `DumpEvidence` and xdsview: listener states and `error_state` details per usable dump; `routes: unknown` and `convergence: unknown` for every replica; endpoint evidence unknown without endpoints (Review Focus 2).
+- [ ] R10, R11 through `DumpEvidence` and `parser.Parse`, reading only listener ID, name, state and error plus the listeners section's coverage and warnings (§6.4): listener evidence counts when the section decoded (no `section-skipped` for it); `routes: unknown` and `convergence: unknown` for every replica; endpoint evidence unknown without endpoints (Review Focus 2).
 
 ### Task 13: Command, output, exit codes, release
 **Files:** `internal/app/bundle_analyze.go`, `internal/print`, goldens, `docs/output.md`, README.
 - [ ] `bundle analyze <archive>|-`, `-o text|json|yaml`, `--max-size`; no kubeconfig loaded (test with an unreadable `KUBECONFIG`).
 - [ ] `BundleAnalysis` envelope; text sections per §6.2.
-- [ ] Exit codes per §3.3: one test per gap kind with no finding (cut manifest, placeholder manifest, check report missing / `incomplete`, replica with denied dump, `partial` `proxy-admin` collector, `--skip check`) → 2; a finding plus a gap → 1 with the gap in JSON; info-only → not 1; a rejected listener → 1; R2 and R3 → 2 with empty stdout.
+- [ ] Exit codes per §3.3: one test per gap kind with no finding (cut manifest, placeholder manifest, check report missing / `incomplete`, replica with denied dump, missing or undecodable listener section, failed proxy inventory, failed stats with usable dumps, omissions confined to logs, `--skip logs`) → 2; a successful empty proxy list with everything else `ok` → 0; a finding plus a gap → 1 with the gap in JSON; info-only → not 1; a rejected listener → 1; an active listener with `error_state` → 1; R2 and R3 → 2 with empty stdout.
 - [ ] Goldens on the conformance fixtures, text, JSON and YAML.
 - [ ] `hack/live-check.sh bundle-analyze` on kind `kgwctl-live`.
 - [ ] Release `v0.2.0` after CI on the commit is green (O3).
 
 ## Sub-phase 4c.4 — Offline recompute (waits on O2)
 
-Planned when the Snellius offline API is designed. Content: §7 requirements, R12, the `recomputed` and `differences` fields, fixtures for KGWUI-023, 024, 004 and a `cleared offline` case with independent expectations, parity with Snellius on the conformance fixtures, then the Phase 4c close.
+Planned when the Snellius offline API is designed. Content: the writer accounting of design §5.2 (list outcomes from attempt to placement, observation times), a module minor and E16 update, §7 requirements, R12, the `recomputed` and `differences` fields, fixtures for KGWUI-023, 024, 004 and a `cleared offline` case with independent expectations, parity with Snellius on the conformance fixtures, then the Phase 4c close.
