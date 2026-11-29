@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex design reviews ([`reviews/design-codex.md`](reviews/design-codex.md), [`-r2`](reviews/design-codex-r2.md), [`-r3`](reviews/design-codex-r3.md)).
+r5, 2026-11-29. Status: draft, waiting for the owner. r2–r5 take the Codex design reviews ([`reviews/design-codex.md`](reviews/design-codex.md), [`-r2`](reviews/design-codex-r2.md), [`-r3`](reviews/design-codex-r3.md), [`-r4`](reviews/design-codex-r4.md)).
 
 **Goal:** `kgwctl bundle analyze <archive>` reads a bundle offline through a shared format module, shows coverage, the recorded check report and per-replica listener evidence; `kgwctl bundle` writes a versioned format with the inputs the checks need and optional alert context; 4c.4 adds the Snellius offline recompute.
 
@@ -10,7 +10,7 @@ r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex des
 
 **Tech Stack:** Go 1.26, cobra, client-go v0.36.x, Snellius v0.9.0 for 4c.1–4c.3 (the offline-API release, still to come, for 4c.4), xdsview v0.7.3, the new format module (stdlib plus a YAML package).
 
-**Spec:** [`design.md`](design.md) (r4). §n, DD-n and Rn refer to it.
+**Spec:** [`design.md`](design.md) (r5). §n, DD-n and Rn refer to it.
 
 ## Global Constraints
 
@@ -50,6 +50,7 @@ r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex des
 - [ ] Byte test: old and new writer output are equal apart from added fields, for populated, zero-value, minimal and placeholder manifests (`Op` text encoding, `omitzero`, key order).
 - [ ] `pkg/bundle/downstream_test.go` uses typed `Source`/`Replica` fields, `ValidatePath` and `errors.Is(err, ErrInvalidPath)`, and runs in `make test`.
 - [ ] Minimal and placeholder manifests (`manifest.go:299`, `footers.go:38`) carry `formatVersion`.
+- [ ] The member limit from this first format-1 writer: more than 199 996 payload members → refused, recorded in `memberLimit` that survives manifest bounding; writer → reader test at the boundary (§4.4).
 
 ### Task 2: Reader: metadata, reconciliation, limits
 **Files:** `kgwbundle/reader.go`, `metadata.go`, `reconcile.go`, `limits.go`, tests, `testdata/`.
@@ -66,7 +67,7 @@ r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex des
 **Interfaces:** `Bundle.Missing() []string` (format 0); `func DumpEvidence(b *Bundle, replica Replica) (Dump, Reason)` per §6.4 with `EndpointsCaptured`; `func UnreliableMessages(b *Bundle, path string) bool` per §5.5.
 - [ ] Format `0` lists the inputs format `1` adds (§5.1).
 - [ ] `DumpEvidence`: not committed, inconsistent, truncated, UID mismatch, identity not verified → unusable with the reason; `--no-endpoints` → `EndpointsCaptured == false`.
-- [ ] Writer-produced fixtures with expected JSON summaries also cover: an active listener with `error_state`; an empty listener section; a missing listener section; a listener section that fails to decode; a failed proxy inventory; a successful empty proxy list.
+- [ ] Writer-produced fixtures with expected JSON summaries also cover: an active listener with `error_state`; an empty listener section; a missing listener section; a listener section that fails to decode; a `null` static and a `null` dynamic listener entry; two listener sections where the last fails to decode; a failed proxy inventory; a successful empty proxy list; a `--no-endpoints` bundle that is otherwise clean (exit 0).
 - [ ] `UnreliableMessages`: `redactions == 0` → false; message pattern hit, `findingsOmitted > 0`, missing entry or unusable footer → true; an unrelated hit → false.
 - [ ] Writer-produced fixtures with expected JSON summaries: clean, reader role only, rejected listener, dump with redactions, dump without a route section, `--no-endpoints`, a dropped oversize dump, a truncated `ok` log, identity changed, a cut manifest, `v0.1.1`.
 
@@ -74,7 +75,7 @@ r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex des
 - [ ] Tag `kgwbundle` `v0.1.0`; kgwctl pins the tag (no `replace`).
 - [ ] Program file: E16 names the module and version (its own commit in kgateway-tooling, after the owner's O1 decision).
 - [ ] Bump xdsview to `v0.7.3`; goldens unchanged; close kgwctl#19 with the commit.
-- [ ] Ask xdsview (cross-repo issue after the owner's OK) for a test that pins listener fields as independent of the join (§6.4).
+- [ ] File the xdsview cross-repo issue for the listener-only mode (§6.4, DD-4) after the owner's O5 decision; 4c.3 pins that xdsview minor.
 
 ## Sub-phase 4c.2 — Bundle additions and alert context
 
@@ -84,11 +85,10 @@ r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex des
 - [ ] EndpointSlices and Services in the namespaces the existing workload selection already includes (`bundle_scope.go:206`), within the `-n` bound.
 - [ ] Tests: without `-n`, a cross-namespace backend's Services and EndpointSlices are collected; with `-n`, they are not, and the manifest records "outside the run's bound"; redaction tests still pass.
 
-### Task 6: Served kinds, CRD metadata, member limit, JSON types
+### Task 6: Served kinds, CRD metadata, JSON types
 - [ ] `cluster/served.json`: group, version, resource, kind, namespaced, plus discovery failures.
 - [ ] `cluster/crds.json`: Gateway API CRD names, served versions, bundle-version and channel annotations.
-- [ ] The writer refuses to commit more than 199 996 payload members, with a manifest reason.
-- [ ] Config dump redaction keeps JSON types (a string stays a string, a number a number): a test over the recorded dumps.
+- [ ] Config dump redaction keeps the JSON type of every field the listener decode reads (names, state objects, `error_state`, addresses): a test over the recorded dumps; credential fields keep D-026 handling.
 
 ### Task 7: Check-report producer
 - [ ] `check/check.json` adds `producer: {kgwctl, snellius}` (additive; the `Check` golden updates).
@@ -99,7 +99,7 @@ r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex des
 - [ ] Manifest `alert` absent without flags; present with each set field.
 
 ### Task 9: Module v0.2.0
-- [ ] The module's wire types and reader expose the 4c.2 fields (alert, served kinds, CRDs, producer, member-limit reason); tag `v0.2.0`; kgwctl pins it; E16 update in the program file.
+- [ ] The module's wire types and reader expose the 4c.2 fields (alert, served kinds, CRDs, producer); tag `v0.2.0`; kgwctl pins it; E16 update in the program file.
 
 ## Sub-phase 4c.3 — `bundle analyze`
 
@@ -113,7 +113,8 @@ r4, 2026-11-29. Status: draft, waiting for the owner. r2–r4 take the Codex des
 
 ### Task 12: Recorded report and proxies
 - [ ] R8, R9: the saved `Check` as written, with its `incomplete` flag and producer; resources and the check report are used even when a Pod-sourced item fails identity (Review Focus 4).
-- [ ] R10, R11 through `DumpEvidence` and `parser.Parse`, reading only listener ID, name, state and error plus the listeners section's coverage and warnings (§6.4): listener evidence counts when the section decoded (no `section-skipped` for it); `routes: unknown` and `convergence: unknown` for every replica; endpoint evidence unknown without endpoints (Review Focus 2).
+- [ ] Pin the xdsview listener-only minor (O5).
+- [ ] R10, R11 through `DumpEvidence` and `parser.Parse` with `Options.ListenersOnly` (§6.4): listener evidence counts when the used section is the last listeners section, it decoded, and no entry-level warning; a skipped entry, a fallback to an earlier section or a missing section is a gap; `routes: unknown` and `convergence: unknown` for every replica; endpoint evidence unknown without endpoints (Review Focus 2).
 
 ### Task 13: Command, output, exit codes, release
 **Files:** `internal/app/bundle_analyze.go`, `internal/print`, goldens, `docs/output.md`, README.

@@ -1,9 +1,10 @@
 # Phase 4c — Bundle analysis: Design
 
-r4, 2026-11-29. Author: Claude (Opus 5.5). Status: draft, waiting for the owner.
+r5, 2026-11-29. Author: Claude (Opus 5.5). Status: draft, waiting for the owner.
 - r2 took the round-1 Codex review ([`reviews/design-codex.md`](reviews/design-codex.md)) and three corrections from the Snellius session.
 - r3 took the round-2 review ([`reviews/design-codex-r2.md`](reviews/design-codex-r2.md)): a bundle no longer decides Envoy route joins (`rds-missing`, routes attached to listeners), because redaction can change the names the join uses (§6.4).
 - r4 takes the round-3 review ([`reviews/design-codex-r3.md`](reviews/design-codex-r3.md)) by simplifying: a deliberately conservative gap rule (§3.3), one payload cap (§4.4), listener evidence read from today's xdsview parser with a pinned guarantee that the join never feeds it (§6.4, confirmed by the xdsview session), and kind outcomes and observation times moved to 4c.4, where Snellius's offline API defines what it needs (§7).
+- r5 takes the round-4 review ([`reviews/design-codex-r4.md`](reviews/design-codex-r4.md)): listener evidence through a requested xdsview listener-only mode with per-entry decode (DD-4, O5), the member limit from the first format-1 writer, `--no-endpoints` not a gap in 4c.3, and the JSON-type guarantee scoped to listener fields.
 
 Sources: roadmap Phase 4c, D-037, program edge E16 and Component roles (kgateway-tooling `6bc00f9`), snellius#74 with the owner's inputs of 2026-11-29, the research in `.agents-tmp/4c-research.md` (kgwctl `7e0ef6f`, Snellius `v0.9.0`, xdsview `v0.7.2`), a Codex consult on placement (`.agents-tmp/4c-reader-codex.md`) and the Snellius session's view (2026-11-29). Items marked *(our call)* are the author's choices; the owner confirms them with the design.
 
@@ -103,7 +104,7 @@ New: `kgwctl bundle analyze <archive>`:
 **Evaluated evidence** is what this version of the command decides from. In 4c.3 that is the manifest, the recorded check report, and the listener evidence of every inventoried proxy replica. From 4c.4 it adds the inputs of each offline check. Everything else is shown in coverage and listed as "not evaluated by this version".
 
 The gap rule is **deliberately conservative** *(our call)*: it doesn't try to attribute a failure to the evidence it affects. A **gap** is any of:
-- any record in the manifest whose status is not `ok`: items (including the proxy inventory and install detection), collectors and replicas, whatever produced them, including captures left out by the user's own flags (`--skip`, `--no-endpoints`);
+- any record in the manifest whose status is not `ok`: items (including the proxy inventory and install detection), collectors and replicas, whatever produced them, including collectors left out with `--skip`. `--no-endpoints` produces no record and is not a gap in 4c.3, which evaluates no endpoint evidence; it is shown in the header, and from 4c.4 a check that needs endpoints reads "could not check";
 - a manifest that was cut (any omission counter above zero), truncated or a placeholder, or finalized as anything other than `complete`;
 - the check report missing, inconsistent or `incomplete`;
 - an inventoried proxy replica without a usable dump (§6.4), or whose listener section is missing, skipped or malformed;
@@ -157,7 +158,7 @@ The writer can record several attempts for one path (an `ok` record and a `dropp
 - Streams the tar.gz in memory; never extracts to disk. Reads the archive to the end: checks the gzip trailer and rejects trailing data and a second gzip stream.
 - Rejects non-regular members (links, devices), paths outside the single root, `..`, case-insensitive duplicates and file/folder clashes.
 - **One payload cap.** Every payload member, whatever its path, is capped at the largest writer payload cap, 64Mi (`internal/bundle/stage.go:40-44`). A valid writer artifact, built-in or downstream, is never rejected; the total cap bounds the archive. Format metadata gets fixed reader ceilings at least as large as the writer's largest footer reserve (manifest 4Mi; the others pinned in the module, independent of the writer's scaling for small budgets).
-- **Member count.** At most 200 000 logical tar entries *(our call)*, counting files and not PAX or other extended headers. The writer reserves 4 for the format metadata, so it refuses to commit more than 199 996 payload members and records the reason in the manifest. A legacy bundle over the limit is refused (R1).
+- **Member count.** At most 200 000 logical tar entries *(our call)*, counting files and not PAX or other extended headers. The writer reserves 4 for the format metadata, so it refuses to commit more than 199 996 payload members. It enforces this from the first writer that emits format 1 (4c.1), and records the refusal in a top-level manifest field (`memberLimit: {limit, refused}`) that survives manifest bounding, like the omission counters. A legacy bundle over the limit is refused (R1).
 - Caps the total uncompressed bytes (caller-set).
 - Bounds decoding: JSON and YAML depth, YAML aliases, object count.
 - The same limits apply to a path and to stdin.
@@ -218,9 +219,18 @@ A config dump is usable when it is the committed record for its path, its member
 
 From a usable dump, `bundle analyze` reports listener-level evidence only: each listener's ordinal ID, name, status, `Updating`, `Draining`, last update and Envoy's own error details (`error_state`, also on an active listener).
 
-**How it is read.** kgwctl calls `parser.Parse` as today and reads only those listener fields plus the listeners section's coverage and warnings. It ignores everything under the HCM. The xdsview session confirmed at `v0.7.3` (2026-11-29) that the parser's name matching and content comparison (RDS, ECDS, inline and static route configs, `parser.go:575`) only fill HCM-level fields and route warnings. They never change a listener's ID, name, state or error, and never make `Parse` fail. Listener IDs are ordinal in dump order, and status comes from which state field exists, so no listener field depends on a name. An xdsview test pins that guarantee: listener fields are identical with and without the route and ECDS sections, and with route names scrambled (asked of xdsview; a test, not an API change).
+**How it is read (DD-4).** kgwctl calls xdsview's parser in a listener-only mode, `Options.ListenersOnly` *(requested of xdsview, O5)*:
+- It skips HCM, route join and ECDS work. So no name matching or content comparison runs, and memory grows with the listener section only, not with route trees times subscribers (`xdsview parser.go:600`, `1507`).
+- It decodes each dynamic and static listener entry on its own. A null, empty or malformed entry gets an entry-level warning, instead of becoming a zero-value "active" listener (`parser.go:101`, `486`) or dropping the whole list.
+- It marks the snapshot as listeners-only, so no consumer can mistake it for a full parse; the routes and ECDS sections show as `ignored` in coverage.
+- Listener IDs keep their position in the dump, so a skipped entry leaves a hole (L0, L2) and later IDs don't shift.
+- It reports which `ListenersConfigDump` section the listeners came from (`Coverage.Listeners`, -1 for none). xdsview uses the last section that decodes; kgwctl uses the evidence only when that is the last listeners section in the dump. A fallback to an earlier section is a gap *(our call)*.
 
-**When the listener evidence counts as present.** The listeners section exists and decoded: no `section-skipped` warning for it. A `partial` coverage caused by a skipped HCM or inline route config doesn't lose listener evidence and is fine. A missing section, or a section that failed to decode as a whole, makes the replica a gap (§3.3). xdsview decodes `dynamic_listeners` in one step, so a JSON type change would drop the whole list: kgwctl's redaction must keep JSON types (a string stays a string, a number stays a number), and a writer test pins that for config dumps. With two listener sections, the last one wins, as in xdsview.
+Shape agreed in principle with the xdsview session (2026-11-29): additive in one minor release; per-entry decode is a fix in its own right.
+
+The xdsview session confirmed (2026-11-29) that today's join never changes a listener's ID, name, state or error: IDs are ordinal in dump order and status comes from which state field exists. Listener-only mode keeps those fields identical to a full parse; an xdsview test pins that.
+
+**When the listener evidence counts as present.** The used listeners section exists, decoded, and every entry in it decoded. A missing section, a section that failed to decode, or any entry-level warning makes the replica a gap (§3.3). Redaction keeps the JSON type of every field the listener decode reads (names, state objects, `error_state`, addresses); credential fields keep their D-026 handling, which those fields don't include. A writer test pins it. A format-0 dump whose listener section fails to decode is a gap like any other.
 
 Route joins are not decided from a bundle *(our call)*:
 - Redaction rewrites strings into placeholders. Two different values can become the same placeholder, and xdsview joins route configurations by name and compares inline and static route configurations by content (`xdsview parser/parser.go:591`). A false match would attach the wrong routes; a false mismatch would claim `rds-missing`.
@@ -267,7 +277,7 @@ Snellius designs the offline API in its bundle-mode phase; these are kgwctl's re
 ## 9. Dependencies
 
 - New module `kgwbundle` (O1): tagged before kgwctl pins it, and registered under E16 before a kgwctl release uses it. Each later module change gets its own tag, pin and E16 update.
-- xdsview `v0.7.3` (kgwctl#19), plus an xdsview test that pins listener fields as independent of the join (§6.4); no API change.
+- xdsview `v0.7.3` (kgwctl#19) for 4c.1. For 4c.3, an xdsview minor with `Options.ListenersOnly`, per-entry listener decode and warnings for the used section (§6.4, DD-4, O5).
 - 4c.4 waits on the Snellius release with the offline API (O2).
 
 ## 10. Risks
@@ -290,7 +300,7 @@ Snellius designs the offline API in its bundle-mode phase; these are kgwctl's re
 |---|---|---|
 | 4c.1 | the format module: wire types, format version, metadata, legacy mapping, reconciliation, safe reader, evidence and redaction rules, fixtures; tag `v0.1.0`; kgwctl writer converts to it; register under E16; xdsview `v0.7.3` | O1 |
 | 4c.2 | bundle additions (§5.1), alert context, check-report producer, the member-count refusal; module `v0.2.0` with the new fields; pin; E16 update | 4c.1 |
-| 4c.3 | `bundle analyze`: header, coverage, recorded report, proxies; text, JSON, YAML, exit codes. Release milestone *(our call: `v0.2.0`)* | 4c.2 |
+| 4c.3 | `bundle analyze`: header, coverage, recorded report, proxies; text, JSON, YAML, exit codes. Release milestone *(our call: `v0.2.0`)* | 4c.2; xdsview listener-only minor (O5) |
 | 4c.4 | writer accounting (§5.2), offline recompute and differences; a module minor and E16 update | Snellius offline API (O2) |
 
 Phase 4c closes after 4c.4, not at the 4c.3 release: D-037, E16 and Phase 5 need the snapshot built from a bundle. If the owner moves 4c.4 to a later phase (O3), a `decisions.md` entry records it and names what Phase 5 then waits on.
@@ -302,4 +312,5 @@ Exact text wording, the internal package layout in kgwctl, and golden file names
 - **O1.** Create the repo `DuncanDoyle/kgwbundle` (name open) as a new program component, owned by kgwctl? Needs a program decision.
 - **O2.** Should Snellius ship (c)+(d) as a library-only minor before bundle mode's UI, so kgwctl 4c.4 can follow sooner?
 - **O3.** Release `v0.2.0` at 4c.3 and keep Phase 4c open until 4c.4? (Default in this design.)
+- **O5.** File a `[from kgwctl]` cross-repo issue in xdsview for `Options.ListenersOnly` with per-entry listener decode and warnings for the used section (DD-4)? 4c.3 waits on that xdsview minor.
 - **O4.** Confirm the *(our call)* items: flag names, the 5-minute alert-gap note, `--max-size 1Gi`, 200 000 members, the exit precedence and the conservative gap rule (§3.3), `Now` = capture end, the conservative redaction rule (§5.5), and no route joins from bundles (§6.4).
