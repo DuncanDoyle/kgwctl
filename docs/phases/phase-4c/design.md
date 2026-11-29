@@ -300,8 +300,9 @@ Phase 4c closes after 4c.4, not at the 4c.3 release: D-037, E16 and Phase 5 need
 Exact text wording, the internal package layout in kgwctl, and golden file names.
 
 ## 13. Open items (owner)
-- **O1.** Decided 2026-11-29: the owner created `github.com/DuncanDoyle/kgwbundle` (public, empty). Still to do: register it as a program component owned by kgwctl.
-- **O2.** Decided 2026-11-29: yes. Snellius tags (c)+(d) as a library-only minor after its first bundle-mode sub-phase; 4c.4 starts from that tag.
-- **O3.** Release `v0.2.0` at 4c.3 and keep Phase 4c open until 4c.4? (Default in this design.)
-- **O5.** File a `[from kgwctl]` cross-repo issue in xdsview for `Options.ListenersOnly` with per-entry listener decode and warnings for the used section (DD-4)? 4c.3 waits on that xdsview minor.
-- **O4.** Confirm the *(our call)* items: `--max-size 1Gi`, 200 000 members, the exit precedence and the conservative gap rule (§3.3), `Now` = capture end, the conservative redaction rule (§5.5), and no route joins from bundles (§6.4).
+All decided by the owner on 2026-11-29.
+- **O1.** The owner created `github.com/DuncanDoyle/kgwbundle`; registered as a program component owned by kgwctl (kgateway-tooling `1d4de95`).
+- **O2.** Yes. Snellius tags (c)+(d) as a library-only minor after its first bundle-mode sub-phase; 4c.4 starts from that tag.
+- **O3.** Yes: release `v0.2.0` at 4c.3; Phase 4c stays open until 4c.4.
+- **O4.** Confirmed: `--max-size 1Gi`, 200 000 members, the exit precedence and the conservative gap rule (§3.3), `Now` = capture end, the conservative redaction rule (§5.5), and no route joins from bundles (§6.4).
+- **O5.** Yes: filed as [xdsview#33](https://github.com/DuncanDoyle/xdsview/issues/33). 4c.3 waits on that xdsview minor.
