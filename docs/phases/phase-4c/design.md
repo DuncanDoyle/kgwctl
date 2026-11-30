@@ -55,6 +55,11 @@ Rejected:
 
 The new module has its own repo, `github.com/DuncanDoyle/kgwbundle` (O1, created by the owner), and is a new program component. It depends on the standard library and a YAML package only, and is Apache-2.0 like the other components.
 
+**Ownership without a loop.** The modules form a diamond: kgwctl → Snellius → `kgwbundle`, and kgwctl → `kgwbundle`. kgwctl owns `kgwbundle` because it is the only writer (program Component roles). kgwctl never waits on Snellius for a format change, and Snellius never waits on kgwctl for an engine change. Both consumers share one `kgwbundle` version, so three rules apply:
+1. Changes are additive within a major version; readers ignore unknown fields. A breaking change needs a new major version and a `decisions.md` entry.
+2. Snellius's bundle converter is tested against the module's conformance fixtures (`testdata/conformance`), so a new tag can't break it silently.
+3. Each tag is recorded under E16 in the program file.
+
 **Wire types, not collector types (DD-2).** kgwctl's `pkg/bundle` types (`Source`, `Replica`, …) use Kubernetes types (`types.UID`, `corev1.PodPhase`) and `Op` with its own text encoding. Aliasing them to a dependency-light module would either pull in Kubernetes or break downstream collector code. So `pkg/bundle` keeps its public types, `ValidatePath` and `ErrInvalidPath` unchanged (D-009). The format module defines its own wire types with plain fields (`UID string`, `Phase string`, `Operation string`). kgwctl converts at the manifest-writing boundary, and the manifest JSON stays byte-identical apart from added fields: `Op` converts through its text encoding and is omitted at zero, `omitzero` on nested structs and times is kept, and the envelope's key order and encoder settings don't change.
 
 Agreed with the Snellius session (2026-11-29): (c) and (d) land in Snellius's bundle-mode phase, right after its Phase 9, as its first sub-phase. Snellius estimates `v0.11.0` if Phase 9 ships as `v0.10.0` (O2). Snellius designs that API; §7 lists kgwctl's requirements only.
