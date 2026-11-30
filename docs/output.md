@@ -876,7 +876,7 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 
 An archive holds at most 200 000 members. The writer keeps 4 for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`, so it commits at most 199 996 items. Each item past that is `dropped` with reason `member limit`.
 
-A Kubernetes object over the shared YAML limits of the `kgwbundle` module (nodes, mapping width, depth, no anchors), or a JSON artifact (`check.json`, `version.json`, `server_info.json`, `certs.json`) over its shared JSON limits (nodes, depth), is `dropped` with reason `structural limit`, even under its size cap, so readers never meet an item they refuse to decode.
+A Kubernetes object over the shared YAML limits of the `kgwbundle` module (nodes, mapping width, depth, no anchors), or a JSON artifact (`check.json`, `version.json`, `server_info.json`, `certs.json`) over its shared JSON limits (nodes, depth), is `dropped` with reason `structural limit`, even under its size cap. A committed item therefore passes the same shared structural checks that readers apply before decoding. A decode can still fail for other reasons, for example a JSON number too large for a float.
 
 | Field | Type | Meaning |
 |---|---|---|

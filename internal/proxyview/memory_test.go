@@ -140,10 +140,9 @@ func TestLargeDumpMemory(t *testing.T) {
 	if testing.Short() || raceEnabled {
 		t.Skip("parses a 64Mi dump; the race detector distorts heap measurements")
 	}
-	demo, err := parser.Parse(bytes.NewReader(golden(t, "demo.json")), parser.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// demo.json holds 2 static and 1 dynamic listener, and 5 route configurations:
+	// 2 static, 1 dynamic and 2 inline in the static listeners.
+	const demoListeners, demoRouteConfigs = 3, 5
 	body, added := largeDump(t, kgwbundle.MaxPayloadSize)
 	if err := kgwbundle.ScanJSON(body, kgwbundle.DefaultDumpLimits); err != nil {
 		t.Fatalf("pre-check: %v", err)
@@ -159,6 +158,7 @@ func TestLargeDumpMemory(t *testing.T) {
 		}
 	}
 	var snap *model.Snapshot
+	var err error
 	start := time.Now()
 	peak := peakHeap(func() {
 		snap, err = parser.Parse(bytes.NewReader(body), parser.Options{})
@@ -170,7 +170,7 @@ func TestLargeDumpMemory(t *testing.T) {
 	t.Logf("%d bytes, %d nodes (%.1f per KiB), %d listeners, %d route configurations: parse %v, peak heap %d MiB",
 		len(body), lo, float64(lo)*1024/float64(len(body)), len(snap.Listeners), len(snap.RouteConfigs), time.Since(start).Round(time.Millisecond), peak>>20)
 	// A parser that skipped a section would return a cheaper snapshot without an error.
-	wantL, wantR := len(demo.Listeners)+added["dynamic_listeners"], len(demo.RouteConfigs)+added["dynamic_route_configs"]
+	wantL, wantR := demoListeners+added["dynamic_listeners"], demoRouteConfigs+added["dynamic_route_configs"]
 	if len(snap.Listeners) != wantL || len(snap.RouteConfigs) != wantR || added["dynamic_listeners"] == 0 || added["dynamic_route_configs"] == 0 {
 		t.Errorf("decoded %d listeners and %d route configurations, want %d and %d", len(snap.Listeners), len(snap.RouteConfigs), wantL, wantR)
 	}
