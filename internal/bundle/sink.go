@@ -122,7 +122,12 @@ func (s *sink) JSON(ctx context.Context, a JSONArtifact, p pb.Path, r io.Reader,
 	if err != nil {
 		return err
 	}
-	return s.w.structured(c, r, jw.limit(s.w.lim), jw.redact)
+	var check func([]byte) error
+	if jw.content == ContentJSON {
+		// Readers decode JSON items under the shared limits, so one over them is a gap here too.
+		check = func(b []byte) error { return kgwbundle.ScanJSON(b, kgwbundle.DefaultJSONLimits) }
+	}
+	return s.w.structured(c, r, jw.limit(s.w.lim), jw.redact, check)
 }
 
 func (s *sink) Prometheus(ctx context.Context, p pb.Path, r io.Reader, src pb.Source) error {
@@ -130,7 +135,7 @@ func (s *sink) Prometheus(ctx context.Context, p pb.Path, r io.Reader, src pb.So
 	if err != nil {
 		return err
 	}
-	return s.w.structured(c, r, s.w.lim.Metrics, redact.Prometheus)
+	return s.w.structured(c, r, s.w.lim.Metrics, redact.Prometheus, nil)
 }
 
 // Text stages redacted lines as they are read; a log (.log) is capped at the

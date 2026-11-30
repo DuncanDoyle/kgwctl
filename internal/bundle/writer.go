@@ -42,8 +42,8 @@ const (
 	ReasonInvalidExcl   = "invalid exclusion"
 	ReasonPathConflict  = "path conflict"
 	ReasonMemberLimit   = "member limit"
-	// ReasonStructureLimit drops an object over the shared YAML limits, which
-	// readers would refuse to decode (kgwbundle.CheckYAML).
+	// ReasonStructureLimit drops an object or JSON artifact over the shared
+	// limits, which readers would refuse to decode (kgwbundle.CheckYAML, ScanJSON).
 	ReasonStructureLimit = "structural limit"
 )
 

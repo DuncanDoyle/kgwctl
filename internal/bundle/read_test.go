@@ -239,6 +239,40 @@ func TestWriterStructuralLimits(t *testing.T) {
 	}
 }
 
+// TestWriterJSONLimits writes a JSON artifact at the shared JSON node budget
+// and one node past it: the first is usable through the reader, the second a
+// "structural limit" gap with no member.
+func TestWriterJSONLimits(t *testing.T) {
+	if testing.Short() {
+		t.Skip("writes JSON at the node budget")
+	}
+	// array is a JSON array of n scalars: n+1 nodes.
+	array := func(n int64) string { return "[" + strings.Repeat("1,", int(n-1)) + "1]" }
+	at := pb.Path{pb.ProxiesDir, "ns", "a", pb.CertsFile}
+	past := pb.Path{pb.ProxiesDir, "ns", "b", pb.CertsFile}
+	h := newHarness(t, mustLimits(t, 256<<20), redact.Options{}, "")
+	s := h.w.Sink("c")
+	if err := s.JSON(bg, JSONCerts, at, strings.NewReader(array(kgwbundle.DefaultJSONLimits.MaxNodes-1)), pb.Source{}); err != nil {
+		t.Fatalf("at the budget: %v", err)
+	}
+	if err := s.JSON(bg, JSONCerts, past, strings.NewReader(array(kgwbundle.DefaultJSONLimits.MaxNodes)), pb.Source{}); err == nil {
+		t.Fatal("past the budget: written")
+	}
+	h.w.Seal()
+	if err := h.w.Finalize([]string{"c"}, Manifest{}); err != nil {
+		t.Fatal(err)
+	}
+	b := readBack(t, h)
+	var v any
+	if ev, reason := kgwbundle.DecodeEvidence(b, at.String(), kgwbundle.ContentJSON, &v); !ev.Usable {
+		t.Errorf("at the budget: %q, %v", reason, ev.Err)
+	}
+	rs := b.Records(past.String())
+	if len(rs) != 1 || rs[0].Status != kgwbundle.ItemDropped || rs[0].Reason != ReasonStructureLimit || len(b.Unlisted()) != 0 {
+		t.Errorf("past the budget: records %+v, unlisted %v", rs, b.Unlisted())
+	}
+}
+
 // podTemplate is one proxy Pod as the workloads collector lists it; %06d keeps
 // every Pod the same size, so the YAML estimate grows by the same per Pod.
 const podTemplate = `apiVersion: v1

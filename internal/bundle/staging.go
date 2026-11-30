@@ -153,8 +153,9 @@ func (w *Writer) reread(ctx context.Context, src pb.Source) pb.CaptureIdentity {
 	return Reidentify(ctx, w.pods, pb.Replica{Namespace: src.Namespace, Pod: src.Pod, UID: src.UID})
 }
 
-// structured reads a body up to limit, redacts it with fn and stages it.
-func (w *Writer) structured(c *call, r io.Reader, limit int64, fn func([]byte, redact.Options) ([]byte, []redact.Finding, error)) error {
+// structured reads a body up to limit, redacts it with fn and stages it. A
+// redacted body that fails check, if set, is dropped as over a structural limit.
+func (w *Writer) structured(c *call, r io.Reader, limit int64, fn func([]byte, redact.Options) ([]byte, []redact.Finding, error), check func([]byte) error) error {
 	body, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil {
 		return w.finish(c, outcome{status: ItemStatus(err), reason: w.errorText(err), err: err})
@@ -174,6 +175,8 @@ func (w *Writer) structured(c *call, r io.Reader, limit int64, fn func([]byte, r
 		return w.finish(c, outcome{status: pb.ItemFailed, reason: w.errorText(err), err: err})
 	case int64(len(out)) > limit:
 		return w.finish(c, outcome{status: pb.ItemDropped, reason: ReasonSizeCap, err: fmt.Errorf("%w: %s", pb.ErrBudget, ReasonSizeCap)})
+	case check != nil && check(out) != nil:
+		return w.finish(c, outcome{status: pb.ItemDropped, reason: ReasonStructureLimit, err: fmt.Errorf("%w: %s", pb.ErrBudget, ReasonStructureLimit)})
 	}
 	return w.finish(c, outcome{body: out, findings: fs})
 }

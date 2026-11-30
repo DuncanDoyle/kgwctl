@@ -45,8 +45,9 @@ func peakHeap(fn func()) uint64 {
 
 // largeDump grows the recorded demo dump to about size bytes: copies of its
 // dynamic listeners, route configurations and clusters, each copy renamed so
-// listeners, routes and clusters still join by name.
-func largeDump(t *testing.T, size int) []byte {
+// listeners, routes and clusters still join by name. It also returns the
+// entries added per list field.
+func largeDump(t *testing.T, size int) ([]byte, map[string]int) {
 	t.Helper()
 	var dump struct {
 		Configs []map[string]json.RawMessage `json:"configs"`
@@ -75,7 +76,7 @@ func largeDump(t *testing.T, size int) []byte {
 			Name string `json:"name"`
 		} `json:"cluster"`
 	}
-	originals, fields := map[int][]byte{}, map[int]string{}
+	originals, fields, entries := map[int][]byte{}, map[int]string{}, map[int]int{}
 	base := demo.Len()
 	for i, c := range dump.Configs {
 		var typ string
@@ -91,6 +92,7 @@ func largeDump(t *testing.T, size int) []byte {
 		if err := json.Unmarshal(raw, &es); err != nil {
 			t.Fatal(err)
 		}
+		entries[i] = len(es)
 		for _, e := range es {
 			for _, n := range []string{e.Name, e.RouteConfig.Name, e.Cluster.Name} {
 				if n != "" {
@@ -99,7 +101,7 @@ func largeDump(t *testing.T, size int) []byte {
 			}
 		}
 	}
-	grown := map[int]*bytes.Buffer{}
+	grown, added := map[int]*bytes.Buffer{}, map[string]int{}
 	for i, o := range originals {
 		grown[i] = bytes.NewBuffer(append([]byte{}, o...))
 	}
@@ -117,6 +119,7 @@ func largeDump(t *testing.T, size int) []byte {
 			grown[i].WriteByte(',')
 			grown[i].Write(cp)
 			total += len(cp) + 1
+			added[fields[i]] += entries[i]
 		}
 	}
 	for i, b := range grown {
@@ -126,17 +129,22 @@ func largeDump(t *testing.T, size int) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return out
+	return out, added
 }
 
 // TestLargeDumpMemory measures the peak heap of a 64Mi config dump, grown
 // from a recorded one, through the xdsview parse that kgwctl uses. The dump
-// must pass the shared dump pre-check, and the parse must stay under 1Gi.
+// must pass the shared dump pre-check, the parse must decode every listener
+// and route configuration it holds, and stay under 1Gi.
 func TestLargeDumpMemory(t *testing.T) {
 	if testing.Short() || raceEnabled {
 		t.Skip("parses a 64Mi dump; the race detector distorts heap measurements")
 	}
-	body := largeDump(t, kgwbundle.MaxPayloadSize)
+	demo, err := parser.Parse(bytes.NewReader(golden(t, "demo.json")), parser.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, added := largeDump(t, kgwbundle.MaxPayloadSize)
 	if err := kgwbundle.ScanJSON(body, kgwbundle.DefaultDumpLimits); err != nil {
 		t.Fatalf("pre-check: %v", err)
 	}
@@ -151,7 +159,6 @@ func TestLargeDumpMemory(t *testing.T) {
 		}
 	}
 	var snap *model.Snapshot
-	var err error
 	start := time.Now()
 	peak := peakHeap(func() {
 		snap, err = parser.Parse(bytes.NewReader(body), parser.Options{})
@@ -160,8 +167,13 @@ func TestLargeDumpMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d bytes, %d nodes (%.1f per KiB), %d listeners: parse %v, peak heap %d MiB",
-		len(body), lo, float64(lo)*1024/float64(len(body)), len(snap.Listeners), time.Since(start).Round(time.Millisecond), peak>>20)
+	t.Logf("%d bytes, %d nodes (%.1f per KiB), %d listeners, %d route configurations: parse %v, peak heap %d MiB",
+		len(body), lo, float64(lo)*1024/float64(len(body)), len(snap.Listeners), len(snap.RouteConfigs), time.Since(start).Round(time.Millisecond), peak>>20)
+	// A parser that skipped a section would return a cheaper snapshot without an error.
+	wantL, wantR := len(demo.Listeners)+added["dynamic_listeners"], len(demo.RouteConfigs)+added["dynamic_route_configs"]
+	if len(snap.Listeners) != wantL || len(snap.RouteConfigs) != wantR || added["dynamic_listeners"] == 0 || added["dynamic_route_configs"] == 0 {
+		t.Errorf("decoded %d listeners and %d route configurations, want %d and %d", len(snap.Listeners), len(snap.RouteConfigs), wantL, wantR)
+	}
 	if peak > 1<<30 {
 		t.Errorf("peak heap %d MiB, over 1Gi", peak>>20)
 	}
