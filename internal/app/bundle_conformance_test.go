@@ -76,6 +76,13 @@ func configDump(sections ...string) string {
 	return `{"configs":[` + strings.Join(sections, ",") + `]}`
 }
 
+// deepSection is a config dump section whose field nests arrays so the dump
+// is one level deeper than depth in all.
+func deepSection(depth int) string {
+	return `{"@type":"type.googleapis.com/envoy.admin.v3.RoutesConfigDump","x":` +
+		strings.Repeat("[", depth-2) + strings.Repeat("]", depth-2) + `}`
+}
+
 // cleanDump is an active listener and its routes.
 var cleanDump = configDump(listeners(dynamicListeners(activeListener)), routesSection)
 
@@ -320,6 +327,13 @@ func conformanceCases() []conformanceCase {
 					t.Errorf("config dump records %+v, want one dropped at its size cap", rs)
 				}
 			}},
+		{name: "dump-too-deep", dump: configDump(lds(activeListener), deepSection(kgwbundle.DefaultDumpLimits.MaxDepth)),
+			check: func(t *testing.T, b *kgwbundle.Bundle) {
+				wantDump(t, b, "http-a", kgwbundle.ReasonUndecodable, false)
+				if d, _ := dumpReason(t, b, "http-a"); !d.Record.Committed || !errors.Is(d.Err, kgwbundle.ErrDepth) {
+					t.Errorf("dump committed %v, err %v; want committed and too deep", d.Record.Committed, d.Err)
+				}
+			}},
 		{name: "truncated-ok-log", prepare: func(_ *testing.T, _ *testenv.Env, h *app.BundleTestHooks, _ *app.Config) {
 			h.Logs = cutLogs{}
 		}, check: func(t *testing.T, b *kgwbundle.Bundle) {
@@ -362,9 +376,18 @@ func conformanceCases() []conformanceCase {
 				t.Fatal(err)
 			}
 			var once sync.Once
-			// The Pod is replaced while its config dump is captured.
+			// The Pod is replaced while its config dump is captured, once the
+			// workload list of its namespace has completed, so pods.yaml always has the old Pod.
+			listed := env.Proxies[0].Listed("/api/v1/namespaces/kgateway-system/pods", "")
 			h.Dialer = conformanceAdmin(cleanDump, func(pod types.NamespacedName) {
-				once.Do(func() { replacePod(t, kube, pod) })
+				once.Do(func() {
+					select {
+					case <-listed:
+					case <-time.After(time.Minute):
+						t.Error("the workload list of kgateway-system did not complete")
+					}
+					replacePod(t, kube, pod)
+				})
 			})
 		}, check: func(t *testing.T, b *kgwbundle.Bundle) {
 			wantDump(t, b, "http-replaced", kgwbundle.ReasonIdentityNotVerified, false)

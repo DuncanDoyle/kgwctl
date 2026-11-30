@@ -112,8 +112,8 @@ type Proxy struct {
 	mu       sync.Mutex
 	rules    []*rule
 	requests []string
-	// listed holds, per resource and selector, when an acquisition last
-	// completed and a channel closed at the next completion.
+	// listed holds, per resource and selector and per URL path (pathKey),
+	// when an acquisition last completed and a channel closed at the next completion.
 	listed map[string]*listState
 
 	openWatches atomic.Int64
@@ -246,7 +246,8 @@ func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.kind == KindAcquire {
-		defer p.acquired(req)
+		defer p.acquired(listKey(req))
+		defer p.acquired(pathKey(r.URL.Path, req.selector))
 	}
 	p.rp.ServeHTTP(w, r)
 }
@@ -295,18 +296,48 @@ func (p *Proxy) apply(w http.ResponseWriter, r *http.Request, req request, a Act
 
 func listKey(req request) string { return req.resource + "?" + req.selector }
 
-// acquired records that an acquisition for req's resource and selector completed.
-func (p *Proxy) acquired(req request) {
+func pathKey(path, selector string) string { return "path:" + path + "?" + selector }
+
+// acquired records that an acquisition under key completed.
+func (p *Proxy) acquired(key string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	st := p.listed[listKey(req)]
+	st := p.listed[key]
 	if st == nil {
 		st = &listState{next: make(chan struct{})}
-		p.listed[listKey(req)] = st
+		p.listed[key] = st
 	}
 	st.done = time.Now()
 	close(st.next)
 	st.next = make(chan struct{})
+}
+
+// Listed returns a channel that is closed once an acquisition (a LIST, or a
+// WATCH with initial events) at URL path with exactly labelSelector ("" for
+// none) has completed; at once if one has.
+func (p *Proxy) Listed(path, labelSelector string) <-chan struct{} {
+	sel := ""
+	if labelSelector != "" {
+		s, err := labels.Parse(labelSelector)
+		if err != nil {
+			panic(fmt.Sprintf("testenv: listed selector %q: %v", labelSelector, err))
+		}
+		sel = s.String()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	key := pathKey(path, sel)
+	st := p.listed[key]
+	if st == nil {
+		st = &listState{next: make(chan struct{})}
+		p.listed[key] = st
+	}
+	if !st.done.IsZero() {
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
+	return st.next
 }
 
 // waitForList blocks until the matching LIST completed plus holdAfterList,
