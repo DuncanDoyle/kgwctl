@@ -82,7 +82,7 @@ New: `kgwctl bundle analyze <archive>`:
 |---|---|---|
 | R1 | A bundle from kgwctl `v0.1.x` (no format version) | Read as format `0` through a written legacy mapping. The report lists the inputs that format lacks. A legacy bundle over the member limit (§4.4) is refused under R3 with that reason. |
 | R2 | A bundle with a newer major format version than the reader knows | Exit 2, stdout empty, stderr: "bundle format N is newer than this kgwctl supports". |
-| R3 | A malformed or hostile archive: a link, `..`, a second root, a duplicate name, a member over its cap, a total over `--max-size`, too many members, a gzip bomb, trailing data or a second gzip stream, YAML with deep nesting or aliases | Exit 2, stdout empty, the reason on stderr. No file is written to disk. |
+| R3 | A malformed or hostile archive: a link, `..`, a second root, a duplicate name, a member over its cap, a total over `--max-size`, too many members, a gzip bomb, trailing data or a second gzip stream, a deep or invalid manifest | Exit 2, stdout empty, the reason on stderr. No file is written to disk. A payload member that fails the shared bounded decode (deep JSON, YAML aliases, over the structural budget) is not a hostile archive: it is an unusable item listed in coverage (§4.4, D-039). |
 | R4 | A readable bundle | A header: format version, the kgwctl build that wrote it, capture start and end, scope (namespaces, installs, `--all-controllers`, `-n`, `--no-endpoints`). |
 | R5 | *(removed: alert context, D-038; numbers kept)* | — |
 | R6 | Items and collectors with a status other than `ok`, omitted manifest entries, a cut or placeholder manifest | Coverage lists each with path, status and reason, collector statuses (including `partial`), the omission counters and scope exclusions per kind and reason. |
@@ -156,7 +156,8 @@ The writer can record several attempts for one path (an `ok` record and a `dropp
 - **One payload cap.** Every payload member, whatever its path, is capped at the largest writer payload cap, 64Mi (`internal/bundle/stage.go:40-44`). A valid writer artifact, built-in or downstream, is never rejected; the total cap bounds the archive. Format metadata gets fixed reader ceilings at least as large as the writer's largest footer reserve (manifest 4Mi; the others pinned in the module, independent of the writer's scaling for small budgets).
 - **Member count.** At most 200 000 logical tar entries *(our call)*, counting files and not PAX or other extended headers. The writer reserves 4 for the format metadata, so it refuses to commit more than 199 996 payload members. It enforces this from the first writer that emits format 1 (4c.1), and records the refusal in a top-level manifest field (`memberLimit: {limit, refused}`) that survives manifest bounding, like the omission counters. A legacy bundle over the limit is refused (R1).
 - Caps the total uncompressed bytes (caller-set).
-- Bounds decoding: JSON and YAML depth, YAML aliases, object count.
+- Bounds decoding: JSON and YAML depth, YAML aliases, object count. Format metadata that fails these bounds rejects the archive (R3). A payload member that fails them is an unusable item, a coverage gap, and its siblings stay usable (D-039). Config dumps pass a shared JSON depth and node pre-check before any parser sees them.
+- The structural budget (nodes, mapping width) is set against a measured peak memory per decode, not cumulative allocation. Kubernetes-object payloads allow no YAML aliases. The writer applies the same structural limits when it commits an object and records an object over them as a gap (D-039).
 - The same limits apply to a path and to stdin.
 
 ## 5. Bundle additions (kgwctl writer)

@@ -314,3 +314,15 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 - Exit codes, coverage, the 4c.4 recompute and Snellius bundle mode don't depend on it.
 - An optional manifest field can be added later without breaking older readers; removing a shipped one could break consumers.
 - Owner input 3 on snellius#74 (show alert context in the view) is dropped.
+
+## D-039 — Payload decode failures are gaps; structural budget by peak memory (2026-11-30, sub-phase 4c.1) — author rulings R11 and R12, owner approved the second fix round 2026-11-30 (Codex consulted)
+**Context:** The 4c.1 Codex reviews ([`4c.1-codex.md`](phases/phase-4c/reviews/4c.1-codex.md) #9, [`4c.1-codex-r2.md`](phases/phase-4c/reviews/4c.1-codex-r2.md)) found that payload limits were left to each consumer, config dumps reached the Envoy parser unchecked, and the YAML node budget allowed about 780 MiB of allocation for one decode. Design R3 still listed hostile YAML among archive rejections.
+**Decision:**
+- A payload member that fails the shared bounded decode is an unusable item (a coverage gap). Only format metadata failures reject the archive.
+- Config dumps pass a shared, allocation-light JSON depth and node pre-check; a failure makes that replica's dump unusable.
+- The YAML and JSON structural budgets are set against a measured peak memory per decode. Kubernetes-object payloads allow no aliases.
+- The writer applies the same structural limits when it commits an object and records an object over them as a gap, so a writer bundle never holds an object the reader refuses.
+**Alternatives:** Reject the archive on any payload decode failure (rejected: one bad member hides all other evidence). Keep the 2Mi node budget (rejected by Codex for a UI that opens untrusted bundles). A streaming low-memory decoder (rejected for v0.1.0: more code than the measured objects need).
+**Consequences:**
+- The structural limits are part of the format version (§4.4).
+- An object over the structural budget is a gap in both writer and reader, even under the 16Mi byte cap.
