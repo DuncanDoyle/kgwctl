@@ -9,24 +9,25 @@ import (
 	"strings"
 	"testing"
 
-	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
+	"github.com/DuncanDoyle/kgwbundle"
 )
 
-// docTypes maps each manifest Go type to its heading under "## BundleManifest".
+// docTypes maps each wire type of manifest.json to its heading under "## BundleManifest".
 var docTypes = map[string]reflect.Type{
-	"BundleManifest":   reflect.TypeFor[Manifest](),
-	"ManifestBuild":    reflect.TypeFor[BuildInfo](),
-	"FlagValue":        reflect.TypeFor[FlagValue](),
-	"CollectorEntry":   reflect.TypeFor[CollectorEntry](),
-	"Exclusion":        reflect.TypeFor[Exclusion](),
-	"ManifestItem":     reflect.TypeFor[Item](),
-	"ItemSource":       reflect.TypeFor[pb.Source](),
-	"Scope":            reflect.TypeFor[pb.Scope](),
-	"Install":          reflect.TypeFor[pb.Install](),
-	"DiscoveryScope":   reflect.TypeFor[pb.DiscoveryScope](),
-	"Window":           reflect.TypeFor[pb.Window](),
-	"Replica":          reflect.TypeFor[pb.Replica](),
-	"ReplicaContainer": reflect.TypeFor[pb.Container](),
+	"BundleManifest":   reflect.TypeFor[kgwbundle.Manifest](),
+	"MemberLimit":      reflect.TypeFor[kgwbundle.MemberLimit](),
+	"ManifestBuild":    reflect.TypeFor[kgwbundle.BuildInfo](),
+	"FlagValue":        reflect.TypeFor[kgwbundle.FlagValue](),
+	"CollectorEntry":   reflect.TypeFor[kgwbundle.CollectorEntry](),
+	"Exclusion":        reflect.TypeFor[kgwbundle.Exclusion](),
+	"ManifestItem":     reflect.TypeFor[kgwbundle.Item](),
+	"ItemSource":       reflect.TypeFor[kgwbundle.Source](),
+	"Scope":            reflect.TypeFor[kgwbundle.Scope](),
+	"Install":          reflect.TypeFor[kgwbundle.Install](),
+	"DiscoveryScope":   reflect.TypeFor[kgwbundle.DiscoveryScope](),
+	"Window":           reflect.TypeFor[kgwbundle.Window](),
+	"Replica":          reflect.TypeFor[kgwbundle.Replica](),
+	"ReplicaContainer": reflect.TypeFor[kgwbundle.Container](),
 }
 
 func jsonFields(t reflect.Type) []string {

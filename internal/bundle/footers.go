@@ -44,10 +44,16 @@ func (w *Writer) manifestFooter(m Manifest) (Manifest, []byte, error) {
 		return m, b.Bytes(), nil
 	}
 	w.placeholder = true
-	m = Manifest{Start: m.Start, Sealed: m.Sealed, End: m.End, Finalization: cut(m.Finalization, 64), Truncated: true}
+	m = placeholder(m)
 	b.Reset()
 	err := WriteManifest(&b, m)
 	return m, b.Bytes(), err
+}
+
+// placeholder is the fixed manifest written when even the bounded one passes
+// its cap. It keeps the run's times and the member limit.
+func placeholder(m Manifest) Manifest {
+	return Manifest{Start: m.Start, Sealed: m.Sealed, End: m.End, Finalization: cut(m.Finalization, 64), Truncated: true, MemberLimit: m.MemberLimit}
 }
 
 // lineBuf joins lines within a limit; once a line does not fit, it takes no

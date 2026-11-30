@@ -11,6 +11,7 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -40,6 +41,7 @@ const (
 	ReasonInvalidSource = "invalid source"
 	ReasonInvalidExcl   = "invalid exclusion"
 	ReasonPathConflict  = "path conflict"
+	ReasonMemberLimit   = "member limit"
 )
 
 const (
@@ -94,6 +96,8 @@ type Writer struct {
 	omitOver    map[string]int             // omissions past maxFailRecords
 	committed   Manifest
 	placeholder bool // manifest.json is the placeholder
+	maxPayload  int  // payload members place commits, kgwbundle.MaxPayloadMembers
+	refused     int  // items place dropped for maxPayload
 	calls       map[*call]struct{}
 	late        map[string]int
 	excl        map[Exclusion]int // Count is zero in keys
@@ -116,7 +120,7 @@ func NewWriter(d Dest, sp *Spool, root string, l Limits, ro redact.Options, serv
 		dest: d, sp: sp, root: root, lim: l, ro: ro, server: server, now: now,
 		keys: map[string]map[string]bool{}, calls: map[*call]struct{}{},
 		late: map[string]int{}, excl: map[Exclusion]int{}, failN: map[string]int{}, failOmit: map[string]int{},
-		omitN: map[string]int{}, omitOver: map[string]int{},
+		omitN: map[string]int{}, omitOver: map[string]int{}, maxPayload: kgwbundle.MaxPayloadMembers,
 	}
 }
 

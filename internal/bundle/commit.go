@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -67,7 +68,7 @@ func pad(n int64) int64 { return (n + 511) &^ 511 }
 
 // place decides, in commit order, which staged items commit. An item whose
 // path equals a committed one ignoring case, or is a file or directory prefix
-// of one, or that passes the budget, is dropped and claims no path.
+// of one, or past the member limit or the budget, is dropped and claims no path.
 func (w *Writer) place(end time.Time) {
 	// The footer reserve and the two end-of-archive blocks come off MaxSize first.
 	budget := w.lim.MaxSize - 1024
@@ -76,6 +77,7 @@ func (w *Writer) place(end time.Time) {
 	}
 	files, dirs := map[string]bool{}, map[string]bool{}
 	var used int64
+	placed := 0
 	for _, r := range w.records {
 		if r.e == nil {
 			continue
@@ -87,6 +89,9 @@ func (w *Writer) place(end time.Time) {
 			reason = ReasonDuplicate
 		case dirs[key] || hasFileParent(key, files):
 			reason = ReasonPathConflict
+		case placed >= w.maxPayload:
+			reason = ReasonMemberLimit
+			w.refused++
 		default:
 			cost := headerCost(w.header(r.item.Path, r.e.size, r.item.CapturedAt)) + pad(r.e.size)
 			if used+cost > budget {
@@ -94,6 +99,7 @@ func (w *Writer) place(end time.Time) {
 				break
 			}
 			used += cost
+			placed++
 			files[key] = true
 			for i := range len(key) {
 				if key[i] == '/' {
@@ -196,6 +202,7 @@ func (w *Writer) prepare(m Manifest, end time.Time) Manifest {
 		m.Finalization = "complete"
 	}
 	m.Excluded = slices.Clone(w.frozen)
+	m.MemberLimit = kgwbundle.MemberLimit{Limit: kgwbundle.MaxMembers, Refused: w.refused}
 	deg := w.degraded()
 	m.Collectors = slices.Clone(m.Collectors)
 	for i := range m.Collectors {

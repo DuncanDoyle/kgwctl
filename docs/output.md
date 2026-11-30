@@ -845,12 +845,13 @@ Once its output exists, `bundle` always writes an archive, except on an interrup
 
 Setup that can fail, such as reading the kubeconfig and creating the spool, comes before the output is created, so it leaves no file. The stderr summary names the failed collectors.
 
-`manifest.json` in a support bundle is one envelope with `kind: BundleManifest`. Every list in it is bounded and has an omitted count. When the manifest still would not fit its size cap, it is replaced by a minimal one with `truncated: true`: build, flags, times, finalization, `excluded`, the omitted counts, and the scope's namespace and up to 64 installs. The minimal manifest is under 1 MiB, below the smallest manifest cap.
+`manifest.json` in a support bundle is one envelope with `kind: BundleManifest`. Every list in it is bounded and has an omitted count. When the manifest still would not fit its size cap, it is replaced by a minimal one with `truncated: true`: build, flags, times, finalization, `excluded`, the omitted counts, `memberLimit`, and the scope's namespace and up to 64 installs. The minimal manifest is under 1 MiB, below the smallest manifest cap. The types are those of the `github.com/DuncanDoyle/kgwbundle` module.
 
 ### BundleManifest
 
 | Field | Type | Meaning |
 |---|---|---|
+| `formatVersion` | integer | The bundle format, `1`. Absent in bundles of kgwctl `v0.1.x`, which are format 0. |
 | `build` | ManifestBuild | The kgwctl build that wrote the bundle. |
 | `context` | string | Kubeconfig context name, after text redaction. |
 | `server` | string | The API server, always `<apiserver>`. |
@@ -869,6 +870,16 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 | `collectorsOmitted` | integer | Collectors left out of `collectors`. |
 | `itemsOmitted` | integer | Items left out of `items`. |
 | `truncated` | boolean | True for the minimal manifest. Absent otherwise. |
+| `memberLimit` | MemberLimit | The archive member limit and the items refused for it. Kept in the minimal manifest. |
+
+### MemberLimit
+
+An archive holds at most 200 000 members. The writer keeps 4 for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`, so it commits at most 199 996 items. Each item past that is `dropped` with reason `member limit`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `limit` | integer | The member limit, `200000`. |
+| `refused` | integer | Items dropped because the limit was reached. |
 
 ### ManifestBuild
 

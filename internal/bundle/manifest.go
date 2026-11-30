@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/print"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
@@ -94,11 +95,89 @@ type Manifest struct {
 	CollectorsOmitted int  `json:"collectorsOmitted,omitempty"`
 	ItemsOmitted      int  `json:"itemsOmitted,omitempty"`
 	Truncated         bool `json:"truncated,omitempty"`
+	// MemberLimit survives bounding, like the omitted counts.
+	MemberLimit kgwbundle.MemberLimit `json:"memberLimit,omitzero"`
 }
 
-// WriteManifest writes m as a JSON envelope of kind BundleManifest.
+// WriteManifest writes m, converted to the wire types at the current format
+// version, as a JSON envelope of kind BundleManifest.
 func WriteManifest(w io.Writer, m Manifest) error {
-	return print.Envelope(w, print.FormatJSON, ManifestKind, m)
+	return print.Envelope(w, print.FormatJSON, ManifestKind, toWire(m))
+}
+
+// toWire converts m to the wire types. Slices keep nil versus empty, since
+// omitzero on a struct holding them tells the two apart.
+func toWire(m Manifest) kgwbundle.Manifest {
+	return kgwbundle.Manifest{
+		FormatVersion: kgwbundle.FormatVersion,
+		Build:         kgwbundle.BuildInfo(m.Build),
+		Context:       m.Context,
+		Server:        m.Server,
+		Flags:         convert(m.Flags, func(f FlagValue) kgwbundle.FlagValue { return kgwbundle.FlagValue(f) }),
+		Scope: kgwbundle.Scope{
+			Namespace:                 m.Scope.Namespace,
+			Installs:                  convert(m.Scope.Installs, wireInstall),
+			AllControllers:            m.Scope.AllControllers,
+			WorkloadNamespaces:        m.Scope.WorkloadNamespaces,
+			InstallsOmitted:           m.Scope.InstallsOmitted,
+			WorkloadNamespacesOmitted: m.Scope.WorkloadNamespacesOmitted,
+		},
+		Window:       kgwbundle.Window(m.Window),
+		Start:        m.Start,
+		Sealed:       m.Sealed,
+		End:          m.End,
+		Finalization: m.Finalization,
+		Replicas:     convert(m.Replicas, wireReplica),
+		Collectors: convert(m.Collectors, func(c CollectorEntry) kgwbundle.CollectorEntry {
+			return kgwbundle.CollectorEntry{Name: c.Name, Status: kgwbundle.CollectorStatus(c.Status), Reason: c.Reason,
+				DurationMs: c.DurationMs, Error: c.Error, Late: c.Late}
+		}),
+		Items: convert(m.Items, wireItem),
+		Excluded: convert(m.Excluded, func(e Exclusion) kgwbundle.Exclusion {
+			return kgwbundle.Exclusion{Kind: e.Kind, Reason: string(e.Reason), Count: e.Count}
+		}),
+		ReplicasOmitted:   m.ReplicasOmitted,
+		CollectorsOmitted: m.CollectorsOmitted,
+		ItemsOmitted:      m.ItemsOmitted,
+		Truncated:         m.Truncated,
+		MemberLimit:       m.MemberLimit,
+	}
+}
+
+func convert[S, D any](s []S, f func(S) D) []D {
+	if s == nil {
+		return nil
+	}
+	out := make([]D, len(s))
+	for i, v := range s {
+		out[i] = f(v)
+	}
+	return out
+}
+
+func wireInstall(in pb.Install) kgwbundle.Install {
+	return kgwbundle.Install{Namespace: in.Namespace, Deployment: in.Deployment, Chosen: in.Chosen, MetricsPort: in.MetricsPort,
+		Discovery: kgwbundle.DiscoveryScope(in.Discovery)}
+}
+
+func wireReplica(r pb.Replica) kgwbundle.Replica {
+	return kgwbundle.Replica{
+		Namespace: r.Namespace, Pod: r.Pod, UID: string(r.UID), Role: string(r.Role), Owner: r.Owner,
+		Identity: string(r.Identity), Ready: r.Ready, Terminating: r.Terminating, Phase: string(r.Phase),
+		Containers: convert(r.Containers, func(c pb.Container) kgwbundle.Container { return kgwbundle.Container(c) }),
+		StartTime:  r.StartTime, MetricsPort: r.MetricsPort, MetricsPortDeclared: r.MetricsPortDeclared,
+	}
+}
+
+func wireItem(it Item) kgwbundle.Item {
+	s := it.Source
+	ws := kgwbundle.Source{Namespace: s.Namespace, Pod: s.Pod, UID: string(s.UID), Container: s.Container, Identity: string(s.Identity)}
+	// The zero Op is unset and omitted, as its omitzero tag did.
+	if s.Operation != 0 {
+		ws.Operation = s.Operation.String()
+	}
+	return kgwbundle.Item{Path: it.Path, Size: it.Size, ContentType: it.ContentType, CapturedAt: it.CapturedAt, Source: ws,
+		Status: kgwbundle.ItemStatus(it.Status), Reason: it.Reason, Redactions: it.Redactions}
 }
 
 type countWriter struct{ n int64 }
@@ -310,6 +389,7 @@ func minimal(m Manifest) Manifest {
 		CollectorsOmitted: m.CollectorsOmitted + len(m.Collectors),
 		ItemsOmitted:      m.ItemsOmitted + len(m.Items),
 		Truncated:         true,
+		MemberLimit:       m.MemberLimit,
 	}
 	for i, f := range m.Flags {
 		if i == maxMinimalFlags {
