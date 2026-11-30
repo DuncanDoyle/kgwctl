@@ -100,6 +100,17 @@ func TestMemberLimitBoundary(t *testing.T) {
 	if eb, _ := a.File(pb.ErrorsFile); !bytes.Contains(eb, []byte(ReasonMemberLimit)) {
 		t.Errorf("errors.txt does not list the refused item")
 	}
+	// The reader accepts the writer's largest member count.
+	b := readBack(t, h)
+	committed := 0
+	for _, it := range m.Items {
+		if _, _, ok := b.Committed(it.Path); ok {
+			committed++
+		}
+	}
+	if committed+len(b.Unlisted()) != kgwbundle.MaxPayloadMembers || b.Omissions().MemberLimit.Refused != 1 {
+		t.Errorf("committed %d, unlisted %d, omissions %+v", committed, len(b.Unlisted()), b.Omissions())
+	}
 }
 
 // TestPlaceholderManifestWire checks that the placeholder manifest keeps the
