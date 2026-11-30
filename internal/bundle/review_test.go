@@ -647,9 +647,9 @@ func TestRunSealPanicAborts(t *testing.T) {
 }
 
 func TestObjectYAMLStreamBounded(t *testing.T) {
-	wrap := func(leaf string) map[string]any {
+	wrap := func(leaf string, depth int) map[string]any {
 		var v any = leaf
-		for range 200 {
+		for range depth {
 			v = map[string]any{"f": v}
 		}
 		return map[string]any{"apiVersion": "v1", "kind": "Service", "metadata": map[string]any{"name": "s"}, "spec": v}
@@ -657,7 +657,7 @@ func TestObjectYAMLStreamBounded(t *testing.T) {
 	h := newHarness(t, mustLimits(t, 32<<20), redact.Options{}, "")
 	s := h.w.Sink("c")
 	// U+2028 separators: go-yaml indents each one, about 24 MB in all.
-	big := wrap("x\n" + strings.Repeat("x\u2028", 60_000) + "x")
+	big := wrap("x\n"+strings.Repeat("x\u2028", 60_000)+"x", 200)
 	var err error
 	n := allocated(func() {
 		err = s.Object(bg, pb.Path{"x", "big.yaml"}, &unstructured.Unstructured{Object: big}, pb.Source{})
@@ -665,8 +665,9 @@ func TestObjectYAMLStreamBounded(t *testing.T) {
 	if !errors.Is(err, pb.ErrBudget) || n > yamlAllocBound {
 		t.Errorf("big: err = %v, allocated %d bytes", err, n)
 	}
-	// A trailing blank makes go-yaml quote the scalar: it fits.
-	small := wrap(strings.Repeat("x\n", 50_000) + "x ") // a block scalar would be 20 MB
+	// A trailing blank makes go-yaml quote the scalar: it fits. Nested within the
+	// shared YAML depth limit, which the writer applies too.
+	small := wrap(strings.Repeat("x\n", 50_000)+"x ", 100) // a block scalar would be 10 MB
 	if err := s.Object(bg, pb.Path{"x", "small.yaml"}, &unstructured.Unstructured{Object: small}, pb.Source{}); err != nil {
 		t.Errorf("small: %v", err)
 	}

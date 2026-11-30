@@ -876,6 +876,8 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 
 An archive holds at most 200 000 members. The writer keeps 4 for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`, so it commits at most 199 996 items. Each item past that is `dropped` with reason `member limit`.
 
+A Kubernetes object over the shared YAML limits of the `kgwbundle` module (nodes, mapping width, depth, no anchors) is `dropped` with reason `structural limit`, even under its size cap, so readers never meet an object they refuse to decode.
+
 | Field | Type | Meaning |
 |---|---|---|
 | `limit` | integer | The member limit, `200000`. |

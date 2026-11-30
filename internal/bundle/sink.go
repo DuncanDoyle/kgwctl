@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -45,6 +46,10 @@ func (s *sink) Object(ctx context.Context, p pb.Path, u *unstructured.Unstructur
 	}
 	if over {
 		return s.w.finish(c, outcome{status: pb.ItemDropped, reason: ReasonSizeCap, err: fmt.Errorf("%w: %s", pb.ErrBudget, ReasonSizeCap)})
+	}
+	// Readers decode objects under the shared limits, so one over them is a gap here too.
+	if kgwbundle.CheckYAML(body, kgwbundle.DefaultYAMLLimits) != nil {
+		return s.w.finish(c, outcome{status: pb.ItemDropped, reason: ReasonStructureLimit, err: fmt.Errorf("%w: %s", pb.ErrBudget, ReasonStructureLimit)})
 	}
 	return s.w.finish(c, outcome{body: body, findings: fs})
 }

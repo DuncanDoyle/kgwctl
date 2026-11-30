@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -146,5 +147,93 @@ func TestReadLargestMembers(t *testing.T) {
 	}
 	if len(b.Unlisted()) != 0 || l.Other <= l.Metrics {
 		t.Errorf("unlisted %v; other cap %d, metrics cap %d", b.Unlisted(), l.Other, l.Metrics)
+	}
+}
+
+// TestWriterStructuralLimits writes objects at and one past the shared YAML
+// limits, under the size cap: at the limit the reader decodes the object, past
+// it the writer records a gap and writes no member (D-039).
+func TestWriterStructuralLimits(t *testing.T) {
+	if testing.Short() {
+		t.Skip("writes objects at the YAML node budget")
+	}
+	route := func(spec map[string]any) *unstructured.Unstructured {
+		return &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+			"metadata": map[string]any{"name": "r", "namespace": "ns"}, "spec": spec,
+		}}
+	}
+	wide := func(n int) *unstructured.Unstructured {
+		m := map[string]any{}
+		for i := range n {
+			m[fmt.Sprintf("k%04d", i)] = "v"
+		}
+		return route(map[string]any{"m": m})
+	}
+	long := func(n int) *unstructured.Unstructured {
+		items := make([]any, n)
+		for i := range items {
+			items[i] = "a"
+		}
+		return route(map[string]any{"items": items})
+	}
+	check := func(n int) error {
+		body, _, err := encodeYAML(long(n).Object, 1<<30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return kgwbundle.CheckYAML(body, kgwbundle.DefaultYAMLLimits)
+	}
+	// Each list entry is one "- a" line; find the longest list the limits admit.
+	lo, hi := int(kgwbundle.DefaultYAMLLimits.MaxNodes/3)-64, int(kgwbundle.DefaultYAMLLimits.MaxNodes/3)+64
+	if check(lo) != nil || check(hi) == nil {
+		t.Fatalf("node budget not between %d and %d list entries", lo, hi)
+	}
+	for hi-lo > 1 {
+		if mid := (lo + hi) / 2; check(mid) == nil {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	w := kgwbundle.DefaultYAMLLimits.MaxMappingKeys
+	cases := []struct {
+		name string
+		obj  *unstructured.Unstructured
+		ok   bool
+	}{
+		{"width-at-limit", wide(w), true}, {"width-past-limit", wide(w + 1), false},
+		{"nodes-at-limit", long(lo), true}, {"nodes-past-limit", long(hi), false},
+	}
+	h := newHarness(t, mustLimits(t, 256<<20), redact.Options{}, "")
+	s := h.w.Sink("c")
+	path := func(name string) pb.Path {
+		return pb.Path{pb.ResourcesDir, "gateway.networking.k8s.io", "HTTPRoute", "ns", name + ".yaml"}
+	}
+	for _, tc := range cases {
+		err := s.Object(bg, path(tc.name), tc.obj, pb.Source{})
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: write error %v", tc.name, err)
+		}
+	}
+	h.w.Seal()
+	if err := h.w.Finalize([]string{"c"}, Manifest{}); err != nil {
+		t.Fatal(err)
+	}
+	b := readBack(t, h)
+	for _, tc := range cases {
+		p := path(tc.name).String()
+		var v any
+		ev, reason := kgwbundle.DecodeEvidence(b, p, kgwbundle.ContentObject, &v)
+		rs := b.Records(p)
+		switch {
+		case tc.ok && (!ev.Usable || v == nil):
+			t.Errorf("%s: %q, %v", tc.name, reason, ev.Err)
+		case !tc.ok && (len(rs) != 1 || rs[0].Status != kgwbundle.ItemDropped || rs[0].Reason != ReasonStructureLimit || reason != kgwbundle.ReasonNotCommitted):
+			t.Errorf("%s: records %+v, evidence %q", tc.name, rs, reason)
+		}
+	}
+	if len(b.Unlisted()) != 0 {
+		t.Errorf("unlisted %v", b.Unlisted())
 	}
 }
