@@ -1,6 +1,6 @@
 # Phase 4c — Bundle analysis: Design
 
-r5, 2026-11-29. Author: Claude (Opus 5.5). Status: draft, waiting for the owner.
+r5, 2026-11-29. Author: Claude (Opus 5.5). Status: approved by the owner 2026-11-30 ("approve and go"), including the changes after r5 listed below.
 - r2 took the round-1 Codex review ([`reviews/design-codex.md`](reviews/design-codex.md)) and three corrections from the Snellius session.
 - r3 took the round-2 review ([`reviews/design-codex-r2.md`](reviews/design-codex-r2.md)): a bundle no longer decides Envoy route joins (`rds-missing`, routes attached to listeners), because redaction can change the names the join uses (§6.4).
 - r4 takes the round-3 review ([`reviews/design-codex-r3.md`](reviews/design-codex-r3.md)) by simplifying: a deliberately conservative gap rule (§3.3), one payload cap (§4.4), listener evidence read from today's xdsview parser with a pinned guarantee that the join never feeds it (§6.4, confirmed by the xdsview session), and kind outcomes and observation times moved to 4c.4, where Snellius's offline API defines what it needs (§7).

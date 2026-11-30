@@ -6,21 +6,27 @@ Base: 7e0ef6f99a783a426e66adcbcf2a044d8f90affc
 Author: claude (Opus 5.5)
 Advisory: none
 Docs: docs/phases/phase-4c/
-Status: design r5 and plan r5 written; five Codex design rounds triaged (reviews/design-codex*.md), no P1 open. Waiting for the owner: design approval and open items O1–O5 (design §13).
+Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); O1–O5 decided. Implementing 4c.1.
 
 ### Queue
-n/a
+- [ ] 4c.1 format module and reader (Tasks 1–4) ← CURRENT
+- [ ] 4c.2 bundle additions (Tasks 5–7, 9)
+- [ ] 4c.3 `bundle analyze`, release `v0.2.0` (Tasks 10–13; waits on xdsview#33)
+- [ ] 4c.4 offline recompute (waits on the Snellius library minor)
 
 ### Exit gates
 - [ ] tests/vet pass (observed)
 - [ ] all queue items done or deferred
-- [ ] design+plan cross-model review + triage
+- [x] design+plan cross-model review + triage (five Codex rounds, reviews/design-codex*.md)
 - [ ] phase cross-model review + triage
 - [ ] decisions.md / design / plan in sync with code
 - [ ] phase-4c-complete.md written, roadmap updated, tracked items closed
 
 ## Sub-phase
-n/a
+Sub-phase: 4c.1 — Format module and reader (planned)
+Base: ea7752f522eb28576f72d298fed93d2d3c39b90d (kgwctl); kgwbundle starts empty
+Docs: implementation-plan.md Tasks 1–4 (no separate brief; planned sub-phase)
+Module repo: github.com/DuncanDoyle/kgwbundle (local clone `../kgwbundle-claude`)
 
 ## Program
 - Program file: https://github.com/DuncanDoyle/kgateway-tooling/blob/main/program.md (local: `../kgateway-tooling-claude/program.md`)
