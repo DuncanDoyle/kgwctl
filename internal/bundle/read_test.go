@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"sigs.k8s.io/yaml"
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
@@ -236,4 +237,100 @@ func TestWriterStructuralLimits(t *testing.T) {
 	if len(b.Unlisted()) != 0 {
 		t.Errorf("unlisted %v", b.Unlisted())
 	}
+}
+
+// podTemplate is one proxy Pod as the workloads collector lists it; %06d keeps
+// every Pod the same size, so the YAML estimate grows by the same per Pod.
+const podTemplate = `apiVersion: v1
+kind: Pod
+metadata:
+  labels: {app.kubernetes.io/name: http, gateway.networking.k8s.io/gateway-name: http, kgateway: kube-gateway}
+  name: http-7c9d8f6b5-%06d
+  namespace: kgateway-system
+  ownerReferences: [{apiVersion: apps/v1, controller: true, kind: ReplicaSet, name: http-7c9d8f6b5, uid: 0a1b2c3d}]
+  uid: f8332bf5-053b-4990-adf4-b4b4f8e594b3
+spec:
+  containers:
+  - args: [--disable-hot-restart, --service-node]
+    image: cr.kgateway.dev/kgateway-dev/envoy-wrapper:v2.5.0
+    name: kgateway-proxy
+    ports: [{containerPort: 8080, name: http, protocol: TCP}, {containerPort: 9091, name: metrics, protocol: TCP}]
+    readinessProbe: {httpGet: {path: /ready, port: 8082, scheme: HTTP}, periodSeconds: 10}
+    resources: {limits: {cpu: "2", memory: 1Gi}, requests: {cpu: 100m, memory: 128Mi}}
+  nodeName: worker-001
+  tolerations: [{effect: NoExecute, key: node.kubernetes.io/not-ready, operator: Exists, tolerationSeconds: 300}]
+status:
+  conditions: [{status: "True", type: Ready}, {status: "True", type: PodScheduled}]
+  containerStatuses: [{image: cr.kgateway.dev/kgateway-dev/envoy-wrapper:v2.5.0, name: kgateway-proxy, ready: true, restartCount: 0}]
+  phase: Running
+  podIP: 10.244.0.1
+`
+
+// TestWriterPodListBudget writes a workloads Pod list at the shared YAML node
+// budget and one Pod past it: the first is usable through the reader, the
+// second a "structural limit" gap with no member.
+func TestWriterPodListBudget(t *testing.T) {
+	if testing.Short() {
+		t.Skip("writes Pod lists at the YAML node budget")
+	}
+	list := func(n int) *unstructured.Unstructured {
+		items := make([]any, n)
+		for i := range items {
+			var pod map[string]any
+			if err := yaml.Unmarshal(fmt.Appendf(nil, podTemplate, i), &pod); err != nil {
+				t.Fatal(err)
+			}
+			items[i] = pod
+		}
+		return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "List", "metadata": map[string]any{}, "items": items}}
+	}
+	encode := func(n int) []byte {
+		body, _, err := encodeYAML(list(n).Object, 1<<30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	// estimate is the least node budget CheckYAML accepts body under: the reader's estimate.
+	estimate := func(body []byte) int64 {
+		lo, hi := int64(1), int64(1)<<20
+		for lo < hi {
+			l := kgwbundle.DefaultYAMLLimits
+			if l.MaxNodes = (lo + hi) / 2; kgwbundle.CheckYAML(body, l) == nil {
+				hi = l.MaxNodes
+			} else {
+				lo = l.MaxNodes + 1
+			}
+		}
+		return lo
+	}
+	per := estimate(encode(2)) - estimate(encode(1))
+	n := int((kgwbundle.DefaultYAMLLimits.MaxNodes - (estimate(encode(1)) - per)) / per)
+	if kgwbundle.CheckYAML(encode(n), kgwbundle.DefaultYAMLLimits) != nil || kgwbundle.CheckYAML(encode(n+1), kgwbundle.DefaultYAMLLimits) == nil {
+		t.Fatalf("%d Pods (%d nodes each) are not the most the node budget admits", n, per)
+	}
+	h := newHarness(t, mustLimits(t, 256<<20), redact.Options{}, "")
+	s := h.w.Sink("c")
+	at := pb.Path{pb.WorkloadsDir, "a", pb.PodsFile}
+	past := pb.Path{pb.WorkloadsDir, "b", pb.PodsFile}
+	if err := s.Object(bg, at, list(n), pb.Source{Namespace: "a", Operation: pb.OpList}); err != nil {
+		t.Fatalf("%d Pods: %v", n, err)
+	}
+	if err := s.Object(bg, past, list(n+1), pb.Source{Namespace: "b", Operation: pb.OpList}); err == nil {
+		t.Fatalf("%d Pods were written", n+1)
+	}
+	h.w.Seal()
+	if err := h.w.Finalize([]string{"c"}, Manifest{}); err != nil {
+		t.Fatal(err)
+	}
+	b := readBack(t, h)
+	var v any
+	if ev, reason := kgwbundle.DecodeEvidence(b, at.String(), kgwbundle.ContentObject, &v); !ev.Usable {
+		t.Errorf("%d Pods: %q, %v", n, reason, ev.Err)
+	}
+	rs := b.Records(past.String())
+	if len(rs) != 1 || rs[0].Status != kgwbundle.ItemDropped || rs[0].Reason != ReasonStructureLimit || len(b.Unlisted()) != 0 {
+		t.Errorf("%d Pods: records %+v, unlisted %v", n+1, rs, b.Unlisted())
+	}
+	t.Logf("%d Pods at the node budget, %d nodes each", n, per)
 }
