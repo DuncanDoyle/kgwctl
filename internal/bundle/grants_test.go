@@ -9,6 +9,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -62,7 +63,8 @@ func TestWriterGrantLines(t *testing.T) {
 }
 
 // TestWriterGrantLinesAfterCut: item lines past the errors cap are cut with a
-// marker, and the grant lines still end the file, within the cap.
+// marker, and the grant lines still end the file, within the cap. The reader
+// reports the file as clipped.
 func TestWriterGrantLinesAfterCut(t *testing.T) {
 	h := newHarness(t, mustLimits(t, MinSize), redact.Options{}, "")
 	denied := apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "p", errors.New("no"))
@@ -81,5 +83,8 @@ func TestWriterGrantLinesAfterCut(t *testing.T) {
 	const tail = "[kgwctl: truncated: size cap]\ngrant: get pods/log in namespace ns-a: see the kgwctl-bundle-logs Role in docs/rbac.yaml\n"
 	if !strings.HasSuffix(string(b), tail) {
 		t.Errorf("errors.txt ends with %q", b[max(0, len(b)-200):])
+	}
+	if st := readBack(t, h).Metadata(kgwbundle.ErrorsFile); st != (kgwbundle.MetaState{Present: true, Valid: true, Clipped: true}) {
+		t.Errorf("read back errors.txt: %+v, want clipped", st)
 	}
 }

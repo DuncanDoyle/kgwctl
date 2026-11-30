@@ -46,7 +46,11 @@ const (
 	routesSection     = `{"@type":"type.googleapis.com/envoy.admin.v3.RoutesConfigDump","dynamic_route_configs":[{"version_info":"v1",` +
 		`"route_config":{"@type":"type.googleapis.com/envoy.config.route.v3.RouteConfiguration","name":"listener~8080",` +
 		`"virtual_hosts":[{"name":"vh","domains":["*"]}]},"last_updated":"2026-01-02T03:04:00Z"}]}`
-	// redactedRoutes adds a request header that the header-pair rule redacts.
+	// endpointsSection is the EDS section Envoy adds for include_eds.
+	endpointsSection = `{"@type":"type.googleapis.com/envoy.admin.v3.EndpointsConfigDump","dynamic_endpoint_configs":[{"version_info":"v1",` +
+		`"endpoint_config":{"@type":"type.googleapis.com/envoy.config.endpoint.v3.ClusterLoadAssignment","cluster_name":"kube_svc_8080",` +
+		`"endpoints":[{"lb_endpoints":[{"endpoint":{"address":{"socket_address":{"address":"10.0.0.1","port_value":8080}}}}]}]}}]}`
+	// redactedRoutes adds a request header that the header-value rule redacts.
 	redactedRoutes = `{"@type":"type.googleapis.com/envoy.admin.v3.RoutesConfigDump","dynamic_route_configs":[{"version_info":"v1",` +
 		`"route_config":{"@type":"type.googleapis.com/envoy.config.route.v3.RouteConfiguration","name":"listener~8080",` +
 		`"virtual_hosts":[{"name":"vh","domains":["*"],"request_headers_to_add":[{"header":{"key":"authorization","value":"Bearer fake-conformance-value"}}]}]},` +
@@ -76,13 +80,17 @@ func configDump(sections ...string) string {
 var cleanDump = configDump(listeners(dynamicListeners(activeListener)), routesSection)
 
 // conformanceAdmin answers the admin requests of every proxy Pod: dump for a
-// config dump, valid small bodies for the rest. onDump runs before a config
-// dump is answered.
+// config dump, with an EDS section last when include_eds asks for it, and
+// valid small bodies for the rest. onDump runs before a config dump is
+// answered.
 func conformanceAdmin(dump string, onDump func(pod types.NamespacedName)) *targetAdmin {
 	return &targetAdmin{serve: func(pod, target string) string {
 		if strings.HasPrefix(target, "/config_dump") {
 			if onDump != nil {
 				onDump(types.NamespacedName{Namespace: "kgateway-system", Name: pod})
+			}
+			if strings.Contains(target, "include_eds") {
+				return strings.TrimSuffix(dump, "]}") + "," + endpointsSection + "]}"
 			}
 			return dump
 		}
@@ -251,9 +259,12 @@ func conformanceCases() []conformanceCase {
 	}
 	lds := func(entries ...string) string { return listeners(dynamicListeners(entries...)) }
 	return []conformanceCase{
-		{name: "clean", check: usable(`"listener~8080"`, "RoutesConfigDump")},
+		{name: "clean", check: usable(`"listener~8080"`, "RoutesConfigDump", "EndpointsConfigDump")},
 		{name: "no-endpoints", args: []string{"--no-endpoints"}, check: func(t *testing.T, b *kgwbundle.Bundle) {
 			wantDump(t, b, "http-a", "", false)
+			if d, _ := dumpReason(t, b, "http-a"); bytes.Contains(d.Data, []byte("EndpointsConfigDump")) {
+				t.Error("the dump has an EDS section")
+			}
 		}},
 		{name: "reader-role-only", prepare: func(t *testing.T, env *testenv.Env, h *app.BundleTestHooks, _ *app.Config) {
 			// The real log source and port-forwarder meet a 403.
