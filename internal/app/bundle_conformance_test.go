@@ -160,7 +160,8 @@ func TestConformanceFixtures(t *testing.T) {
 			if len(pods) > 0 {
 				fixtures = append(fixtures, proxyPods(t, pods...))
 			}
-			env := newEnv(t, testenv.Options{Fixtures: fixtures})
+			// One Gateway API bundle version and channel, as a real cluster has; else KGWUI-022 fires.
+			env := checkEnv(t, fixtures...)
 			dump := tc.dump
 			if dump == "" {
 				dump = cleanDump
@@ -179,6 +180,7 @@ func TestConformanceFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatalf("exit %d, stderr %q: kgwbundle.Read: %v", code, errb.String(), err)
 			}
+			noRecordedFindings(t, b)
 			if tc.check != nil {
 				tc.check(t, b)
 			}
@@ -189,6 +191,31 @@ func TestConformanceFixtures(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// noRecordedFindings fails unless the committed check report has no finding:
+// no fixture means to carry a recorded finding.
+func noRecordedFindings(t *testing.T, b *kgwbundle.Bundle) {
+	t.Helper()
+	_, data, ok := b.Committed("check/check.json")
+	if !ok {
+		t.Fatal("no committed check/check.json")
+	}
+	var rep struct {
+		Item struct {
+			Installs []struct {
+				Findings []struct{ Code, Severity string } `json:"findings"`
+			} `json:"installs"`
+		} `json:"item"`
+	}
+	if err := kgwbundle.DecodeJSON(data, &rep, kgwbundle.DefaultJSONLimits); err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range rep.Item.Installs {
+		for _, f := range in.Findings {
+			t.Errorf("recorded finding %s (%s)", f.Code, f.Severity)
+		}
 	}
 }
 
