@@ -6,12 +6,12 @@ Base: 7e0ef6f99a783a426e66adcbcf2a044d8f90affc
 Author: claude (Opus 5.5)
 Advisory: none
 Docs: docs/phases/phase-4c/
-Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); O1–O5 decided. 4c.1 closed 2026-12-01. Implementing 4c.2.
+Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); O1–O5 decided. 4c.1 and 4c.2 closed 2026-12-01. Implementing 4c.3.
 
 ### Queue
 - [x] 4c.1 format module and reader (Tasks 1–4) — phase-4c.1-complete.md; kgwbundle `v0.1.0`
-- [ ] 4c.2 bundle additions (Tasks 5–7, 9) ← CURRENT
-- [ ] 4c.3 `bundle analyze`, release `v0.2.0` (Tasks 10–13; xdsview `v0.8.0` delivered, kgwctl#20)
+- [x] 4c.2 bundle additions (Tasks 5–7, 9) — phase-4c.2-complete.md; kgwbundle `v0.2.0`
+- [ ] 4c.3 `bundle analyze`, release kgwctl `v0.2.0` (Tasks 10–13; xdsview `v0.9.0`, kgwctl#20 and #21) ← CURRENT
 - [ ] 4c.4 offline recompute (waits on the Snellius library minor)
 
 ### Exit gates
@@ -23,9 +23,9 @@ Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); 
 - [ ] phase-4c-complete.md written, roadmap updated, tracked items closed
 
 ## Sub-phase
-Sub-phase: 4c.2 — Bundle additions (planned)
-Base: 6b4b3e32a2c0bd9ca653b84985c196d3ec118e93 (kgwctl); kgwbundle 7c9089b (`v0.1.0`)
-Docs: implementation-plan.md Tasks 5–7 and 9 (no separate brief; planned sub-phase)
+Sub-phase: 4c.3 — `bundle analyze` (planned)
+Base: d313cd53d874e1b5d906153aa975aa9be5f95c14 (kgwctl, on kgwbundle `v0.2.0`)
+Docs: implementation-plan.md Tasks 10–13 (no separate brief; planned sub-phase)
 Module repo: github.com/DuncanDoyle/kgwbundle (local clone `../kgwbundle-claude`)
 
 ## Program
@@ -54,6 +54,7 @@ Module repo: github.com/DuncanDoyle/kgwbundle (local clone `../kgwbundle-claude`
 - 2026-11-27 Phase 4 closed: docs/phases/phase-4/phase-4-complete.md.
 - 2026-11-28 Phase 4b closed: docs/phases/phase-4b/phase-4b-complete.md. Gates at d5ffd66: `make test` (race, envtest) exit 0 on 18 packages; `make lint`, `go mod tidy -diff` and `goldens-check` clean; `routes` live check passed. Released as `v0.1.0`.
 - 2026-11-28 `v0.1.1`: xdsview v0.7.2 keeps an explicit index certainty on a tie, so kgwctl dropped its own normalisation (D-036, kgwctl#18). Review: docs/phases/phase-4b/reviews/v0.1.1-codex.md (release; P2 and P3 fixed, P4 deferred to xdsview).
+- 2026-12-01 4c.2 closed: docs/phases/phase-4c/phase-4c.2-complete.md. kgwbundle `v0.2.0` tagged on green CI; kgwctl requires it; program file kgateway-tooling 4855296.
 - 2026-12-01 4c.1 closed: docs/phases/phase-4c/phase-4c.1-complete.md. kgwbundle `v0.1.0` tagged on green CI; kgwctl requires it; program file kgateway-tooling 3b6c87d; kgwctl#19 closed.
 - 2026-11-28 D-037: Phase 4c (bundle analysis) comes before Phase 5. Program edge E16 proposed (kgateway-tooling 3b12a79), snellius#74 filed.
 - Live cluster: kind `kgwctl-live` (kgateway v2.5.1), admin kubeconfig `hack/live/out/admin.kubeconfig`, context `kind-kgwctl-live`. Stop the other kind clusters on colima before a live check.
