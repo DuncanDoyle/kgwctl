@@ -23,6 +23,9 @@ import (
 // snelliusModule is the module path of the Snellius engine.
 const snelliusModule = "github.com/DuncanDoyle/snellius"
 
+// unknownVersion is a producer version the build does not record.
+const unknownVersion = "unknown"
+
 // checkCollector runs one check and writes its report as check/check.json.
 type checkCollector struct {
 	f     *Flags
@@ -61,7 +64,8 @@ func (c checkCollector) Collect(ctx context.Context, _ pb.Env, s pb.Sink) error 
 			recordDenied(s, in)
 		}
 	}
-	report.Producer = &kgwbundle.Producer{Kgwctl: c.build.Version, Snellius: snelliusVersion(debug.ReadBuildInfo)}
+	// A root built without build info has no version; readers need a non-empty one.
+	report.Producer = &kgwbundle.Producer{Kgwctl: cmp.Or(c.build.Version, unknownVersion), Snellius: snelliusVersion(debug.ReadBuildInfo)}
 	var b bytes.Buffer
 	if err := print.Envelope(&b, print.FormatJSON, "Check", report); err != nil {
 		s.Error(p, src, err)
@@ -74,7 +78,7 @@ func (c checkCollector) Collect(ctx context.Context, _ pb.Env, s pb.Sink) error 
 // snelliusVersion returns the Snellius module version in the build info, or
 // "unknown" when the build carries none or replaces it with a directory.
 func snelliusVersion(read func() (*debug.BuildInfo, bool)) string {
-	const unknown = "unknown"
+	const unknown = unknownVersion
 	info, ok := read()
 	if !ok || info == nil {
 		return unknown

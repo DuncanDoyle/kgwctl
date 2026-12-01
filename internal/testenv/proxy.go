@@ -376,10 +376,13 @@ func (p *Proxy) waitForList(r *http.Request, req request) bool {
 }
 
 func (ru *rule) matches(req request) bool {
+	if ru.m.Path != "" && ru.m.Path != req.path {
+		return false
+	}
 	if ru.m.Subresource != "" {
 		return req.subresource == ru.m.Subresource && (ru.m.Resource == "*" || ru.m.Resource == req.resource)
 	}
-	if req.kind == "" || ru.m.Kind != req.kind || ru.m.Path != "" && ru.m.Path != req.path {
+	if req.kind == "" || ru.m.Kind != req.kind {
 		return false
 	}
 	if ru.m.Resource != "*" && ru.m.Resource != req.resource {

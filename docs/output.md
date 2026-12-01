@@ -373,7 +373,7 @@ Text from the cluster (finding message and detail, evidence, check error and det
 
 | Field | Type | Meaning |
 |---|---|---|
-| `kgwctl` | string | The kgwctl version. |
+| `kgwctl` | string | The kgwctl version; `unknown` when the build sets none. |
 | `snellius` | string | The Snellius module version kgwctl is built with; `unknown` when the build has none or replaces the module with a local directory. |
 
 ### InstallCheck
