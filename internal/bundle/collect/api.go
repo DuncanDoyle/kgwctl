@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -63,6 +64,9 @@ type CRD struct {
 // crdPageSize bounds each CRD list page, whose items carry full schemas.
 const crdPageSize = 50
 
+// maxAnnotation bounds a recorded CRD annotation value; a longer one is left out.
+const maxAnnotation = 256
+
 type apiCollector struct{}
 
 // API returns the collector of cluster/served.json and cluster/crds.json. Both
@@ -100,6 +104,10 @@ func writeServed(ctx context.Context, env pb.Env, s pb.Sink) (readErr, err error
 		return derr, nil
 	}
 	f := ServedFile{Resources: []ServedResource{}, Failures: discoveryFailures(derr)}
+	if len(f.Failures) > 0 {
+		// The failures are in the file; this item marks the collector partial in the manifest.
+		s.Error(pb.Path{pb.ClusterDir}, src, fmt.Errorf("discovery incomplete: %d group versions failed, see %s", len(f.Failures), pb.ServedFile))
+	}
 	for _, l := range d.lists {
 		gv, perr := schema.ParseGroupVersion(l.GroupVersion)
 		if perr != nil {
@@ -187,11 +195,10 @@ func gatewayCRDMeta(u *unstructured.Unstructured) (CRD, bool) {
 		}
 	}
 	ann := u.GetAnnotations()
-	// An over-long value is left out rather than cut.
-	if v := ann[cache.BundleVersionAnnotation]; len(v) <= maxVersion {
+	if v := ann[cache.BundleVersionAnnotation]; len(v) <= maxAnnotation {
 		c.BundleVersion = v
 	}
-	if v := ann[cache.ChannelAnnotation]; len(v) <= maxVersion {
+	if v := ann[cache.ChannelAnnotation]; len(v) <= maxAnnotation {
 		c.Channel = v
 	}
 	return c, true

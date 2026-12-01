@@ -1013,6 +1013,7 @@ Some items stand for a file that was not written:
 - `check/<group>/<resource>` has status `denied` when `check` could not read that input. The group is `core` for the core group, and a `#` in the resource becomes `-`, as in `pods-proxy`.
 - A `failed` item with reason `missing kind` marks an object that has no kind. It is refused and its content is not written.
 - `cluster/served.json` or `cluster/crds.json` with status `denied`, `timeout` or `failed` marks a discovery or CRD read that failed. The file is not written, so a failed read never looks like an empty answer.
+- A `failed` item at `cluster`, reason `discovery incomplete: …`, marks a discovery read where some group versions failed. `served.json` is written and lists them under `failures`, and the `api` collector is `partial`.
 
 ### ItemSource
 

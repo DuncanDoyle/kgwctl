@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
 
+	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/collect"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -27,17 +28,19 @@ import (
 var crdGVR = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
 
 // discoveryServer serves legacy discovery: core v1, two Gateway API versions,
-// and metrics.k8s.io/v1beta1 answering 503. With down, every request fails.
-func discoveryServer(t *testing.T, down bool) discovery.DiscoveryInterface {
+// and with failGV metrics.k8s.io/v1beta1 answering 503. With down, every request fails.
+func discoveryServer(t *testing.T, down, failGV bool) discovery.DiscoveryInterface {
 	t.Helper()
+	groups := `{"name":"gateway.networking.k8s.io","versions":[{"groupVersion":"gateway.networking.k8s.io/v1","version":"v1"},
+			{"groupVersion":"gateway.networking.k8s.io/v1beta1","version":"v1beta1"}],
+			"preferredVersion":{"groupVersion":"gateway.networking.k8s.io/v1","version":"v1"}}`
+	if failGV {
+		groups += `,{"name":"metrics.k8s.io","versions":[{"groupVersion":"metrics.k8s.io/v1beta1","version":"v1beta1"}],
+			"preferredVersion":{"groupVersion":"metrics.k8s.io/v1beta1","version":"v1beta1"}}`
+	}
 	docs := map[string]string{
-		"/api": `{"kind":"APIVersions","versions":["v1"]}`,
-		"/apis": `{"kind":"APIGroupList","groups":[
-			{"name":"gateway.networking.k8s.io","versions":[{"groupVersion":"gateway.networking.k8s.io/v1","version":"v1"},
-				{"groupVersion":"gateway.networking.k8s.io/v1beta1","version":"v1beta1"}],
-				"preferredVersion":{"groupVersion":"gateway.networking.k8s.io/v1","version":"v1"}},
-			{"name":"metrics.k8s.io","versions":[{"groupVersion":"metrics.k8s.io/v1beta1","version":"v1beta1"}],
-				"preferredVersion":{"groupVersion":"metrics.k8s.io/v1beta1","version":"v1beta1"}}]}`,
+		"/api":  `{"kind":"APIVersions","versions":["v1"]}`,
+		"/apis": `{"kind":"APIGroupList","groups":[` + groups + `]}`,
 		"/api/v1": `{"kind":"APIResourceList","groupVersion":"v1","resources":[
 			{"name":"pods","kind":"Pod","namespaced":true,"verbs":["list"]},
 			{"name":"pods/log","kind":"Pod","namespaced":true,"verbs":["get"]},
@@ -105,7 +108,7 @@ func apiEnv(disc discovery.DiscoveryInterface, dyn *dynfake.FakeDynamicClient) p
 // discovery as a failure (design §5.1).
 func TestAPIServed(t *testing.T) {
 	s := newRecordSink()
-	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, false), crdClient()), s); err != nil {
+	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, false, true), crdClient()), s); err != nil {
 		t.Fatal(err)
 	}
 	b, ok := s.json["cluster/served.json"]
@@ -150,7 +153,7 @@ func TestAPICRDs(t *testing.T) {
 		crd("trafficpolicies.gateway.kgateway.dev", "gateway.kgateway.dev", map[string]bool{"v1": true}, nil),
 	)
 	s := newRecordSink()
-	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, false), dyn), s); err != nil {
+	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, false, true), dyn), s); err != nil {
 		t.Fatal(err)
 	}
 	b, ok := s.json["cluster/crds.json"]
@@ -178,7 +181,7 @@ func TestAPICRDs(t *testing.T) {
 // TestAPICRDsEmpty: no Gateway API CRD is an empty list, not a missing file.
 func TestAPICRDsEmpty(t *testing.T) {
 	s := newRecordSink()
-	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, false), crdClient()), s); err != nil {
+	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, false, true), crdClient()), s); err != nil {
 		t.Fatal(err)
 	}
 	if b := string(s.json["cluster/crds.json"]); b != `{"crds":[]}` {
@@ -199,7 +202,7 @@ func TestAPIReadsFail(t *testing.T) {
 	}
 
 	s := newRecordSink()
-	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, false), denied()), s); err != nil {
+	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, false, false), denied()), s); err != nil {
 		t.Fatalf("crds denied: %v", err)
 	}
 	if _, ok := s.json["cluster/crds.json"]; ok {
@@ -213,7 +216,7 @@ func TestAPIReadsFail(t *testing.T) {
 	}
 
 	s = newRecordSink()
-	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, true), crdClient()), s); err != nil {
+	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, true, true), crdClient()), s); err != nil {
 		t.Fatalf("discovery down: %v", err)
 	}
 	if _, ok := s.json["cluster/served.json"]; ok {
@@ -224,10 +227,46 @@ func TestAPIReadsFail(t *testing.T) {
 	}
 
 	s = newRecordSink()
-	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, true), denied()), s); err == nil {
+	if err := collect.API().Collect(context.Background(), apiEnv(discoveryServer(t, true, true), denied()), s); err == nil {
 		t.Error("both reads failed: collector did not fail")
 	}
 	if len(s.json) != 0 || len(s.errPaths) != 2 {
 		t.Errorf("both reads failed: json %v, errors %v at %v", s.json, s.errs, s.errPaths)
+	}
+}
+
+// TestAPIPartialDiscoveryInManifest: through the real writer, a group version
+// that failed discovery makes the api collector partial with a failed cluster/
+// item, so the gap shows in the manifest even without the resources collector.
+func TestAPIPartialDiscoveryInManifest(t *testing.T) {
+	for _, failGV := range []bool{false, true} {
+		r := newLogsRun(t)
+		m, err := ib.Run(context.Background(), []pb.Collector{collect.API()}, apiEnv(discoveryServer(t, false, failGV), crdClient()),
+			r.w, ib.Manifest{}, ib.RunOptions{})
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		want, wantItem := pb.CollectorOK, pb.ItemStatus("")
+		if failGV {
+			want, wantItem = pb.CollectorPartial, pb.ItemFailed
+		}
+		if len(m.Collectors) != 1 || m.Collectors[0].Status != want {
+			t.Errorf("failGV %t: collectors %+v, want api %s", failGV, m.Collectors, want)
+		}
+		var got pb.ItemStatus
+		var reason string
+		for _, it := range m.Items {
+			switch it.Path {
+			case "cluster":
+				got, reason = it.Status, it.Reason
+			case "cluster/served.json":
+				if it.Status != pb.ItemOK {
+					t.Errorf("failGV %t: served.json %s", failGV, it.Status)
+				}
+			}
+		}
+		if got != wantItem || (failGV && !strings.Contains(reason, "discovery incomplete")) {
+			t.Errorf("failGV %t: cluster item %q (%q), want %q", failGV, got, reason, wantItem)
+		}
 	}
 }

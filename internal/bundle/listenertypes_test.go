@@ -40,8 +40,9 @@ func jsonType(v any) string {
 }
 
 // listenerFields maps the location of every field the listener decode reads
-// (xdsview parser: names, state objects, error_state, addresses, filter
-// chain and filter names) to its JSON type. Absent fields are left out.
+// (xdsview parser: names, state objects, error_state and the listener in its
+// failed_configuration, addresses, filter chain and filter names) to its JSON
+// type. Absent fields are left out.
 func listenerFields(doc any) map[string]string {
 	out := map[string]string{}
 	at := func(m map[string]any, loc string, keys ...string) {
@@ -82,7 +83,9 @@ func listenerFields(doc any) map[string]string {
 		for j, e := range arr(sec["dynamic_listeners"]) {
 			eloc := fmt.Sprintf("%s.dynamic_listeners[%d]", loc, j)
 			at(obj(e), eloc, "name", "active_state", "warming_state", "draining_state", "error_state")
-			at(obj(obj(e)["error_state"]), eloc+".error_state", "details", "last_update_attempt", "failed_configuration")
+			es := obj(obj(e)["error_state"])
+			at(es, eloc+".error_state", "details", "last_update_attempt", "failed_configuration")
+			body(obj(es["failed_configuration"]), eloc+".error_state.failed_configuration")
 			for _, st := range []string{"active_state", "warming_state", "draining_state"} {
 				s := obj(obj(e)[st])
 				at(s, eloc+"."+st, "last_updated", "listener")
@@ -213,6 +216,9 @@ func TestConfigDumpKeepsListenerTypes(t *testing.T) {
 			}
 			for k, v := range want {
 				seen[k[strings.LastIndex(k, ".")+1:]+" "+v] = true
+				if strings.Contains(k, ".failed_configuration.") {
+					seen["failed_configuration "+k[strings.LastIndex(k, ".")+1:]+" "+v] = true
+				}
 			}
 			wantL, wantSkipped := listenerSummary(t, in.body)
 			gotL, gotSkipped := listenerSummary(t, out)
@@ -228,7 +234,8 @@ func TestConfigDumpKeepsListenerTypes(t *testing.T) {
 	}
 	// The fields the test guards were present, so it can't pass on empty input.
 	for _, f := range []string{"port_value number", "address string", "error_state object", "active_state object",
-		"details string", "name string", "static_listeners array", "dynamic_listeners array"} {
+		"details string", "name string", "static_listeners array", "dynamic_listeners array",
+		"failed_configuration name string", "failed_configuration port_value number"} {
 		if !seen[f] {
 			t.Errorf("no input had %s", f)
 		}
