@@ -221,7 +221,7 @@ From a usable dump, `bundle analyze` reports listener-level evidence only: each 
 - It decodes each dynamic and static listener entry on its own. A null, empty or malformed entry gets an entry-level warning, instead of becoming a zero-value "active" listener (`parser.go:101`, `486`) or dropping the whole list.
 - It marks the snapshot as listeners-only, so no consumer can mistake it for a full parse; the routes and ECDS sections show as `ignored` in coverage.
 - Listener IDs keep their position in the dump, so a skipped entry leaves a hole (L0, L2) and later IDs don't shift.
-- It reports which `ListenersConfigDump` section the listeners came from (`Coverage.Listeners`, -1 for none). xdsview uses the last section that decodes; kgwctl uses the evidence only when that is the last listeners section in the dump. A fallback to an earlier section is a gap *(our call)*.
+- It reports which `ListenersConfigDump` section the listeners came from (`Coverage.Listeners`, -1 for none). xdsview `v0.9.0` uses the last listeners section and never falls back: when that section fails to decode it reports -1 and no listeners. kgwctl uses the evidence only when it comes from the last listeners section and that section decoded. A fallback to an earlier section, should a parser ever do one, is a gap *(our call)*.
 
 Shape agreed in principle with the xdsview session (2026-11-29): additive in one minor release; per-entry decode is a fix in its own right.
 
