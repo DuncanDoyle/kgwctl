@@ -18,6 +18,13 @@ const (
 	fieldOutsideBound       = "outsideBound"
 )
 
+// Header field names, as Header.Unknown lists them.
+const (
+	fieldProducer     = "producer"
+	fieldCaptureStart = "capture.start"
+	fieldCaptureEnd   = "capture.end"
+)
+
 // Header is the bundle section: what wrote the bundle, when and with which
 // scope (R4). A value the manifest does not record is absent, never zero.
 type Header struct {
@@ -27,6 +34,9 @@ type Header struct {
 	Producer Producer `json:"producer,omitzero"`
 	Capture  Capture  `json:"capture"`
 	Scope    Scope    `json:"scope"`
+	// Unknown names the header fields the manifest does not record:
+	// "producer", "capture.start", "capture.end".
+	Unknown []string `json:"unknown,omitempty"`
 }
 
 // Producer is the kgwctl build recorded in the manifest.
@@ -78,12 +88,22 @@ type Install struct {
 // minimal or placeholder form) drops scope fields, so only what it still
 // holds is shown; the rest is listed in Scope.Unknown.
 func newHeader(m kgwbundle.Manifest) Header {
-	return Header{
+	h := Header{
 		Format:   m.FormatVersion,
 		Producer: Producer(m.Build),
 		Capture:  Capture{Start: m.Start, End: m.End},
 		Scope:    newScope(m),
 	}
+	if h.Producer == (Producer{}) {
+		h.Unknown = append(h.Unknown, fieldProducer)
+	}
+	if h.Capture.Start.IsZero() {
+		h.Unknown = append(h.Unknown, fieldCaptureStart)
+	}
+	if h.Capture.End.IsZero() {
+		h.Unknown = append(h.Unknown, fieldCaptureEnd)
+	}
+	return h
 }
 
 func newScope(m kgwbundle.Manifest) Scope {

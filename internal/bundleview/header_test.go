@@ -191,13 +191,16 @@ func TestHeaderMinimal(t *testing.T) {
 }
 
 // TestHeaderPlaceholder covers the writer's placeholder manifest: only the
-// times survive, so nothing else is shown as recorded.
+// format and times survive, so nothing else is shown as recorded.
 func TestHeaderPlaceholder(t *testing.T) {
-	b := readManifest(t, map[string]any{"start": captured, "sealed": captured, "end": captured, "finalization": "complete", "truncated": true})
+	b := readManifest(t, map[string]any{"formatVersion": 1, "start": captured, "sealed": captured, "end": captured,
+		"finalization": "complete", "truncated": true, "memberLimit": map[string]any{"limit": 200000, "refused": 0}})
 	want := Header{
+		Format:  1,
 		Capture: Capture{Start: captured, End: captured},
 		Scope: Scope{Unknown: []string{fieldNamespace, fieldAllControllers, fieldNoEndpoints,
 			fieldInstalls, fieldWorkloadNamespaces, fieldOutsideBound}},
+		Unknown: []string{fieldProducer},
 	}
 	got := New(b).Bundle
 	if !reflect.DeepEqual(got, want) {
@@ -211,6 +214,14 @@ func TestHeaderPlaceholder(t *testing.T) {
 		if bytes.Contains(data, []byte(absent)) {
 			t.Errorf("placeholder header shows %s: %s", absent, data)
 		}
+	}
+}
+
+// TestHeaderNoTimes names capture times the manifest lacks as unknown.
+func TestHeaderNoTimes(t *testing.T) {
+	h := New(readManifest(t, map[string]any{"formatVersion": 1, "build": map[string]any{"version": "v0.2.0"}})).Bundle
+	if want := []string{fieldCaptureStart, fieldCaptureEnd}; !reflect.DeepEqual(h.Unknown, want) {
+		t.Errorf("unknown = %v, want %v", h.Unknown, want)
 	}
 }
 
