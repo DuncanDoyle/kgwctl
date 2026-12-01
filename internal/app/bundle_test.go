@@ -529,7 +529,7 @@ func TestBundleInterrupt(t *testing.T) {
 	cfg := app.Config{Build: testBuild, Out: &bytes.Buffer{}, Err: &errb, Now: testNow, Collectors: []pb.Collector{blocker}}
 	root := app.NewRootWithBundleHooks(cfg, app.BundleTestHooks{Now: func() time.Time { return bundleNow }})
 	root.SetArgs([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", out,
-		"--skip", "resources,workloads,install,version,check,logs,controller-metrics,proxy-metrics,proxy-admin"})
+		"--skip", "resources,workloads,install,version,api,check,logs,controller-metrics,proxy-metrics,proxy-admin"})
 	err := root.ExecuteContext(ctx)
 	var ee *app.ExitError
 	if !errors.As(err, &ee) || ee.Code != 2 || !strings.Contains(err.Error(), "no cluster data") {
@@ -551,7 +551,7 @@ func TestBundleInterrupt(t *testing.T) {
 }
 
 // allBuiltins skips every built-in collector.
-const allBuiltins = "resources,workloads,install,version,check,logs,controller-metrics,proxy-metrics,proxy-admin"
+const allBuiltins = "resources,workloads,install,version,api,check,logs,controller-metrics,proxy-metrics,proxy-admin"
 
 // runBundleCtx runs bundle under ctx with extra collectors and returns the error and stderr.
 func runBundleCtx(t *testing.T, ctx context.Context, kubeconfig string, extra []pb.Collector, args ...string) (error, string) {
@@ -644,7 +644,7 @@ func TestBundleSlowOutputKeepsBudget(t *testing.T) {
 	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
 	hooks := app.BundleTestHooks{BeforeOutput: func() { time.Sleep(3 * time.Second) }}
 	r := runBundleWith(t, env.Kubeconfig, nil, hooks, "-o", "-", "--timeout", "2s", "--request-timeout", "2s",
-		"--skip", "install,version,check,logs,controller-metrics,proxy-metrics,proxy-admin")
+		"--skip", "install,version,api,check,logs,controller-metrics,proxy-metrics,proxy-admin")
 	if r.code != 0 {
 		t.Fatalf("exit %d, stderr %q; want 0", r.code, r.stderr)
 	}
@@ -665,7 +665,7 @@ func TestBundleCheckWithoutReport(t *testing.T) {
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: heldGV}, testenv.Action{Until: held, Skip: 1})
 	hooks := app.BundleTestHooks{Check: fastHooks(metricsScraper{})}
 	r := runBundleWith(t, env.Kubeconfig, nil, hooks, "-o", "-", "--request-timeout", "3s", "--timeout", "1m",
-		"--skip", "resources,workloads,install,version,logs,controller-metrics,proxy-metrics,proxy-admin")
+		"--skip", "resources,workloads,install,version,api,logs,controller-metrics,proxy-metrics,proxy-admin")
 	if hits.N() == 0 {
 		t.Fatal("check's discovery was not held")
 	}
@@ -860,7 +860,7 @@ func TestNamespacedRequestSet(t *testing.T) {
 	p := env.Proxies[0]
 
 	// Install detection and the inventory alone, then check alone, then the full run.
-	all := "resources,workloads,install,version,check,logs,controller-metrics,proxy-metrics,proxy-admin"
+	all := "resources,workloads,install,version,api,check,logs,controller-metrics,proxy-metrics,proxy-admin"
 	// With every collector skipped the archive is sealed but holds no cluster data: exit 2 (D-030).
 	r := runBundleWith(t, env.Kubeconfig, nil, hooks, "-o", "-", "-n", "team-a", "--skip", all)
 	if r.code != 2 {
@@ -884,6 +884,7 @@ func TestNamespacedRequestSet(t *testing.T) {
 	const sys, api = "/api/v1/namespaces/kgateway-system/", "/api/v1/namespaces/team-a/"
 	for _, k := range []string{
 		"GET /api", "GET /apis", "GET /version", // discovery
+		"GET /apis/apiextensions.k8s.io/v1/customresourcedefinitions",       // api: cluster-scoped metadata
 		"GET /apis/gateway.networking.k8s.io/v1/gatewayclasses",             // resources and install: cluster-scoped
 		"GET /apis/apps/v1/namespaces/kgateway-system/deployments/kgateway", // install
 		"GET " + sys + "events", "GET " + sys + "pods", "GET " + sys + "services", "GET /apis/apps/v1/namespaces/kgateway-system/deployments",

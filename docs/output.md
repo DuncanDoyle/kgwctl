@@ -876,7 +876,7 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 
 An archive holds at most 200 000 members. The writer keeps 4 for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`, so it commits at most 199 996 items. Each item past that is `dropped` with reason `member limit`.
 
-A Kubernetes object over the shared YAML limits of the `kgwbundle` module (nodes, mapping width, depth, no anchors), or a JSON artifact (`check.json`, `version.json`, `server_info.json`, `certs.json`) over its shared JSON limits (nodes, depth), is `dropped` with reason `structural limit`, even under its size cap. A committed item therefore passes the same shared structural checks that readers apply before decoding. A decode can still fail for other reasons, for example a JSON number too large for a float.
+A Kubernetes object over the shared YAML limits of the `kgwbundle` module (nodes, mapping width, depth, no anchors), or a JSON artifact (`check.json`, `version.json`, `served.json`, `crds.json`, `server_info.json`, `certs.json`) over its shared JSON limits (nodes, depth), is `dropped` with reason `structural limit`, even under its size cap. A committed item therefore passes the same shared structural checks that readers apply before decoding. A decode can still fail for other reasons, for example a JSON number too large for a float.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -1012,6 +1012,7 @@ Some items stand for a file that was not written:
 - A `skipped` item with reason `outside the run's bound` marks the Services or EndpointSlices of a backend namespace that a kept route inside `-n` names, but `-n` leaves out. They are never requested.
 - `check/<group>/<resource>` has status `denied` when `check` could not read that input. The group is `core` for the core group, and a `#` in the resource becomes `-`, as in `pods-proxy`.
 - A `failed` item with reason `missing kind` marks an object that has no kind. It is refused and its content is not written.
+- `cluster/served.json` or `cluster/crds.json` with status `denied`, `timeout` or `failed` marks a discovery or CRD read that failed. The file is not written, so a failed read never looks like an empty answer.
 
 ### ItemSource
 
@@ -1023,3 +1024,26 @@ Some items stand for a file that was not written:
 | `container` | string | Container name. |
 | `operation` | string | Operation name, such as `list`, `log`, `config-dump` or `stats`. |
 | `identity` | string | For Pod items: `verified`, `changed`, `gone` or `reread-failed`. |
+
+## Bundle API files
+
+### served.json
+
+`cluster/served.json` is the API server's discovery answer, written by the `api` collector. It lists every served resource of every API group, also kinds with no objects. Subresources are left out. `-n` does not bound it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `resources` | ServedResource[] | Served resources, sorted by group, version and resource. |
+| `failures` | DiscoveryFailure[] | Group versions whose resources could not be read. Empty when discovery was complete. |
+
+ServedResource has `group` (`""` for the core group), `version`, `resource`, `kind` and `namespaced` (boolean). DiscoveryFailure has `group`, `version` (empty when the failure names no group version), `status` (`denied`, `timeout` or `failed`) and `reason`, the HTTP status and Kubernetes reason only.
+
+### crds.json
+
+`cluster/crds.json` holds the metadata of the CRDs in the Gateway API groups `gateway.networking.k8s.io` and `gateway.networking.x-k8s.io`, written by the `api` collector. Schemas and other annotations are not kept.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `crds` | CRD[] | Sorted by name. Empty when no Gateway API CRD is installed. |
+
+A CRD has `name`, `servedVersions` (string[], in the CRD's order), and `bundleVersion` and `channel` from the `gateway.networking.k8s.io/bundle-version` and `gateway.networking.k8s.io/channel` annotations, absent when unset or longer than 256 bytes.

@@ -72,7 +72,7 @@ func builtinCollectors(reg *extension.Registry, build BuildInfo, d collectorDeps
 		install, logs = omitNoInstall{install, pb.InstallDir}, omitNoInstall{logs, pb.ControllerDir}
 	}
 	return []pb.Collector{collect.Resources(collect.Registry(reg)), collect.Workloads(), install,
-		collect.Version(build, d.res, d.dialer), newCheckCollector(d.f, d.rc, reg, build, hooks.Check), logs,
+		collect.Version(build, d.res, d.dialer), collect.API(), newCheckCollector(d.f, d.rc, reg, build, hooks.Check), logs,
 		collect.ControllerMetrics(d.scrape), collect.ProxyMetrics(d.scrape), collect.ProxyAdmin(d.dialer, d.noEndpoints)}
 }
 

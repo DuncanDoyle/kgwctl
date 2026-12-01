@@ -26,6 +26,7 @@ kgwctl does not upload the archive. It does not create RBAC objects and never us
 | Workloads and Events | `workloads/<ns>/{deployments,pods,services,endpointslices,events,namespace}.yaml` | Deployments, Pods, Services, EndpointSlices, Events, the namespace's name and labels | literal `env[].value` secrets, tokens in Event messages, Pod, Service and endpoint IPs, label values |
 | Install metadata | `install/<ns>/<deployment>.yaml` | controller labels, images, `KGW_*` env | env values |
 | Versions | `cluster/version.json` | kgwctl build, Kubernetes server version, image tags, observed Envoy versions | low |
+| API state | `cluster/served.json`, `cluster/crds.json` | every served kind of every API group, discovery failures, Gateway API CRD names, served versions and bundle annotations | names the other APIs installed in the cluster |
 | Check report | `check/check.json` | the `kgwctl check -o json` envelope | resource names, error reasons from the API |
 | Logs | `controller/.../logs/`, `proxies/.../logs/` | controller and proxy container logs, previous containers after a restart | anything the process logs: tokens, headers, keys, query strings |
 | Metrics | `controller/.../metrics.txt`, `proxies/.../metrics.txt` | Prometheus text | label values name namespaces, services and routes |
@@ -59,8 +60,8 @@ Each Sink method takes one content type, and the writer runs that type's redacto
 | Content type | Used for | Rules, in order |
 |---|---|---|
 | `object` | resources, workloads, Events, install | Refuse Secret and ConfigMap, and any object without a kind. Each member of a List gets its own kind's rules. Drop `metadata.managedFields` and the `last-applied-configuration` annotation. Header-value rule, JWKS rule, per-kind field rules, key-name rule, header-pair rule, then the pattern pass on every other string. |
-| `config-dump` | Envoy `/config_dump` only. Downstream collectors cannot write it. | Keep Envoy's own `[redacted]`. Header-value rule. Lua `inline_code` and `source_codes` redacted. JWKS rule under `local_jwks`. Every other `inline_string` and `inline_bytes` redacted. A JSON `StringValue`, such as dynamic-module config, is parsed and redacted inside. Then key-name rule, header-pair rule and pattern pass. |
-| `json` | `version.json`, `check.json`, `server_info.json`, `certs.json` only. Downstream collectors cannot write it. | Key-name rule, header-pair rule, pattern pass. Invalid JSON is dropped with an error. |
+| `config-dump` | Envoy `/config_dump` only. Downstream collectors cannot write it. | Keep Envoy's own `[redacted]`. Header-value rule. Lua `inline_code` and `source_codes` redacted. JWKS rule under `local_jwks`. Every other `inline_string` and `inline_bytes` redacted. A JSON `StringValue`, such as dynamic-module config, is parsed and redacted inside. Then key-name rule, header-pair rule and pattern pass. Every field the listener decode reads (names, listener states, `error_state`, addresses) keeps its JSON type. |
+| `json` | `version.json`, `served.json`, `crds.json`, `check.json`, `server_info.json`, `certs.json` only. Downstream collectors cannot write it. | Key-name rule, header-pair rule, pattern pass. Invalid JSON is dropped with an error. |
 | `prometheus` | metrics | Must parse as Prometheus text exposition, or it is dropped with an error. Pattern pass on label values, `HELP` text and comments, read with the parser's grammar (leading blanks and tabs included). Metric names, label names and samples stay. The output is parsed again; if that fails, it is dropped. |
 | `text` | logs, `stats.txt`, `clusters.txt` | Open PEM private-key blocks, the debug header-line rule, then the pattern pass, line by line. A kubelet timestamp prefix is kept. |
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -430,6 +431,73 @@ ports: [{name: http, port: 8080, protocol: TCP}]
 		if strings.Contains(req, "/namespaces/backend-ns") {
 			t.Errorf("request outside the -n bound: %s", req)
 		}
+	}
+}
+
+// TestBundleAPIState: under -n the api collector still records the served
+// kinds and the Gateway API CRDs' metadata, cluster-scoped. A denied CRD list
+// is a denied item, never an empty crds.json (design §5.1).
+func TestBundleAPIState(t *testing.T) {
+	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
+	collector := func(a bundletest.Archive) string {
+		for _, c := range readManifest(t, a).Item.Collectors {
+			if c.Name == "api" {
+				return c.Status
+			}
+		}
+		return ""
+	}
+
+	a := bundleArchive(t, env, "-n", "team-a")
+	b, _ := a.File("cluster/served.json")
+	var served struct {
+		Resources []struct {
+			Group, Version, Resource, Kind string
+			Namespaced                     bool
+		}
+		Failures []any
+	}
+	if err := json.Unmarshal(b, &served); err != nil {
+		t.Fatalf("served.json %q: %v", b, err)
+	}
+	type gvr struct{ g, v, r, k string }
+	got := map[gvr]bool{}
+	for _, r := range served.Resources {
+		got[gvr{r.Group, r.Version, r.Resource, r.Kind}] = r.Namespaced
+	}
+	for k, ns := range map[gvr]bool{{"gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute"}: true,
+		{"gateway.networking.k8s.io", "v1", "gatewayclasses", "GatewayClass"}: false, {"", "v1", "pods", "Pod"}: true,
+		{"gateway.kgateway.dev", "v1alpha1", "trafficpolicies", "TrafficPolicy"}: true} {
+		if n, ok := got[k]; !ok || n != ns {
+			t.Errorf("served.json: %v present %t namespaced %t, want namespaced %t", k, ok, n, ns)
+		}
+	}
+	if served.Failures == nil || len(served.Failures) != 0 {
+		t.Errorf("served.json failures %v, want an empty list", served.Failures)
+	}
+	fileHas(t, a, "cluster/crds.json", `"name": "gateways.gateway.networking.k8s.io"`, `"bundleVersion": "v1.7.0"`,
+		`"channel": "standard"`, `"name": "xlistenersets.gateway.networking.x-k8s.io"`)
+	if b, _ := a.File("cluster/crds.json"); bytes.Contains(b, []byte("openAPIV3Schema")) || bytes.Contains(b, []byte("kgateway.dev")) {
+		t.Errorf("crds.json holds a schema or a non-Gateway API CRD: %s", b)
+	}
+	if s := collector(a); s != "ok" {
+		t.Errorf("api collector %q, want ok", s)
+	}
+
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: crdsResource}, testenv.Action{Status: http.StatusForbidden})
+	a = bundleArchive(t, env, "-n", "team-a")
+	assertMembers(t, a, []string{"cluster/served.json"}, []string{"cluster/crds.json"})
+	var status string
+	for _, it := range readManifest(t, a).Item.Items {
+		if it.Path == "cluster/crds.json" {
+			status = it.Status
+		}
+	}
+	if status != "denied" {
+		t.Errorf("cluster/crds.json item %q, want denied", status)
+	}
+	if s := collector(a); s != "partial" {
+		t.Errorf("api collector %q, want partial", s)
 	}
 }
 

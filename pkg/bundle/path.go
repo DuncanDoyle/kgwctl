@@ -46,6 +46,10 @@ const (
 
 	// VersionFile is the cluster version file.
 	VersionFile = "version.json"
+	// ServedFile lists the served kinds and the discovery failures.
+	ServedFile = "served.json"
+	// CRDsFile is the Gateway API CRD metadata.
+	CRDsFile = "crds.json"
 	// CheckFile is the check report file.
 	CheckFile = "check.json"
 	// DeploymentsFile is the workload Deployments file.
@@ -88,7 +92,7 @@ var constants = map[string]bool{
 	ControllerDir: true, ProxiesDir: true, LogsDir: true, ClusterDir: true, CheckDir: true,
 	VersionFile: true, CheckFile: true, DeploymentsFile: true, PodsFile: true, ServicesFile: true,
 	EventsFile: true, MetricsFile: true, ConfigDumpFile: true, StatsFile: true, ServerInfoFile: true,
-	CertsFile: true, ClustersFile: true, EndpointSlicesFile: true, NamespaceFile: true,
+	CertsFile: true, ClustersFile: true, EndpointSlicesFile: true, NamespaceFile: true, ServedFile: true, CRDsFile: true,
 }
 
 // exts are the file extensions a name may carry, longest first.

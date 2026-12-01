@@ -70,6 +70,10 @@ const (
 	JSONCerts
 	// JSONConfigDump is an Envoy config_dump.json.
 	JSONConfigDump
+	// JSONServed is cluster/served.json.
+	JSONServed
+	// JSONCRDs is cluster/crds.json.
+	JSONCRDs
 )
 
 // jsonWriter is a built-in JSON artifact's content type, size cap and redactor (D-026).
@@ -88,6 +92,8 @@ var jsonWriters = map[JSONArtifact]jsonWriter{
 	JSONServerInfo:  {ContentJSON, otherLimit, redact.JSON},
 	JSONCerts:       {ContentJSON, otherLimit, redact.JSON},
 	JSONConfigDump:  {ContentConfigDump, configDumpLimit, redact.ConfigDump},
+	JSONServed:      {ContentJSON, otherLimit, redact.JSON},
+	JSONCRDs:        {ContentJSON, otherLimit, redact.JSON},
 }
 
 // errNoJSON is recorded when a JSON artifact reaches a Sink that cannot write it.

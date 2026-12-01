@@ -244,6 +244,7 @@ The archive root holds `manifest.json` (per-item status), `errors.txt`, `redacti
 | `workloads` | Deployments, Pods, Services, EndpointSlices and Events, and each namespace's name and labels | reader | `workloads/<ns>/` |
 | `install` | controller Deployment, GatewayClasses | reader | `install/` |
 | `version` | Kubernetes, image and Envoy versions | reader; `pods/portforward` for the Envoy versions | `cluster/version.json`, `proxies/<ns>/<pod>/server_info.json` |
+| `api` | served kinds and discovery failures; Gateway API CRD names, served versions and bundle annotations, no schemas | reader | `cluster/served.json`, `cluster/crds.json` |
 | `check` | the `check` report | reader | `check/check.json` |
 | `logs` | controller and proxy logs, and the previous logs after a restart | `pods/log` | `controller/<ns>/<pod>/logs/`, `proxies/<ns>/<pod>/logs/` |
 | `controller-metrics` | controller `/metrics` | `pods/proxy` (reader) | `controller/<ns>/<pod>/metrics.txt` |
