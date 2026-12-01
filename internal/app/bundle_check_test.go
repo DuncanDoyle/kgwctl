@@ -340,7 +340,7 @@ func normalizeJSON(t *testing.T, b []byte) any {
 }
 
 // TestCheckCollectorMatchesCheck: check/check.json is `check -o json` with the
-// same -n, apart from times.
+// same -n, apart from times and the producer.
 func TestCheckCollectorMatchesCheck(t *testing.T) {
 	env := checkEnv(t, checkInstall, checkController)
 	reg := statsRegistry(fakeStats{})
@@ -353,7 +353,10 @@ func TestCheckCollectorMatchesCheck(t *testing.T) {
 	if !ok {
 		t.Fatal("archive lacks check/check.json")
 	}
-	if g, w := normalizeJSON(t, got), normalizeJSON(t, []byte(r.stdout)); !reflect.DeepEqual(g, w) {
+	g, w := normalizeJSON(t, got), normalizeJSON(t, []byte(r.stdout))
+	// The producer is the one field the bundle adds.
+	delete(g.(map[string]any)["item"].(map[string]any), "producer")
+	if !reflect.DeepEqual(g, w) {
 		t.Errorf("check.json differs from check -o json:\n got %s\nwant %s", got, r.stdout)
 	}
 }
@@ -626,5 +629,39 @@ func TestBundleCheckRejectedPolicy(t *testing.T) {
 	codes := findingCodes(t, string(b))
 	if !slices.Contains(codes, "KGWUI-002") || slices.Contains(codes, "KGWUI-003") {
 		t.Errorf("codes %v, want KGWUI-002 and no KGWUI-003\n%s", codes, b)
+	}
+}
+
+// TestBundleCheckRecordsProducer: check/check.json names the kgwctl and
+// Snellius versions that wrote it; `check -o json` does not carry them.
+func TestBundleCheckRecordsProducer(t *testing.T) {
+	env := checkEnv(t, checkInstall, checkController)
+	reg := statsRegistry(fakeStats{})
+	a := archiveWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-n", "kgateway-system", "--skip", "version")
+	b, ok := a.File("check/check.json")
+	if !ok {
+		t.Fatal("archive lacks check/check.json")
+	}
+	var doc struct {
+		Item struct {
+			Producer *struct{ Kgwctl, Snellius string } `json:"producer"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	p := doc.Item.Producer
+	if p == nil {
+		t.Fatalf("check.json has no producer:\n%s", b)
+	}
+	if p.Kgwctl != testBuild.Version {
+		t.Errorf("producer.kgwctl %q, want %q", p.Kgwctl, testBuild.Version)
+	}
+	if p.Snellius == "" || p.Snellius == "unknown" {
+		t.Errorf("producer.snellius %q, want the module version", p.Snellius)
+	}
+	r := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
+	if strings.Contains(r.stdout, `"producer"`) {
+		t.Errorf("check -o json has a producer:\n%s", r.stdout)
 	}
 }

@@ -367,6 +367,14 @@ Text from the cluster (finding message and detail, evidence, check error and det
 | `installs` | InstallCheck[] | One entry per selected install, ordered by install ID. Always present, `[]` when none. |
 | `incomplete` | Input[] | Inputs the report depends on that are not `ok`. Absent when all are `ok`. |
 | `observation` | Observation | What `--live` saw during the run; absent without `--live`. |
+| `producer` | Producer | The tool versions that wrote the report; set on `check/check.json` in a bundle only, absent from `check -o json`. |
+
+### Producer
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kgwctl` | string | The kgwctl version. |
+| `snellius` | string | The Snellius module version kgwctl is built with; `unknown` when the build has none. |
 
 ### InstallCheck
 

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"runtime/debug"
 	"strings"
 
 	"github.com/DuncanDoyle/snellius/pkg/extension"
@@ -15,8 +16,12 @@ import (
 	"github.com/DuncanDoyle/kgwctl/internal/load"
 	"github.com/DuncanDoyle/kgwctl/internal/print"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
+	"github.com/DuncanDoyle/kgwctl/internal/view"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
+
+// snelliusModule is the module path of the Snellius engine.
+const snelliusModule = "github.com/DuncanDoyle/snellius"
 
 // checkCollector runs one check and writes its report as check/check.json.
 type checkCollector struct {
@@ -56,6 +61,7 @@ func (c checkCollector) Collect(ctx context.Context, _ pb.Env, s pb.Sink) error 
 			recordDenied(s, in)
 		}
 	}
+	report.Producer = &view.Producer{Kgwctl: c.build.Version, Snellius: snelliusVersion(debug.ReadBuildInfo)}
 	var b bytes.Buffer
 	if err := print.Envelope(&b, print.FormatJSON, "Check", report); err != nil {
 		s.Error(p, src, err)
@@ -63,6 +69,27 @@ func (c checkCollector) Collect(ctx context.Context, _ pb.Env, s pb.Sink) error 
 	}
 	// The Sink records a failed write; returning it keeps check from finishing ok.
 	return ib.WriteJSON(ctx, s, ib.JSONCheckReport, p, &b, src)
+}
+
+// snelliusVersion returns the Snellius module version in the build info, or
+// "unknown" when the build carries none.
+func snelliusVersion(read func() (*debug.BuildInfo, bool)) string {
+	const unknown = "unknown"
+	info, ok := read()
+	if !ok || info == nil {
+		return unknown
+	}
+	for _, d := range info.Deps {
+		if d.Path != snelliusModule {
+			continue
+		}
+		// A replace directive changes the code that was built.
+		if d.Replace != nil && d.Replace.Version != "" {
+			d = d.Replace
+		}
+		return cmp.Or(d.Version, unknown)
+	}
+	return unknown
 }
 
 // recordDenied records a denied check input as a typed 403 at

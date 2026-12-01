@@ -26,6 +26,16 @@ type Check struct {
 	Incomplete []load.Input `json:"incomplete,omitempty"`
 	// Observation is set by --live only.
 	Observation *Observation `json:"observation,omitempty"`
+	// Producer is set only on the report a bundle saves.
+	Producer *Producer `json:"producer,omitempty"`
+}
+
+// Producer names the tool versions that wrote a saved check report.
+type Producer struct {
+	// Kgwctl is the kgwctl version.
+	Kgwctl string `json:"kgwctl"`
+	// Snellius is the Snellius module version kgwctl is built with, or "unknown".
+	Snellius string `json:"snellius"`
 }
 
 // InstallRef identifies one install.
