@@ -920,6 +920,8 @@ Values appear only for `-A`, `--all-controllers`, `--since`, `--tail`, `--timeou
 | `workloadNamespaces` | string[] | Namespaces that workloads came from. Absent for all. |
 | `installsOmitted` | integer | Installs left out of `installs`. |
 | `workloadNamespacesOmitted` | integer | Names left out of `workloadNamespaces`. |
+| `outsideBound` | string[] | Backend namespaces of kept routes in the `-n` bound that the bound leaves out. Their Services and EndpointSlices are recorded `skipped`, reason `outside the run's bound`. Absent without `-n`. |
+| `outsideBoundOmitted` | integer | Names left out of `outsideBound`. |
 
 ### Install
 
@@ -1035,6 +1037,8 @@ Some items stand for a file that was not written:
 | `identity` | string | For Pod items: `verified`, `changed`, `gone` or `reread-failed`. |
 
 ## Bundle API files
+
+The [kgwbundle](https://github.com/DuncanDoyle/kgwbundle) module has both shapes as wire types (`Served`, `CRDs`), and the check report's `Producer`. Its `DecodeServed`, `DecodeCRDs` and `DecodeCheckProducer` read them under the shared JSON limits.
 
 ### served.json
 

@@ -14,6 +14,7 @@ import (
 	"github.com/DuncanDoyle/snellius/pkg/install"
 	"github.com/DuncanDoyle/snellius/pkg/objects"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/load"
 )
 
@@ -26,16 +27,9 @@ type Check struct {
 	Incomplete []load.Input `json:"incomplete,omitempty"`
 	// Observation is set by --live only.
 	Observation *Observation `json:"observation,omitempty"`
-	// Producer is set only on the report a bundle saves.
-	Producer *Producer `json:"producer,omitempty"`
-}
-
-// Producer names the tool versions that wrote a saved check report.
-type Producer struct {
-	// Kgwctl is the kgwctl version.
-	Kgwctl string `json:"kgwctl"`
-	// Snellius is the Snellius module version kgwctl is built with, or "unknown".
-	Snellius string `json:"snellius"`
+	// Producer is set only on the report a bundle saves; its shape is the
+	// bundle format's.
+	Producer *kgwbundle.Producer `json:"producer,omitempty"`
 }
 
 // InstallRef identifies one install.

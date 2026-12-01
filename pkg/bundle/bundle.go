@@ -228,7 +228,8 @@ type Scope struct {
 	WorkloadNamespacesOmitted int      `json:"workloadNamespacesOmitted,omitempty"`
 	// OutsideBound are the backend namespaces of kept routes in the -n bound
 	// that the bound leaves out. Collectors record them, never list them.
-	OutsideBound []string `json:"outsideBound,omitempty"`
+	OutsideBound        []string `json:"outsideBound,omitempty"`
+	OutsideBoundOmitted int      `json:"outsideBoundOmitted,omitempty"`
 }
 
 // Namespaces returns nil for all namespaces, else the run's namespace followed

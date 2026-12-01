@@ -12,11 +12,11 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/rest"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
 	"github.com/DuncanDoyle/kgwctl/internal/load"
 	"github.com/DuncanDoyle/kgwctl/internal/print"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
-	"github.com/DuncanDoyle/kgwctl/internal/view"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
 
@@ -61,7 +61,7 @@ func (c checkCollector) Collect(ctx context.Context, _ pb.Env, s pb.Sink) error 
 			recordDenied(s, in)
 		}
 	}
-	report.Producer = &view.Producer{Kgwctl: c.build.Version, Snellius: snelliusVersion(debug.ReadBuildInfo)}
+	report.Producer = &kgwbundle.Producer{Kgwctl: c.build.Version, Snellius: snelliusVersion(debug.ReadBuildInfo)}
 	var b bytes.Buffer
 	if err := print.Envelope(&b, print.FormatJSON, "Check", report); err != nil {
 		s.Error(p, src, err)

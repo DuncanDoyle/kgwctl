@@ -121,6 +121,8 @@ func toWire(m Manifest) kgwbundle.Manifest {
 			WorkloadNamespaces:        m.Scope.WorkloadNamespaces,
 			InstallsOmitted:           m.Scope.InstallsOmitted,
 			WorkloadNamespacesOmitted: m.Scope.WorkloadNamespacesOmitted,
+			OutsideBound:              m.Scope.OutsideBound,
+			OutsideBoundOmitted:       m.Scope.OutsideBoundOmitted,
 		},
 		Window:       kgwbundle.Window(m.Window),
 		Start:        m.Start,
@@ -219,8 +221,8 @@ func cutEscaped(s string, n int) string {
 
 // Bound limits m so that its encoding is at most max bytes (no limit when max
 // is not positive). It drops list entries in this order, recording each drop
-// in an omitted count: items, replicas, workload namespaces, unwatched
-// namespace names, selectors, installs, collectors. When that is not enough it
+// in an omitted count: items, replicas, workload namespaces, outside-bound
+// namespaces, unwatched namespace names, selectors, installs, collectors. When that is not enough it
 // replaces m with a minimal manifest marked Truncated. Every field of the
 // minimal manifest is capped, so it stays under 1 MiB, below the smallest
 // manifest cap.
@@ -243,6 +245,10 @@ func Bound(m *Manifest, max int64) {
 	wns, wnsOm := m.Scope.WorkloadNamespaces, m.Scope.WorkloadNamespacesOmitted
 	fit(m, max, len(wns), func(k int) {
 		m.Scope.WorkloadNamespaces, m.Scope.WorkloadNamespacesOmitted = wns[:k], wnsOm+len(wns)-k
+	})
+	obs, obsOm := m.Scope.OutsideBound, m.Scope.OutsideBoundOmitted
+	fit(m, max, len(obs), func(k int) {
+		m.Scope.OutsideBound, m.Scope.OutsideBoundOmitted = obs[:k], obsOm+len(obs)-k
 	})
 	fitInstallLists(m, max, func(d *pb.DiscoveryScope) (*[]string, *int) { return &d.Unwatched, &d.UnwatchedOmitted })
 	fitInstallLists(m, max, func(d *pb.DiscoveryScope) (*[]string, *int) { return &d.Selectors, &d.SelectorsOmitted })

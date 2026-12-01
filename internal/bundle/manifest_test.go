@@ -112,6 +112,24 @@ func TestManifestBound(t *testing.T) {
 	}
 }
 
+// TestManifestBoundOutsideBound cuts the outside-bound list like the workload
+// namespaces, counting what it drops.
+func TestManifestBoundOutsideBound(t *testing.T) {
+	m := Manifest{Finalization: "complete", Scope: pb.Scope{Namespace: "team-a", OutsideBoundOmitted: 1}}
+	for i := range 100000 {
+		m.Scope.OutsideBound = append(m.Scope.OutsideBound, fmt.Sprintf("backend-%d", i))
+	}
+	const limit = 64 << 10
+	Bound(&m, limit)
+	if n := encodedSize(t, m); n > limit {
+		t.Fatalf("encoded %d > %d", n, limit)
+	}
+	s := m.Scope
+	if m.Truncated || len(s.OutsideBound) == 0 || s.OutsideBoundOmitted+len(s.OutsideBound) != 100001 {
+		t.Errorf("truncated %v, outsideBound %d + omitted %d, want 100001 in all", m.Truncated, len(s.OutsideBound), s.OutsideBoundOmitted)
+	}
+}
+
 func TestManifestBoundSelectors(t *testing.T) {
 	m := bigManifest()
 	Bound(&m, 0)

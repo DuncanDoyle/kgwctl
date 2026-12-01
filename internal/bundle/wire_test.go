@@ -31,6 +31,7 @@ func populatedManifest() Manifest {
 				{Namespace: "other", Deployment: "kgw"},
 			},
 			WorkloadNamespaces: []string{"gw"}, InstallsOmitted: 1, WorkloadNamespacesOmitted: 4,
+			OutsideBound: []string{"backend"}, OutsideBoundOmitted: 5,
 		},
 		Window:       pb.Window{Start: t0.Add(-time.Hour), Since: t0.Add(-time.Minute), Tail: 10},
 		Start:        t0,
@@ -238,6 +239,9 @@ func TestManifestWireDecode(t *testing.T) {
 	if m.Collectors[0].Status != kgwbundle.CollectorPartial || m.Excluded[0].Reason != "ownership" {
 		t.Errorf("collectors %+v, excluded %+v", m.Collectors, m.Excluded)
 	}
+	if s := m.Scope; !slices.Equal(s.OutsideBound, []string{"backend"}) || s.OutsideBoundOmitted != 5 {
+		t.Errorf("scope outsideBound %v (+%d)", s.OutsideBound, s.OutsideBoundOmitted)
+	}
 }
 
 // TestManifestBoundKeepsMemberLimit checks that the minimal manifest keeps the
@@ -248,6 +252,19 @@ func TestManifestBoundKeepsMemberLimit(t *testing.T) {
 	Bound(&m, 4096)
 	if !m.Truncated || m.MemberLimit != (kgwbundle.MemberLimit{Limit: 200000, Refused: 5}) {
 		t.Errorf("truncated %v, memberLimit %+v", m.Truncated, m.MemberLimit)
+	}
+}
+
+// TestWirePayloadPaths keeps the module's typed payload paths equal to the writer's.
+func TestWirePayloadPaths(t *testing.T) {
+	for want, p := range map[string]pb.Path{
+		kgwbundle.ServedPath: {pb.ClusterDir, pb.ServedFile},
+		kgwbundle.CRDsPath:   {pb.ClusterDir, pb.CRDsFile},
+		kgwbundle.CheckPath:  {pb.CheckDir, pb.CheckFile},
+	} {
+		if p.String() != want {
+			t.Errorf("writer path %s, module path %s", p, want)
+		}
 	}
 }
 

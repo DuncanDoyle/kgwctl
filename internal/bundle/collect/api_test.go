@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/collect"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
@@ -115,20 +116,20 @@ func TestAPIServed(t *testing.T) {
 	if !ok {
 		t.Fatalf("no cluster/served.json; errors %v at %v", s.errs, s.errPaths)
 	}
-	var got collect.ServedFile
+	var got kgwbundle.Served
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := collect.ServedFile{
-		Resources: []collect.ServedResource{
+	want := kgwbundle.Served{
+		Resources: []kgwbundle.ServedResource{
 			{Group: "", Version: "v1", Resource: "namespaces", Kind: "Namespace", Namespaced: false},
 			{Group: "", Version: "v1", Resource: "pods", Kind: "Pod", Namespaced: true},
 			{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gatewayclasses", Kind: "GatewayClass", Namespaced: false},
 			{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gateways", Kind: "Gateway", Namespaced: true},
 			{Group: "gateway.networking.k8s.io", Version: "v1beta1", Resource: "referencegrants", Kind: "ReferenceGrant", Namespaced: true},
 		},
-		Failures: []collect.DiscoveryFailure{
-			{Group: "metrics.k8s.io", Version: "v1beta1", Status: pb.ItemFailed, Reason: "503 Service Unavailable (ServiceUnavailable)"},
+		Failures: []kgwbundle.DiscoveryFailure{
+			{Group: "metrics.k8s.io", Version: "v1beta1", Status: kgwbundle.ItemFailed, Reason: "503 Service Unavailable (ServiceUnavailable)"},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -160,11 +161,11 @@ func TestAPICRDs(t *testing.T) {
 	if !ok {
 		t.Fatalf("no cluster/crds.json; errors %v at %v", s.errs, s.errPaths)
 	}
-	var got collect.CRDsFile
+	var got kgwbundle.CRDs
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
-	want := collect.CRDsFile{CRDs: []collect.CRD{
+	want := kgwbundle.CRDs{CRDs: []kgwbundle.CRD{
 		{Name: "gateways.gateway.networking.k8s.io", ServedVersions: []string{"v1", "v1beta1"}, BundleVersion: "v1.7.0", Channel: "standard"},
 		{Name: "xlistenersets.gateway.networking.x-k8s.io", ServedVersions: []string{"v1alpha1"}},
 	}}

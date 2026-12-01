@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -143,6 +144,22 @@ func (c errorItems) Collect(_ context.Context, _ pb.Env, s pb.Sink) error {
 	return nil
 }
 
+// longErrorItems records n failed items with long paths and no member, so
+// the manifest passes its cap at --max-size 32Mi while the archive stays small.
+type longErrorItems struct {
+	name string
+	n    int
+}
+
+func (c longErrorItems) Name() string { return c.name }
+func (c longErrorItems) Collect(_ context.Context, _ pb.Env, s pb.Sink) error {
+	long := strings.Repeat("a", 253)
+	for i := range c.n {
+		s.Error(pb.Path{"x", c.name, long, long, long, fmt.Sprintf("item-%05d.txt", i)}, pb.Source{}, errors.New("failed"))
+	}
+	return nil
+}
+
 // conformanceCase is one writer-produced fixture.
 type conformanceCase struct {
 	name string
@@ -196,6 +213,7 @@ func TestConformanceFixtures(t *testing.T) {
 				t.Fatalf("exit %d, stderr %q: kgwbundle.Read: %v", code, errb.String(), err)
 			}
 			noRecordedFindings(t, b)
+			apiThroughModule(t, b)
 			if tc.check != nil {
 				tc.check(t, b)
 			}
@@ -231,6 +249,27 @@ func noRecordedFindings(t *testing.T, b *kgwbundle.Bundle) {
 		for _, f := range in.Findings {
 			t.Errorf("recorded finding %s (%s)", f.Code, f.Severity)
 		}
+	}
+}
+
+// apiThroughModule fails unless the format module reads served.json,
+// crds.json and the check report's producer as usable evidence.
+func apiThroughModule(t *testing.T, b *kgwbundle.Bundle) {
+	t.Helper()
+	s, _, reason := kgwbundle.DecodeServed(b)
+	if reason != "" || !slices.ContainsFunc(s.Resources, func(r kgwbundle.ServedResource) bool {
+		return r.Group == "gateway.networking.k8s.io" && r.Kind == "HTTPRoute"
+	}) || s.Failures == nil {
+		t.Errorf("served.json: reason %q, %d resources, failures %v", reason, len(s.Resources), s.Failures)
+	}
+	c, _, reason := kgwbundle.DecodeCRDs(b)
+	if reason != "" || !slices.ContainsFunc(c.CRDs, func(c kgwbundle.CRD) bool {
+		return c.Name == "httproutes.gateway.networking.k8s.io" && c.BundleVersion != "" && c.Channel != ""
+	}) {
+		t.Errorf("crds.json: reason %q, crds %+v", reason, c.CRDs)
+	}
+	if p, _, reason := kgwbundle.DecodeCheckProducer(b); reason != "" || p == nil || p.Kgwctl != testBuild.Version || p.Snellius == "" {
+		t.Errorf("check producer: reason %q, %+v", reason, p)
 	}
 }
 
@@ -368,6 +407,18 @@ func conformanceCases() []conformanceCase {
 		}, check: func(t *testing.T, b *kgwbundle.Bundle) {
 			if o := b.Omissions(); o.Items != 4 || !b.Metadata(kgwbundle.ManifestFile).Clipped {
 				t.Errorf("omissions %+v, manifest %+v; want 4 items omitted", o, b.Metadata(kgwbundle.ManifestFile))
+			}
+		}},
+		{name: "bounded-manifest", args: []string{"--max-size", "32Mi"}, prepare: func(_ *testing.T, _ *testenv.Env, _ *app.BundleTestHooks, cfg *app.Config) {
+			cfg.Collectors = []pb.Collector{longErrorItems{name: "long-a", n: 3500}, longErrorItems{name: "long-b", n: 3500}}
+		}, check: func(t *testing.T, b *kgwbundle.Bundle) {
+			// Fewer failed items than maxFailRecords per collector, so only Bound cuts the list.
+			o := b.Omissions()
+			if o.Items == 0 || o.Truncated || !b.Metadata(kgwbundle.ManifestFile).Clipped {
+				t.Errorf("omissions %+v, manifest %+v; want items cut by the manifest cap", o, b.Metadata(kgwbundle.ManifestFile))
+			}
+			if len(b.Manifest().Items)+o.Items < 7000 {
+				t.Errorf("%d items listed + %d omitted, want at least 7000", len(b.Manifest().Items), o.Items)
 			}
 		}},
 		{name: "identity-changed", pods: []string{"http-replaced"}, prepare: func(t *testing.T, env *testenv.Env, h *app.BundleTestHooks, _ *app.Config) {

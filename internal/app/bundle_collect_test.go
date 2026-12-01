@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
@@ -405,8 +406,22 @@ ports: [{name: http, port: 8080, protocol: TCP}]
 		}
 		return out
 	}
+	// wireScope is the manifest scope as the format module reads it.
+	wireScope := func(a bundletest.Archive) kgwbundle.Scope {
+		b, _ := a.File("manifest.json")
+		var env struct {
+			Item kgwbundle.Manifest `json:"item"`
+		}
+		if err := kgwbundle.DecodeJSON(b, &env, kgwbundle.DefaultJSONLimits); err != nil {
+			t.Fatal(err)
+		}
+		return env.Item.Scope
+	}
 
 	a := bundleArchive(t, env)
+	if s := wireScope(a); s.OutsideBound != nil || s.OutsideBoundOmitted != 0 {
+		t.Errorf("without -n, scope outsideBound %v (+%d)", s.OutsideBound, s.OutsideBoundOmitted)
+	}
 	assertMembers(t, a, []string{"workloads/backend-ns/namespace.yaml", "workloads/team-a/namespace.yaml",
 		"workloads/kgateway-system/endpointslices.yaml"}, nil)
 	fileHas(t, a, "workloads/backend-ns/services.yaml", "name: backend-svc")
@@ -426,6 +441,9 @@ ports: [{name: http, port: 8080, protocol: TCP}]
 	want := map[string]string{"workloads/backend-ns/services.yaml": "skipped", "workloads/backend-ns/endpointslices.yaml": "skipped"}
 	if got := outsideBound(a); !maps.Equal(got, want) {
 		t.Errorf("items outside the bound %v, want %v", got, want)
+	}
+	if s := wireScope(a); !slices.Equal(s.OutsideBound, []string{"backend-ns"}) || s.OutsideBoundOmitted != 0 {
+		t.Errorf("-n team-a: scope outsideBound %v (+%d), want [backend-ns]", s.OutsideBound, s.OutsideBoundOmitted)
 	}
 	for _, req := range env.Proxies[0].Requests()[before:] {
 		if strings.Contains(req, "/namespaces/backend-ns") {
