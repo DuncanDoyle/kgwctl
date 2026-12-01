@@ -3,6 +3,10 @@ package collect_test
 import (
 	"context"
 	"io"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -138,12 +142,8 @@ func event(name string, fields map[string]any) *unstructured.Unstructured {
 func TestEventsWindow(t *testing.T) {
 	since := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	old, recent := "2025-12-01T00:00:00Z", "2026-01-01T12:00:00.000000Z"
-	dyn := dynfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		{Group: "apps", Version: "v1", Resource: "deployments"}: "DeploymentList",
-		{Version: "v1", Resource: "pods"}:                       "PodList",
-		{Version: "v1", Resource: "services"}:                   "ServiceList",
-		{Version: "v1", Resource: "events"}:                     "EventList",
-	},
+	dyn := workloadClient(
+		namespace("team-a", nil),
 		event("series", map[string]any{"lastTimestamp": old, "eventTime": old, "series": map[string]any{"lastObservedTime": recent}}),
 		event("event-time", map[string]any{"lastTimestamp": old, "eventTime": recent}),
 		event("last", map[string]any{"lastTimestamp": recent}),
@@ -166,5 +166,91 @@ func TestEventsWindow(t *testing.T) {
 	}
 	if names := listItems(t, s, "workloads/team-a/pods.yaml"); len(names) != 0 {
 		t.Errorf("pods %v, want an empty list", names)
+	}
+}
+
+// workloadClient is a fake dynamic client that lists every workload kind and Namespaces.
+func workloadClient(objs ...runtime.Object) *dynfake.FakeDynamicClient {
+	return dynfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		{Group: "apps", Version: "v1", Resource: "deployments"}:                "DeploymentList",
+		{Version: "v1", Resource: "pods"}:                                      "PodList",
+		{Version: "v1", Resource: "services"}:                                  "ServiceList",
+		{Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"}: "EndpointSliceList",
+		{Version: "v1", Resource: "events"}:                                    "EventList",
+		{Version: "v1", Resource: "namespaces"}:                                "NamespaceList",
+	}, objs...)
+}
+
+func namespace(name string, labels map[string]any) *unstructured.Unstructured {
+	md := map[string]any{"name": name, "uid": "u-" + name, "annotations": map[string]any{"owner": "kgwctl-canary-ns-annotation"}}
+	if labels != nil {
+		md["labels"] = labels
+	}
+	return &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": md,
+		"spec": map[string]any{"finalizers": []any{"kubernetes"}}, "status": map[string]any{"phase": "Active"}}}
+}
+
+// TestWorkloadsNamespacesAndSlices: each collected namespace gets its name and
+// labels only, EndpointSlices are listed like Services, and a namespace
+// outside the bound gets skipped Service and EndpointSlice records, no request.
+func TestWorkloadsNamespacesAndSlices(t *testing.T) {
+	slice := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
+		"metadata": map[string]any{"namespace": "team-a", "name": "svc-x1"}, "addressType": "IPv4"}}
+	dyn := workloadClient(namespace("team-a", map[string]any{"tier": "web"}), namespace("kgateway-system", nil), namespace("team-c", nil), slice)
+	env := pb.Env{Dynamic: dyn, Scope: pb.Scope{Namespace: "team-a", Installs: []pb.Install{{Namespace: "kgateway-system"}},
+		WorkloadNamespaces: []string{"team-a"}, OutsideBound: []string{"team-c"}}}
+	s := newRecordSink()
+	if err := collect.Workloads().Collect(context.Background(), env, s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.errs) != 0 {
+		t.Fatalf("errors: %v at %v", s.errs, s.errPaths)
+	}
+	ns, ok := s.objects["workloads/team-a/namespace.yaml"]
+	if !ok {
+		t.Fatalf("no namespace record; have %v", keys(s.objects))
+	}
+	want := map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": "team-a", "labels": map[string]any{"tier": "web"}}}
+	if !reflect.DeepEqual(ns.Object, want) {
+		t.Errorf("namespace record %v, want %v", ns.Object, want)
+	}
+	// The install namespace is in the -n bound, so resources are listed there.
+	if _, ok := s.objects["workloads/kgateway-system/namespace.yaml"]; !ok {
+		t.Errorf("no install namespace record; have %v", keys(s.objects))
+	}
+	if names := listItems(t, s, "workloads/team-a/endpointslices.yaml"); !slices.Equal(names, []string{"svc-x1"}) {
+		t.Errorf("endpointslices %v, want svc-x1", names)
+	}
+	wantOmits := map[string]pb.OmitReason{"workloads/team-c/services.yaml": pb.OmitOutsideBound, "workloads/team-c/endpointslices.yaml": pb.OmitOutsideBound}
+	if !maps.Equal(s.omits, wantOmits) {
+		t.Errorf("omits %v, want %v", s.omits, wantOmits)
+	}
+	for _, a := range dyn.Actions() {
+		g, _ := a.(interface{ GetName() string })
+		if a.GetNamespace() == "team-c" || (g != nil && g.GetName() == "team-c") {
+			t.Errorf("request for team-c: %v", a)
+		}
+	}
+	for p := range s.objects {
+		if strings.Contains(p, "team-c") {
+			t.Errorf("object written outside the bound: %s", p)
+		}
+	}
+}
+
+// TestWorkloadsNamespacesAll: with all namespaces, every namespace gets its record.
+func TestWorkloadsNamespacesAll(t *testing.T) {
+	dyn := workloadClient(namespace("team-a", nil), namespace("team-b", map[string]any{"x": "y"}))
+	s := newRecordSink()
+	if err := collect.Workloads().Collect(context.Background(), pb.Env{Dynamic: dyn}, s); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"workloads/team-a/namespace.yaml", "workloads/team-b/namespace.yaml"} {
+		if _, ok := s.objects[p]; !ok {
+			t.Errorf("no %s; have %v", p, keys(s.objects))
+		}
+	}
+	if len(s.errs) != 0 || len(s.omits) != 0 {
+		t.Errorf("errors %v, omits %v", s.errs, s.omits)
 	}
 }

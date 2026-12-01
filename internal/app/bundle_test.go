@@ -79,7 +79,7 @@ type manifestDoc struct {
 		Collectors []struct {
 			Name, Status, Reason string
 		} `json:"collectors"`
-		Items []struct{ Path string } `json:"items"`
+		Items []struct{ Path, Status, Reason string } `json:"items"`
 	} `json:"item"`
 }
 
@@ -888,6 +888,8 @@ func TestNamespacedRequestSet(t *testing.T) {
 		"GET /apis/apps/v1/namespaces/kgateway-system/deployments/kgateway", // install
 		"GET " + sys + "events", "GET " + sys + "pods", "GET " + sys + "services", "GET /apis/apps/v1/namespaces/kgateway-system/deployments",
 		"GET " + api + "events", "GET " + api + "pods", "GET " + api + "services", "GET /apis/apps/v1/namespaces/team-a/deployments",
+		"GET /apis/discovery.k8s.io/v1/namespaces/kgateway-system/endpointslices", "GET /apis/discovery.k8s.io/v1/namespaces/team-a/endpointslices",
+		"GET /api/v1/namespaces/kgateway-system", "GET /api/v1/namespaces/team-a", // workloads: Namespace records
 		"GET " + sys + "pods/kgateway-0/log", "GET " + api + "pods/gw-0/log", // logs
 		"GET " + sys + "pods/http:kgateway-0:9092/proxy/metrics", "GET " + api + "pods/http:gw-0:9091/proxy/metrics",
 		"POST " + api + "pods/gw-0/portforward",                      // version and proxy-admin

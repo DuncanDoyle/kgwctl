@@ -160,6 +160,7 @@ func (s *sink) Text(ctx context.Context, p pb.Path, r io.Reader, src pb.Source) 
 // omitStatus is the item status of each omission reason (D-027).
 var omitStatus = map[pb.OmitReason]pb.ItemStatus{
 	pb.OmitNotRunning: pb.ItemSkipped, pb.OmitNoInstall: pb.ItemSkipped, pb.OmitNoMetricsPort: pb.ItemDisabled,
+	pb.OmitOutsideBound: pb.ItemSkipped,
 }
 
 func (s *sink) Omit(p pb.Path, src pb.Source, reason pb.OmitReason) error {

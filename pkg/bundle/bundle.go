@@ -130,6 +130,9 @@ const (
 	OmitNoInstall OmitReason = "no install"
 	// OmitNoMetricsPort means the Pod declares no metrics port; the item is disabled.
 	OmitNoMetricsPort OmitReason = "no metrics port"
+	// OmitOutsideBound means the run's selection names the item but the -n
+	// bound leaves it out; the item is skipped and never requested.
+	OmitOutsideBound OmitReason = "outside the run's bound"
 )
 
 // Sink receives collector output. Every method that returns an error returns
@@ -223,6 +226,9 @@ type Scope struct {
 	WorkloadNamespaces        []string `json:"workloadNamespaces,omitempty"`
 	InstallsOmitted           int      `json:"installsOmitted,omitempty"`
 	WorkloadNamespacesOmitted int      `json:"workloadNamespacesOmitted,omitempty"`
+	// OutsideBound are the backend namespaces of kept routes in the -n bound
+	// that the bound leaves out. Collectors record them, never list them.
+	OutsideBound []string `json:"outsideBound,omitempty"`
 }
 
 // Namespaces returns nil for all namespaces, else the run's namespace followed

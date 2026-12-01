@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -118,6 +119,7 @@ func resolveScope(f *Flags, explicitNamespace, detectionIncomplete bool, res *lo
 
 	gws := keptGateways(res, sc, keep)
 	sc.WorkloadNamespaces = workloadNamespaces(res, sc, keep)
+	sc.OutsideBound = outsideBound(res, sc, keep)
 	return sc, gws, keep, warns, nil
 }
 
@@ -238,6 +240,35 @@ func workloadNamespaces(res *load.Result, sc pb.Scope, keep func(*unstructured.U
 		}
 	}
 	return boundedSorted(set, bound)
+}
+
+// outsideBound returns the namespaces of Services that kept routes inside the
+// -n bound name but the bound leaves out (design §5.1); nil without -n.
+func outsideBound(res *load.Result, sc pb.Scope, keep func(*unstructured.Unstructured) pb.ExcludeReason) []string {
+	bound := sc.Namespaces()
+	if bound == nil {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, k := range res.Served {
+		if !k.Namespaced || k.Category != kinds.CategoryRoute {
+			continue
+		}
+		for _, u := range res.Model.Snapshot.Objects[k.GVR()] {
+			if !slices.Contains(bound, u.GetNamespace()) || keep(u) != pb.ExcludeNone {
+				continue
+			}
+			for _, t := range objects.RouteBackendTargets(u) {
+				if t.Ref.Group == "" && t.Ref.Kind == "Service" && t.Ref.Namespace != "" && !slices.Contains(bound, t.Ref.Namespace) {
+					set[t.Ref.Namespace] = true
+				}
+			}
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(set))
 }
 
 // withReplicaNamespaces adds the replicas' namespaces to the workload

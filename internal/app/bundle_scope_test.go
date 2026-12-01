@@ -358,15 +358,21 @@ spec:
 		f        Flags
 		explicit bool
 		want     []string
+		outside  []string
 	}{
-		{"default", Flags{}, false, []string{"kgateway-system", "team-a", "team-c"}},
-		{"-n team-a", Flags{Namespace: "team-a"}, true, []string{"kgateway-system", "team-a"}},
-		{"-n team-a --all-controllers", Flags{Namespace: "team-a", AllControllers: true}, true, []string{"kgateway-system", "team-a"}},
-		{"--all-controllers", Flags{AllControllers: true}, false, nil},
+		{"default", Flags{}, false, []string{"kgateway-system", "team-a", "team-c"}, nil},
+		{"-n team-a", Flags{Namespace: "team-a"}, true, []string{"kgateway-system", "team-a"}, []string{"team-c"}},
+		{"-n team-a --all-controllers", Flags{Namespace: "team-a", AllControllers: true}, true, []string{"kgateway-system", "team-a"}, []string{"team-c"}},
+		{"--all-controllers", Flags{AllControllers: true}, false, nil, nil},
+		// team-c's backends are only named by a route outside the bound.
+		{"-n team-c", Flags{Namespace: "team-c"}, true, []string{"kgateway-system", "team-c"}, nil},
 	} {
 		sc, _, _, _ := mustScope(t, &c.f, c.explicit, res)
 		if !slices.Equal(sc.WorkloadNamespaces, c.want) || (c.want != nil && sc.WorkloadNamespaces == nil) {
 			t.Errorf("%s: workload namespaces %v, want %v", c.name, sc.WorkloadNamespaces, c.want)
+		}
+		if !slices.Equal(sc.OutsideBound, c.outside) {
+			t.Errorf("%s: outside the bound %v, want %v", c.name, sc.OutsideBound, c.outside)
 		}
 	}
 	// Replica namespaces join, within the -n bound.

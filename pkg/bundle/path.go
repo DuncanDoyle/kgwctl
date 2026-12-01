@@ -19,7 +19,8 @@ const (
 
 	// ResourcesDir holds Gateway API and kgateway resources.
 	ResourcesDir = "resources"
-	// WorkloadsDir holds Deployments, Pods, Services and Events.
+	// WorkloadsDir holds Deployments, Pods, Services, EndpointSlices, Events
+	// and the Namespace record of each collected namespace.
 	WorkloadsDir = "workloads"
 	// InstallDir holds one file per install.
 	InstallDir = "install"
@@ -55,6 +56,10 @@ const (
 	ServicesFile = "services.yaml"
 	// EventsFile is the workload Events file.
 	EventsFile = "events.yaml"
+	// EndpointSlicesFile is the workload EndpointSlices file.
+	EndpointSlicesFile = "endpointslices.yaml"
+	// NamespaceFile is a namespace's name and labels.
+	NamespaceFile = "namespace.yaml"
 	// MetricsFile is the Prometheus metrics capture.
 	MetricsFile = "metrics.txt"
 	// ConfigDumpFile is the Envoy config dump.
@@ -83,7 +88,7 @@ var constants = map[string]bool{
 	ControllerDir: true, ProxiesDir: true, LogsDir: true, ClusterDir: true, CheckDir: true,
 	VersionFile: true, CheckFile: true, DeploymentsFile: true, PodsFile: true, ServicesFile: true,
 	EventsFile: true, MetricsFile: true, ConfigDumpFile: true, StatsFile: true, ServerInfoFile: true,
-	CertsFile: true, ClustersFile: true,
+	CertsFile: true, ClustersFile: true, EndpointSlicesFile: true, NamespaceFile: true,
 }
 
 // exts are the file extensions a name may carry, longest first.

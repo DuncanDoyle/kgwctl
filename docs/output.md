@@ -1009,6 +1009,7 @@ Some items stand for a file that was not written:
   - `failed`, reason `install detection failed`: any other error, such as no reachable cluster. The archive holds no cluster data.
   - `failed`, reason `no such install detected`: `--install` names no detected install. The archive holds no cluster data.
 - A `skipped` item with reason `no install` marks controller output that was left out because no install was detected. It is recorded only when the absence is known.
+- A `skipped` item with reason `outside the run's bound` marks the Services or EndpointSlices of a backend namespace that a kept route inside `-n` names, but `-n` leaves out. They are never requested.
 - `check/<group>/<resource>` has status `denied` when `check` could not read that input. The group is `core` for the core group, and a `#` in the resource becomes `-`, as in `pods-proxy`.
 - A `failed` item with reason `missing kind` marks an object that has no kind. It is refused and its content is not written.
 

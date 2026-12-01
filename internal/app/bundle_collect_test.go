@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -362,6 +363,73 @@ spec:
 	}
 	if !slices.Contains(doc.Item.Scope.WorkloadNamespaces, "udp-backend") {
 		t.Errorf("workload namespaces %v, want udp-backend", doc.Item.Scope.WorkloadNamespaces)
+	}
+}
+
+// TestClusterStateBackendNamespaces: a kept route's backend in another
+// namespace adds its Services, EndpointSlices and Namespace record; under -n
+// none of them is requested or written, and the manifest records the two
+// lists as skipped, outside the run's bound (design §5.1).
+func TestClusterStateBackendNamespaces(t *testing.T) {
+	const backend = `apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: route-x, namespace: team-a}
+spec:
+  parentRefs: [{name: gw}]
+  rules: [{backendRefs: [{name: backend-svc, namespace: backend-ns, port: 80}]}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: backend-svc, namespace: backend-ns}
+spec: {ports: [{port: 80, targetPort: 8080}]}
+---
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata: {name: backend-svc-x1, namespace: backend-ns, labels: {kubernetes.io/service-name: backend-svc}}
+addressType: IPv4
+endpoints: [{addresses: [10.0.0.7]}]
+ports: [{name: http, port: 8080, protocol: TCP}]
+`
+	path := filepath.Join(t.TempDir(), "backend.yaml")
+	if err := os.WriteFile(path, []byte(backend), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t), path}})
+	outsideBound := func(a bundletest.Archive) map[string]string {
+		out := map[string]string{}
+		for _, it := range readManifest(t, a).Item.Items {
+			if it.Reason == "outside the run's bound" {
+				out[it.Path] = it.Status
+			}
+		}
+		return out
+	}
+
+	a := bundleArchive(t, env)
+	assertMembers(t, a, []string{"workloads/backend-ns/namespace.yaml", "workloads/team-a/namespace.yaml",
+		"workloads/kgateway-system/endpointslices.yaml"}, nil)
+	fileHas(t, a, "workloads/backend-ns/services.yaml", "name: backend-svc")
+	fileHas(t, a, "workloads/backend-ns/endpointslices.yaml", "kind: EndpointSlice", "name: backend-svc-x1", "10.0.0.7")
+	fileHas(t, a, "workloads/team-a/namespace.yaml", "kind: Namespace", "kubernetes.io/metadata.name: team-a")
+	if got := outsideBound(a); len(got) != 0 {
+		t.Errorf("without -n, items outside the bound: %v", got)
+	}
+
+	before := len(env.Proxies[0].Requests())
+	a = bundleArchive(t, env, "-n", "team-a")
+	if m := membersUnder(a, "workloads/backend-ns/"); len(m) != 0 {
+		t.Errorf("-n team-a wrote %v", m)
+	}
+	assertMembers(t, a, []string{"workloads/team-a/namespace.yaml", "workloads/kgateway-system/namespace.yaml",
+		"workloads/team-a/endpointslices.yaml"}, nil)
+	want := map[string]string{"workloads/backend-ns/services.yaml": "skipped", "workloads/backend-ns/endpointslices.yaml": "skipped"}
+	if got := outsideBound(a); !maps.Equal(got, want) {
+		t.Errorf("items outside the bound %v, want %v", got, want)
+	}
+	for _, req := range env.Proxies[0].Requests()[before:] {
+		if strings.Contains(req, "/namespaces/backend-ns") {
+			t.Errorf("request outside the -n bound: %s", req)
+		}
 	}
 }
 

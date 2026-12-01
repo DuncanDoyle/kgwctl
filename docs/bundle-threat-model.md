@@ -23,7 +23,7 @@ kgwctl does not upload the archive. It does not create RBAC objects and never us
 | Artifact | Path | Holds | Main risk |
 |---|---|---|---|
 | Resources | `resources/<group>/<kind>/<ns>/<name>.yaml` | Gateway API and kgateway objects with status | header values, inline JWKS, transformation templates, basic auth hashes, direct response bodies, credentials in `last-applied-configuration` |
-| Workloads and Events | `workloads/<ns>/{deployments,pods,services,events}.yaml` | Deployments, Pods, Services, Events | literal `env[].value` secrets, tokens in Event messages, Pod and Service IPs |
+| Workloads and Events | `workloads/<ns>/{deployments,pods,services,endpointslices,events,namespace}.yaml` | Deployments, Pods, Services, EndpointSlices, Events, the namespace's name and labels | literal `env[].value` secrets, tokens in Event messages, Pod, Service and endpoint IPs, label values |
 | Install metadata | `install/<ns>/<deployment>.yaml` | controller labels, images, `KGW_*` env | env values |
 | Versions | `cluster/version.json` | kgwctl build, Kubernetes server version, image tags, observed Envoy versions | low |
 | Check report | `check/check.json` | the `kgwctl check -o json` envelope | resource names, error reasons from the API |
