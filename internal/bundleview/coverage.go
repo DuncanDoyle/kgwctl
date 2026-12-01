@@ -1,0 +1,365 @@
+package bundleview
+
+import (
+	"encoding/json"
+
+	"github.com/DuncanDoyle/kgwbundle"
+)
+
+// Coverage verdicts.
+const (
+	// VerdictComplete means the bundle has no gap (design §3.3).
+	VerdictComplete = "complete"
+	// VerdictIncomplete means the bundle has at least one gap.
+	VerdictIncomplete = "incomplete"
+)
+
+// GapKind names what a gap is about.
+type GapKind string
+
+// Gap kinds of the conservative gap rule (design §3.3).
+const (
+	// GapRecords counts manifest records whose status is not ok.
+	GapRecords GapKind = "records"
+	// GapUnusable counts ok records that are not evidence: inconsistent,
+	// truncated, identity not verified, or a payload that failed its decode.
+	GapUnusable GapKind = "unusable"
+	// GapUnlisted counts payload members that no record commits.
+	GapUnlisted GapKind = "unlisted"
+	// GapCollector is a collector whose status is not ok, or that had
+	// results in flight at the seal.
+	GapCollector GapKind = "collector"
+	// GapManifest is a cut, truncated or unfinished manifest, or members
+	// refused for the member limit.
+	GapManifest GapKind = "manifest"
+	// GapMetadata is a format metadata file that is missing, invalid or
+	// clipped.
+	GapMetadata GapKind = "metadata"
+	// GapCheckReport is a recorded check report that is not usable, or
+	// that is incomplete.
+	GapCheckReport GapKind = "check-report"
+	// GapMissingInput is an input the bundle's format lacks (format 0).
+	GapMissingInput GapKind = "missing-input"
+	// GapReplica is an inventoried proxy replica without complete listener
+	// evidence (design §6.4).
+	GapReplica GapKind = "replica"
+)
+
+// Gap reasons this package writes; module reasons and statuses pass through.
+const (
+	reasonNotOK       = "status not ok"
+	reasonNotEvidence = "not evidence"
+	reasonUnlisted    = "no record commits the member"
+	reasonLate        = "late"
+	reasonCut         = "cut"
+	reasonTruncated   = "minimal or placeholder manifest"
+	reasonNotRecorded = "not recorded"
+	reasonRefused     = "refused"
+	reasonMissing     = "missing"
+	reasonInvalid     = "invalid"
+	reasonClipped     = "clipped"
+	reasonIncomplete  = "incomplete"
+	reasonFormat0     = "format 0"
+)
+
+// Gap is one reason the coverage verdict is not complete.
+type Gap struct {
+	Kind GapKind `json:"kind"`
+	// Subject names what the gap is about: a collector, a metadata file, a
+	// manifest counter, an input or a replica.
+	Subject string `json:"subject,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Count   int    `json:"count,omitempty"`
+}
+
+// Coverage is what the bundle holds and what it lacks (R6, R7). Gaps decide
+// the verdict; the other fields are the detail behind them.
+type Coverage struct {
+	// Verdict is VerdictComplete when Gaps is empty, else VerdictIncomplete.
+	Verdict string `json:"verdict"`
+	Gaps    []Gap  `json:"gaps"`
+	// Items are the records that are not evidence, in manifest order.
+	Items []ItemCoverage `json:"items"`
+	// Unlisted are payload members no record commits; never evidence.
+	Unlisted   []string    `json:"unlisted,omitempty"`
+	Collectors []Collector `json:"collectors"`
+	Omissions  Omissions   `json:"omissions"`
+	// MemberLimit is absent when the manifest records none (format 0).
+	MemberLimit *MemberLimit `json:"memberLimit,omitempty"`
+	// Finalization is "complete", or why the writer stopped early.
+	Finalization string `json:"finalization,omitempty"`
+	// Exclusions are objects left out on purpose: shown, not gaps.
+	Exclusions []Exclusion `json:"exclusions,omitempty"`
+	Metadata   []Metadata  `json:"metadata"`
+	// Missing are the inputs the bundle's format lacks (format 0).
+	Missing []string `json:"missing,omitempty"`
+}
+
+// ItemCoverage is one record that is not evidence.
+type ItemCoverage struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	// Reason is the record's own reason, as the writer recorded it.
+	Reason string `json:"reason,omitempty"`
+	// Evidence says why an ok record is not evidence.
+	Evidence string `json:"evidence,omitempty"`
+	// Error is the decode error behind Evidence, when there is one.
+	Error string `json:"error,omitempty"`
+}
+
+// Collector is the outcome of one collector.
+type Collector struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	// Reason says why it was skipped, for example "flag".
+	Reason string `json:"reason,omitempty"`
+	Error  string `json:"error,omitempty"`
+	// Late counts results in flight at the seal, which the bundle lacks.
+	Late int `json:"late,omitempty"`
+}
+
+// Omissions are the manifest's counts of entries cut to bound it. Any count
+// above zero, or Truncated, is a gap.
+type Omissions struct {
+	Items              int `json:"items"`
+	Replicas           int `json:"replicas"`
+	Collectors         int `json:"collectors"`
+	Installs           int `json:"installs"`
+	WorkloadNamespaces int `json:"workloadNamespaces"`
+	OutsideBound       int `json:"outsideBound"`
+	// DiscoverySelectors and DiscoveryUnwatched sum the cuts over installs.
+	DiscoverySelectors int `json:"discoverySelectors"`
+	DiscoveryUnwatched int `json:"discoveryUnwatched"`
+	// Truncated marks the writer's minimal or placeholder manifest.
+	Truncated bool `json:"truncated"`
+}
+
+// MemberLimit is the writer's member limit and the items it refused.
+type MemberLimit struct {
+	Limit   int `json:"limit"`
+	Refused int `json:"refused"`
+}
+
+// Exclusion counts objects left out of the bundle, per kind and reason.
+type Exclusion struct {
+	Kind   string `json:"kind"`
+	Reason string `json:"reason"`
+	Count  int    `json:"count"`
+}
+
+// Metadata is the state of one format metadata file.
+type Metadata struct {
+	Name    string `json:"name"`
+	Present bool   `json:"present"`
+	Valid   bool   `json:"valid"`
+	Clipped bool   `json:"clipped"`
+}
+
+// newCoverage builds the coverage of b and applies the conservative gap rule
+// of design §3.3. replicaGaps are the replica listener evidence gaps, which
+// the proxies section decides; they are appended last.
+func newCoverage(b *kgwbundle.Bundle, replicaGaps []Gap) Coverage {
+	m := b.Manifest()
+	c := Coverage{
+		Gaps:         []Gap{},
+		Collectors:   []Collector{},
+		Finalization: m.Finalization,
+		Unlisted:     b.Unlisted(),
+		Missing:      b.Missing(),
+	}
+	c.Items = itemCoverage(b, m)
+	notOK, unusable := 0, 0
+	for _, it := range c.Items {
+		if it.Status != string(kgwbundle.ItemOK) {
+			notOK++
+		} else {
+			unusable++
+		}
+	}
+	c.gap(notOK > 0, Gap{Kind: GapRecords, Reason: reasonNotOK, Count: notOK})
+	c.gap(unusable > 0, Gap{Kind: GapUnusable, Reason: reasonNotEvidence, Count: unusable})
+	c.gap(len(c.Unlisted) > 0, Gap{Kind: GapUnlisted, Reason: reasonUnlisted, Count: len(c.Unlisted)})
+
+	for _, e := range b.Collectors() {
+		c.Collectors = append(c.Collectors, Collector{Name: e.Name, Status: string(e.Status), Reason: e.Reason, Error: e.Error, Late: e.Late})
+		switch {
+		case e.Status != kgwbundle.CollectorOK:
+			c.gap(true, Gap{Kind: GapCollector, Subject: e.Name, Reason: string(e.Status), Count: e.Late})
+		case e.Late > 0:
+			c.gap(true, Gap{Kind: GapCollector, Subject: e.Name, Reason: reasonLate, Count: e.Late})
+		}
+	}
+
+	c.manifest(b, m)
+	c.metadata(b)
+	c.check(b)
+	for _, in := range c.Missing {
+		c.gap(true, Gap{Kind: GapMissingInput, Subject: in, Reason: reasonFormat0})
+	}
+	c.Gaps = append(c.Gaps, replicaGaps...)
+
+	for _, e := range m.Excluded {
+		c.Exclusions = append(c.Exclusions, Exclusion(e))
+	}
+	c.Verdict = VerdictComplete
+	if len(c.Gaps) > 0 {
+		c.Verdict = VerdictIncomplete
+	}
+	return c
+}
+
+func (c *Coverage) gap(when bool, g Gap) {
+	if when {
+		c.Gaps = append(c.Gaps, g)
+	}
+}
+
+// manifest records the omission counters, the member limit and the
+// finalization, each a gap when the manifest is not whole.
+func (c *Coverage) manifest(b *kgwbundle.Bundle, m kgwbundle.Manifest) {
+	o, s := b.Omissions(), m.Scope
+	c.Omissions = Omissions{Items: o.Items, Replicas: o.Replicas, Collectors: o.Collectors, Installs: s.InstallsOmitted,
+		WorkloadNamespaces: s.WorkloadNamespacesOmitted, OutsideBound: s.OutsideBoundOmitted, Truncated: o.Truncated}
+	for _, in := range s.Installs {
+		c.Omissions.DiscoverySelectors += in.Discovery.SelectorsOmitted
+		c.Omissions.DiscoveryUnwatched += in.Discovery.UnwatchedOmitted
+	}
+	before := len(c.Gaps)
+	for _, n := range []struct {
+		name  string
+		count int
+	}{
+		{"items", o.Items}, {"replicas", o.Replicas}, {"collectors", o.Collectors},
+		{"installs", c.Omissions.Installs}, {"workloadNamespaces", c.Omissions.WorkloadNamespaces},
+		{"outsideBound", c.Omissions.OutsideBound}, {"discoverySelectors", c.Omissions.DiscoverySelectors},
+		{"discoveryUnwatched", c.Omissions.DiscoveryUnwatched},
+	} {
+		c.gap(n.count > 0, Gap{Kind: GapManifest, Subject: n.name, Reason: reasonCut, Count: n.count})
+	}
+	c.gap(o.Truncated, Gap{Kind: GapManifest, Subject: "truncated", Reason: reasonTruncated})
+	// A clip this view has no counter for still counts.
+	c.gap(len(c.Gaps) == before && b.Metadata(kgwbundle.ManifestFile).Clipped,
+		Gap{Kind: GapManifest, Subject: kgwbundle.ManifestFile, Reason: reasonClipped})
+
+	if ml := o.MemberLimit; ml != (kgwbundle.MemberLimit{}) {
+		c.MemberLimit = &MemberLimit{Limit: ml.Limit, Refused: ml.Refused}
+		c.gap(ml.Refused > 0, Gap{Kind: GapManifest, Subject: "memberLimit", Reason: reasonRefused, Count: ml.Refused})
+	}
+	switch m.Finalization {
+	case "complete":
+	case "":
+		c.gap(true, Gap{Kind: GapManifest, Subject: "finalization", Reason: reasonNotRecorded})
+	default:
+		c.gap(true, Gap{Kind: GapManifest, Subject: "finalization", Reason: m.Finalization})
+	}
+}
+
+// metadata records each format metadata file. One that is missing, invalid
+// or clipped is a gap; a clipped manifest is already a manifest gap.
+func (c *Coverage) metadata(b *kgwbundle.Bundle) {
+	c.Metadata = make([]Metadata, 0, len(kgwbundle.MetadataFiles))
+	for _, name := range kgwbundle.MetadataFiles {
+		s := b.Metadata(name)
+		c.Metadata = append(c.Metadata, Metadata{Name: name, Present: s.Present, Valid: s.Valid, Clipped: s.Clipped})
+		switch {
+		case !s.Present:
+			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonMissing})
+		case !s.Valid:
+			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonInvalid})
+		case s.Clipped && name != kgwbundle.ManifestFile:
+			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonClipped})
+		}
+	}
+}
+
+// check makes the recorded check report a gap when it is missing, not
+// usable, or lists incomplete inputs.
+func (c *Coverage) check(b *kgwbundle.Bundle) {
+	if _, _, reason := kgwbundle.DecodeCheckProducer(b); reason != "" {
+		c.gap(true, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(reason)})
+		return
+	}
+	var report struct {
+		Item struct {
+			Incomplete []json.RawMessage `json:"incomplete"`
+		} `json:"item"`
+	}
+	if _, reason := kgwbundle.DecodeEvidence(b, kgwbundle.CheckPath, kgwbundle.ContentJSON, &report); reason != "" {
+		c.gap(true, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(reason)})
+		return
+	}
+	n := len(report.Item.Incomplete)
+	c.gap(n > 0, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: reasonIncomplete, Count: n})
+}
+
+// itemCoverage lists, in manifest order, every record that is not ok and
+// every ok record that is not evidence (R7).
+func itemCoverage(b *kgwbundle.Bundle, m kgwbundle.Manifest) []ItemCoverage {
+	items := []ItemCoverage{}
+	seen := map[string]bool{}
+	for _, it := range m.Items {
+		if seen[it.Path] {
+			continue
+		}
+		seen[it.Path] = true
+		for _, r := range b.Records(it.Path) {
+			ic := ItemCoverage{Path: r.Path, Status: string(r.Status), Reason: r.Reason}
+			switch {
+			case r.Status != kgwbundle.ItemOK:
+			case !r.Committed:
+				ic.Evidence = string(kgwbundle.ReasonInconsistent)
+			default:
+				reason, err := evidence(b, r)
+				if reason == "" {
+					continue
+				}
+				ic.Evidence = string(reason)
+				if err != nil {
+					ic.Error = err.Error()
+				}
+			}
+			items = append(items, ic)
+		}
+	}
+	return items
+}
+
+// evidence applies the module's evidence rule and shared decode to the
+// committed record r, and returns why it is not evidence.
+func evidence(b *kgwbundle.Bundle, r kgwbundle.Record) (kgwbundle.Reason, error) {
+	var ev kgwbundle.Evidence
+	var reason kgwbundle.Reason
+	switch r.Path {
+	case kgwbundle.ServedPath:
+		_, ev, reason = kgwbundle.DecodeServed(b)
+	case kgwbundle.CRDsPath:
+		_, ev, reason = kgwbundle.DecodeCRDs(b)
+	case kgwbundle.CheckPath:
+		_, ev, reason = kgwbundle.DecodeCheckProducer(b)
+	default:
+		switch r.ContentType {
+		case kgwbundle.ContentObject:
+			var v any
+			ev, reason = kgwbundle.DecodeEvidence(b, r.Path, r.ContentType, &v)
+		case kgwbundle.ContentJSON:
+			var v json.RawMessage
+			ev, reason = kgwbundle.DecodeEvidence(b, r.Path, r.ContentType, &v)
+		case kgwbundle.ContentConfigDump:
+			// The dump pre-check DumpEvidence applies, without its replica join.
+			if ev, reason = kgwbundle.ItemEvidence(b, r.Path); reason == "" {
+				if err := kgwbundle.ScanJSON(ev.Data, kgwbundle.DefaultDumpLimits); err != nil {
+					return kgwbundle.ReasonUndecodable, err
+				}
+			}
+		default:
+			ev, reason = kgwbundle.ItemEvidence(b, r.Path)
+		}
+	}
+	return reason, ev.Err
+}
+
+// notEvaluated is the evidence this version shows but does not decide from:
+// everything outside the manifest, the check report and the listeners.
+func notEvaluated() []string {
+	return []string{"offline-checks", "logs", "stats", "metrics"}
+}

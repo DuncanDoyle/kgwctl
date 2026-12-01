@@ -11,10 +11,19 @@ import "github.com/DuncanDoyle/kgwbundle"
 type Analysis struct {
 	// Bundle is the header: format, producer, capture window and scope (R4).
 	Bundle Header `json:"bundle"`
+	// Coverage is what the bundle holds and lacks, and its verdict (R6, R7).
+	Coverage Coverage `json:"coverage"`
+	// NotEvaluated names the evidence this version shows but does not decide
+	// from (design §3.3).
+	NotEvaluated []string `json:"notEvaluated"`
 }
 
 // New builds the analysis of b. It reads only the format metadata that
 // kgwbundle.Read decoded; payload files go through the module's decoders.
 func New(b *kgwbundle.Bundle) Analysis {
-	return Analysis{Bundle: newHeader(b.Manifest())}
+	return Analysis{
+		Bundle:       newHeader(b.Manifest()),
+		Coverage:     newCoverage(b, nil),
+		NotEvaluated: notEvaluated(),
+	}
 }

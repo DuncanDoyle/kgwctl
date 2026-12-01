@@ -1,0 +1,385 @@
+package bundleview
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/DuncanDoyle/kgwbundle"
+)
+
+// readConformance reads a conformance archive by its path below
+// testdata/conformance, such as "reader/refused-members".
+func readConformance(t *testing.T, rel string) *kgwbundle.Bundle {
+	t.Helper()
+	f, err := os.Open(filepath.Join(filepath.Dir(fixtureDir(t)), rel+".tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	b, err := kgwbundle.Read(f, kgwbundle.ReadOptions{})
+	if err != nil {
+		t.Fatalf("read %s: %v", rel, err)
+	}
+	return b
+}
+
+// checkReport is a usable recorded check report without findings.
+const checkReport = `{"schemaVersion":"kgwctl.kgateway.dev/v1alpha2","kind":"Check","item":{"installs":[]}}`
+
+// baseManifest is a whole format 1 manifest whose only item is checkReport,
+// so readArchive(baseManifest(), nil) has no gap.
+func baseManifest() map[string]any {
+	return map[string]any{
+		"formatVersion": 1,
+		"finalization":  "complete",
+		"memberLimit":   map[string]any{"limit": kgwbundle.MaxMembers, "refused": 0},
+		"collectors":    []map[string]any{{"name": "check", "status": "ok"}},
+		"items":         []map[string]any{checkItem(len(checkReport))},
+	}
+}
+
+func checkItem(size int) map[string]any {
+	return map[string]any{"path": kgwbundle.CheckPath, "status": "ok", "contentType": "json", "size": size}
+}
+
+// readArchive reads an archive with manifest item, the default format
+// metadata and members (checkReport at the check path unless members sets
+// it). A nil member value leaves that file out.
+func readArchive(t *testing.T, item any, members map[string][]byte) *kgwbundle.Bundle {
+	t.Helper()
+	manifest, err := json.Marshal(map[string]any{"schemaVersion": "v1alpha1", "kind": kgwbundle.ManifestKind, "item": item})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := map[string][]byte{
+		kgwbundle.ManifestFile:   manifest,
+		kgwbundle.ErrorsFile:     {},
+		kgwbundle.RunLogFile:     {},
+		kgwbundle.RedactionsFile: []byte(`{"files":[],"filesOmitted":0}`),
+		kgwbundle.CheckPath:      []byte(checkReport),
+	}
+	maps.Copy(all, members)
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		data := all[name]
+		if data == nil {
+			continue
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: "b/" + name, Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := kgwbundle.Read(&buf, kgwbundle.ReadOptions{})
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return b
+}
+
+func checkGaps(t *testing.T, c Coverage, want []Gap) {
+	t.Helper()
+	if want == nil {
+		want = []Gap{}
+	}
+	if !reflect.DeepEqual(c.Gaps, want) {
+		t.Errorf("gaps:\n got %+v\nwant %+v", c.Gaps, want)
+	}
+	wantVerdict := VerdictIncomplete
+	if len(want) == 0 {
+		wantVerdict = VerdictComplete
+	}
+	if c.Verdict != wantVerdict {
+		t.Errorf("verdict = %q, want %q", c.Verdict, wantVerdict)
+	}
+}
+
+var (
+	recordsGap  = func(n int) Gap { return Gap{Kind: GapRecords, Reason: reasonNotOK, Count: n} }
+	unusableGap = func(n int) Gap { return Gap{Kind: GapUnusable, Reason: reasonNotEvidence, Count: n} }
+	partialGap  = func(name string) Gap { return Gap{Kind: GapCollector, Subject: name, Reason: "partial"} }
+	cutGap      = func(counter string, n int) Gap {
+		return Gap{Kind: GapManifest, Subject: counter, Reason: reasonCut, Count: n}
+	}
+	noCheckGap = Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(kgwbundle.ReasonNoRecord)}
+)
+
+// TestCoverageFixtures applies the gap rule to the conformance fixtures.
+// Replica listener gaps are left to the proxies section, so the listener
+// fixtures read complete here.
+func TestCoverageFixtures(t *testing.T) {
+	missing := func() []Gap {
+		var g []Gap
+		for _, in := range []string{kgwbundle.InputNamespaces, kgwbundle.InputEndpointSlices, kgwbundle.InputBackendServices,
+			kgwbundle.InputServedKinds, kgwbundle.InputGatewayAPICRDs, kgwbundle.InputCheckProducer} {
+			g = append(g, Gap{Kind: GapMissingInput, Subject: in, Reason: reasonFormat0})
+		}
+		return g
+	}
+	cases := []struct {
+		name string
+		want []Gap
+	}{
+		{"writer/clean", nil},
+		{"writer/no-endpoints", nil},
+		{"writer/proxy-list-empty", nil},
+		{"writer/outside-bound", nil},
+		{"writer/dump-with-redactions", nil},
+		{"writer/rejected-listener", nil},
+		{"writer/listener-section-missing", nil},
+		{"writer/v0.1.1", missing()},
+		{"writer/reader-role-only", []Gap{recordsGap(7), partialGap("version"), partialGap("logs"), partialGap("proxy-admin")}},
+		{"writer/partial-discovery", []Gap{recordsGap(3), partialGap("resources"), partialGap("install"), partialGap("api")}},
+		{"writer/identity-changed", []Gap{unusableGap(4)}},
+		{"writer/truncated-ok-log", []Gap{unusableGap(1)}},
+		{"writer/dump-too-deep", []Gap{unusableGap(1)}},
+		{"writer/dropped-oversize-dump", []Gap{recordsGap(1), partialGap("proxy-admin")}},
+		{"writer/proxy-inventory-failed", []Gap{recordsGap(1)}},
+		{"writer/cut-manifest", []Gap{recordsGap(4096), partialGap("error-items"), cutGap("items", 4)}},
+		{"writer/bounded-manifest", []Gap{recordsGap(3621), partialGap("long-a"), partialGap("long-b"), cutGap("items", 3379),
+			{Kind: GapMetadata, Subject: kgwbundle.ErrorsFile, Reason: reasonClipped}}},
+		{"reader/refused-members", []Gap{recordsGap(2), cutGap("items", 1),
+			{Kind: GapManifest, Subject: "memberLimit", Reason: reasonRefused, Count: 2}, noCheckGap}},
+		{"reader/outside-bound-cut", []Gap{cutGap("outsideBound", 3), noCheckGap}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			checkGaps(t, newCoverage(readConformance(t, tc.name), nil), tc.want)
+		})
+	}
+}
+
+// TestCoverageItems lists each record that is not evidence, with why.
+func TestCoverageItems(t *testing.T) {
+	c := newCoverage(readConformance(t, "writer/identity-changed"), nil)
+	if len(c.Items) != 4 {
+		t.Fatalf("items = %+v", c.Items)
+	}
+	want := ItemCoverage{Path: "proxies/kgateway-system/http-replaced/certs.json", Status: "ok",
+		Evidence: string(kgwbundle.ReasonIdentityNotVerified)}
+	if c.Items[0] != want {
+		t.Errorf("item = %+v, want %+v", c.Items[0], want)
+	}
+
+	c = newCoverage(readConformance(t, "writer/reader-role-only"), nil)
+	want = ItemCoverage{Path: "proxies/kgateway-system/http-a/server_info.json", Status: "denied", Reason: "403 Forbidden (Forbidden)"}
+	if len(c.Items) != 7 || c.Items[0] != want {
+		t.Errorf("items = %+v", c.Items)
+	}
+
+	// D-039: a payload that fails the shared decode is an unusable item.
+	c = newCoverage(readConformance(t, "payload/deep-json"), nil)
+	want = ItemCoverage{Path: "cluster/version.json", Status: "ok", Evidence: string(kgwbundle.ReasonUndecodable)}
+	i := slices.IndexFunc(c.Items, func(it ItemCoverage) bool { return it.Path == want.Path })
+	if i < 0 {
+		t.Fatalf("items = %+v", c.Items)
+	}
+	got := c.Items[i]
+	if !strings.Contains(got.Error, "nesting too deep") {
+		t.Errorf("error = %q", got.Error)
+	}
+	got.Error = ""
+	if got != want || !slices.Contains(c.Gaps, unusableGap(1)) {
+		t.Errorf("item = %+v, gaps %+v", got, c.Gaps)
+	}
+	c = newCoverage(readConformance(t, "payload/yaml-aliases"), nil)
+	if !slices.Contains(c.Gaps, unusableGap(1)) {
+		t.Errorf("yaml aliases gaps = %+v", c.Gaps)
+	}
+}
+
+// TestCoverageDetail checks the parts of coverage beside the gaps.
+func TestCoverageDetail(t *testing.T) {
+	c := newCoverage(readConformance(t, "writer/partial-discovery"), nil)
+	if i := slices.IndexFunc(c.Collectors, func(c Collector) bool { return c.Name == "api" }); i < 0 || c.Collectors[i].Status != "partial" {
+		t.Errorf("collectors = %+v", c.Collectors)
+	}
+	want := []Metadata{
+		{Name: kgwbundle.ManifestFile, Present: true, Valid: true},
+		{Name: kgwbundle.ErrorsFile, Present: true, Valid: true},
+		{Name: kgwbundle.RedactionsFile, Present: true, Valid: true},
+		{Name: kgwbundle.RunLogFile, Present: true, Valid: true},
+	}
+	if !reflect.DeepEqual(c.Metadata, want) || c.Finalization != "complete" || c.Missing != nil {
+		t.Errorf("metadata %+v, finalization %q, missing %v", c.Metadata, c.Finalization, c.Missing)
+	}
+
+	// Format 0 records no member limit, and lists what it lacks.
+	c = newCoverage(readConformance(t, "writer/v0.1.1"), nil)
+	if c.MemberLimit != nil || len(c.Missing) != 6 {
+		t.Errorf("memberLimit %+v, missing %v", c.MemberLimit, c.Missing)
+	}
+}
+
+// TestCoverageMemberLimit reads memberLimit from bounded manifests whose
+// item records were cut: it survives the cut, and refusals are a gap.
+func TestCoverageMemberLimit(t *testing.T) {
+	c := newCoverage(readConformance(t, "writer/bounded-manifest"), nil)
+	if c.MemberLimit == nil || *c.MemberLimit != (MemberLimit{Limit: kgwbundle.MaxMembers}) || c.Omissions.Items != 3379 {
+		t.Errorf("memberLimit %+v, omissions %+v", c.MemberLimit, c.Omissions)
+	}
+	c = newCoverage(readConformance(t, "reader/refused-members"), nil)
+	if c.MemberLimit == nil || *c.MemberLimit != (MemberLimit{Limit: kgwbundle.MaxMembers, Refused: 2}) || c.Omissions.Items != 1 {
+		t.Errorf("memberLimit %+v, omissions %+v", c.MemberLimit, c.Omissions)
+	}
+}
+
+// TestCoverageRule covers the gap rule on archives no writer fixture has.
+func TestCoverageRule(t *testing.T) {
+	cases := []struct {
+		name    string
+		edit    func(m map[string]any)
+		members map[string][]byte
+		want    []Gap
+	}{
+		{name: "whole", want: nil},
+		{name: "check report incomplete",
+			members: map[string][]byte{kgwbundle.CheckPath: []byte(`{"kind":"Check","item":{"installs":[],"incomplete":[{"input":"pods","state":"denied"}]}}`)},
+			edit: func(m map[string]any) {
+				m["items"] = []map[string]any{checkItem(len(`{"kind":"Check","item":{"installs":[],"incomplete":[{"input":"pods","state":"denied"}]}}`))}
+			},
+			want: []Gap{{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: reasonIncomplete, Count: 1}}},
+		{name: "check report not a Check",
+			members: map[string][]byte{kgwbundle.CheckPath: []byte(`{"kind":"Other","item":{}}`)},
+			edit:    func(m map[string]any) { m["items"] = []map[string]any{checkItem(len(`{"kind":"Other","item":{}}`))} },
+			want: []Gap{unusableGap(1),
+				{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(kgwbundle.ReasonInvalidPayload)}}},
+		{name: "check report missing",
+			members: map[string][]byte{kgwbundle.CheckPath: nil},
+			edit:    func(m map[string]any) { delete(m, "items") },
+			want:    []Gap{noCheckGap}},
+		{name: "check skipped",
+			members: map[string][]byte{kgwbundle.CheckPath: nil},
+			edit: func(m map[string]any) {
+				m["collectors"] = []map[string]any{{"name": "check", "status": "skipped", "reason": "flag"}}
+				delete(m, "items")
+			},
+			want: []Gap{{Kind: GapCollector, Subject: "check", Reason: "skipped"}, noCheckGap}},
+		{name: "late results",
+			edit: func(m map[string]any) {
+				m["collectors"] = []map[string]any{{"name": "check", "status": "ok", "late": 2}}
+			},
+			want: []Gap{{Kind: GapCollector, Subject: "check", Reason: reasonLate, Count: 2}}},
+		{name: "not finalized",
+			edit: func(m map[string]any) { m["finalization"] = "deadline" },
+			want: []Gap{{Kind: GapManifest, Subject: "finalization", Reason: "deadline"}}},
+		{name: "finalization not recorded",
+			edit: func(m map[string]any) { delete(m, "finalization") },
+			want: []Gap{{Kind: GapManifest, Subject: "finalization", Reason: reasonNotRecorded}}},
+		{name: "placeholder",
+			members: map[string][]byte{kgwbundle.CheckPath: nil},
+			edit:    func(m map[string]any) { delete(m, "items"); delete(m, "collectors"); m["truncated"] = true },
+			want:    []Gap{{Kind: GapManifest, Subject: "truncated", Reason: reasonTruncated}, noCheckGap}},
+		{name: "replicas cut",
+			edit: func(m map[string]any) { m["replicasOmitted"] = 2 },
+			want: []Gap{cutGap("replicas", 2)}},
+		{name: "discovery selectors cut",
+			edit: func(m map[string]any) {
+				m["scope"] = map[string]any{"installs": []map[string]any{{"namespace": "a", "deployment": "b",
+					"discovery": map[string]any{"mode": "selectors", "selectors": []string{"x"}, "selectorsOmitted": 3}}}}
+			},
+			want: []Gap{cutGap("discoverySelectors", 3)}},
+		{name: "duplicate dropped record",
+			edit: func(m map[string]any) {
+				m["items"] = []map[string]any{checkItem(len(checkReport)), {"path": kgwbundle.CheckPath, "status": "dropped", "reason": "duplicate"}}
+			},
+			want: []Gap{recordsGap(1)}},
+		{name: "inconsistent",
+			edit: func(m map[string]any) { m["items"] = []map[string]any{checkItem(len(checkReport) + 1)} },
+			want: []Gap{unusableGap(1), {Kind: GapUnlisted, Reason: reasonUnlisted, Count: 1},
+				{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(kgwbundle.ReasonInconsistent)}}},
+		{name: "unlisted member",
+			members: map[string][]byte{"extra/file.txt": []byte("x")},
+			want:    []Gap{{Kind: GapUnlisted, Reason: reasonUnlisted, Count: 1}}},
+		{name: "redactions missing",
+			members: map[string][]byte{kgwbundle.RedactionsFile: nil},
+			want:    []Gap{{Kind: GapMetadata, Subject: kgwbundle.RedactionsFile, Reason: reasonMissing}}},
+		{name: "redactions invalid",
+			members: map[string][]byte{kgwbundle.RedactionsFile: []byte(`{`)},
+			want:    []Gap{{Kind: GapMetadata, Subject: kgwbundle.RedactionsFile, Reason: reasonInvalid}}},
+		{name: "run log clipped",
+			members: map[string][]byte{kgwbundle.RunLogFile: []byte("x\n" + kgwbundle.TruncationPrefix + "cap]\n")},
+			want:    []Gap{{Kind: GapMetadata, Subject: kgwbundle.RunLogFile, Reason: reasonClipped}}},
+		{name: "exclusions are not gaps",
+			edit: func(m map[string]any) {
+				m["excluded"] = []map[string]any{{"kind": "core/Secret", "reason": "scope", "count": 3}}
+				m["scope"] = map[string]any{"namespace": "default", "outsideBound": []string{"backend"}}
+			},
+			want: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := baseManifest()
+			if tc.edit != nil {
+				tc.edit(m)
+			}
+			checkGaps(t, newCoverage(readArchive(t, m, tc.members), nil), tc.want)
+		})
+	}
+}
+
+// TestCoverageExclusions shows exclusions without making them gaps.
+func TestCoverageExclusions(t *testing.T) {
+	m := baseManifest()
+	m["excluded"] = []map[string]any{{"kind": "core/Secret", "reason": "scope", "count": 3}}
+	c := newCoverage(readArchive(t, m, nil), nil)
+	if want := []Exclusion{{Kind: "core/Secret", Reason: "scope", Count: 3}}; !reflect.DeepEqual(c.Exclusions, want) {
+		t.Errorf("exclusions = %+v, want %+v", c.Exclusions, want)
+	}
+}
+
+// TestCoverageReplicaGaps is the seam the proxies section fills: a replica
+// gap makes an otherwise whole bundle incomplete.
+func TestCoverageReplicaGaps(t *testing.T) {
+	g := Gap{Kind: GapReplica, Subject: "kgateway-system/http-a", Reason: string(kgwbundle.ReasonListenersMissing)}
+	checkGaps(t, newCoverage(readConformance(t, "writer/clean"), []Gap{g}), []Gap{g})
+}
+
+// TestCoverageJSON pins the §6.3 coverage field names and notEvaluated.
+func TestCoverageJSON(t *testing.T) {
+	a := New(readConformance(t, "writer/clean"))
+	data, err := json.Marshal(map[string]any{"coverage": a.Coverage, "notEvaluated": a.NotEvaluated})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cov struct {
+		Coverage     map[string]json.RawMessage `json:"coverage"`
+		NotEvaluated []string                   `json:"notEvaluated"`
+	}
+	if err := json.Unmarshal(data, &cov); err != nil {
+		t.Fatal(err)
+	}
+	keys := slices.Sorted(maps.Keys(cov.Coverage))
+	wantKeys := []string{"collectors", "finalization", "gaps", "items", "memberLimit", "metadata", "omissions", "verdict"}
+	if !reflect.DeepEqual(keys, wantKeys) {
+		t.Errorf("coverage keys = %v, want %v", keys, wantKeys)
+	}
+	for k, want := range map[string]string{"verdict": `"complete"`, "gaps": `[]`, "items": `[]`,
+		"memberLimit": `{"limit":200000,"refused":0}`} {
+		if got := string(cov.Coverage[k]); got != want {
+			t.Errorf("%s = %s, want %s", k, got, want)
+		}
+	}
+	if want := []string{"offline-checks", "logs", "stats", "metrics"}; !reflect.DeepEqual(cov.NotEvaluated, want) {
+		t.Errorf("notEvaluated = %v, want %v", cov.NotEvaluated, want)
+	}
+}

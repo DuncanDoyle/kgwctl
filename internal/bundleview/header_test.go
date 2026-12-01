@@ -125,7 +125,9 @@ func TestHeaderFixtures(t *testing.T) {
 // TestHeaderJSON pins the §6.3 field names, and that a field a format 0
 // bundle lacks is absent rather than zero.
 func TestHeaderJSON(t *testing.T) {
-	got, err := json.Marshal(New(readFixture(t, "v0.1.1")))
+	got, err := json.Marshal(struct {
+		Bundle Header `json:"bundle"`
+	}{New(readFixture(t, "v0.1.1")).Bundle})
 	if err != nil {
 		t.Fatal(err)
 	}
