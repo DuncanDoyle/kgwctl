@@ -60,7 +60,7 @@ func TestRecordedFindings(t *testing.T) {
 		{"none", report(install(zero, "")), Counts{}, false},
 		{"info only", report(install(`{"error":0,"warning":0,"info":1}`, finding("info"))), Counts{Info: 1}, false},
 		{"warning", report(install(`{"error":0,"warning":1,"info":1}`, finding("warning")+","+finding("info"))), Counts{Warning: 1, Info: 1}, true},
-		{"error in second install", report(install(zero, "")+","+install(`{"error":1,"warning":0,"info":0}`, finding("error"))), Counts{Error: 1}, true},
+		{"error in second install", report(install(zero, "") + "," + install(`{"error":1,"warning":0,"info":0}`, finding("error"))), Counts{Error: 1}, true},
 		// The findings decide even when the counts disagree.
 		{"counts understate", report(install(zero, finding("warning"))), Counts{Warning: 1}, true},
 	} {

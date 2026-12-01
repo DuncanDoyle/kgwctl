@@ -24,7 +24,8 @@ type Proxy struct {
 	Pod       string `json:"pod"`
 	UID       string `json:"uid,omitempty"`
 	Owner     string `json:"owner,omitempty"`
-	// Usable means the config dump is evidence by the replica evidence rule.
+	// Usable means the config dump is evidence by the replica evidence rule
+	// and the parser could read it.
 	Usable bool `json:"usable"`
 	// Reason says why the dump is not usable, or why its listener evidence
 	// is not complete; empty when both hold.
@@ -51,8 +52,9 @@ type ListenerSections struct {
 	Used    int  `json:"used"`
 	Last    int  `json:"last"`
 	Decoded bool `json:"decoded"`
-	// Skipped counts entries of the used section that did not decode.
-	Skipped int `json:"skipped"`
+	// Skipped counts entries of the used section that did not decode; null
+	// when a whole listener list was lost, so the count is unknown.
+	Skipped *int `json:"skipped"`
 	// Eligible means the valid entries count as evidence; Complete means
 	// also that none was skipped.
 	Eligible bool `json:"eligible"`
@@ -136,20 +138,24 @@ func newProxy(b *kgwbundle.Bundle, r kgwbundle.Replica) Proxy {
 		}
 		return p
 	}
+	snap, err := parser.Parse(bytes.NewReader(d.Data), parser.Options{ListenersOnly: true})
+	if err != nil {
+		// A dump the parser can't read is no evidence at all.
+		p.Reason, p.Error = reasonDumpUnparsed, err.Error()
+		return p
+	}
 	p.Usable = true
 	if d.EndpointsCaptured {
 		p.Endpoints = EndpointsCaptured
 	}
-	snap, err := parser.Parse(bytes.NewReader(d.Data), parser.Options{ListenersOnly: true})
-	if err != nil {
-		p.Reason, p.Error = reasonDumpUnparsed, err.Error()
-		return p
-	}
-	facts := listenerFacts(snap)
+	facts, listLost := listenerFacts(snap)
 	v := kgwbundle.ListenerEvidence(facts)
 	p.Reason = string(v.Reason)
-	p.Sections = &ListenerSections{Used: facts.Used, Last: facts.Last, Decoded: facts.Decoded, Skipped: facts.Skipped,
+	p.Sections = &ListenerSections{Used: facts.Used, Last: facts.Last, Decoded: facts.Decoded,
 		Eligible: v.Eligible, Complete: v.Complete}
+	if !listLost {
+		p.Sections.Skipped = &facts.Skipped
+	}
 	if !v.Eligible {
 		return p
 	}
@@ -167,8 +173,10 @@ func newProxy(b *kgwbundle.Bundle, r kgwbundle.Replica) Proxy {
 // listenerFacts derives the listener section facts from a listener-only
 // parse. Only the used section is decoded, so every listener-skipped warning
 // is from it, and its status is partial when anything in it was lost.
-func listenerFacts(s *model.Snapshot) kgwbundle.ListenerSections {
-	f := kgwbundle.ListenerSections{Used: s.Coverage.Listeners, Last: -1}
+// listLost means a whole listener list was lost, so the skipped count is
+// unknown; Skipped is then 1 only to make ListenerEvidence call it incomplete.
+func listenerFacts(s *model.Snapshot) (f kgwbundle.ListenerSections, listLost bool) {
+	f = kgwbundle.ListenerSections{Used: s.Coverage.Listeners, Last: -1}
 	for i, sec := range s.Coverage.Sections {
 		// A section without a readable @type may be a later listeners section.
 		if sec.Type == listenersType || sec.Type == "" {
@@ -177,7 +185,7 @@ func listenerFacts(s *model.Snapshot) kgwbundle.ListenerSections {
 	}
 	if f.Used < 0 || f.Used >= len(s.Coverage.Sections) {
 		f.Used = -1
-		return f
+		return f, false
 	}
 	for _, w := range s.Warnings {
 		if w.Code == model.WarnListenerSkipped {
@@ -188,10 +196,10 @@ func listenerFacts(s *model.Snapshot) kgwbundle.ListenerSections {
 		// The section or a whole listener list did not decode.
 		if len(s.Listeners) == 0 {
 			f.Used = -1
-			return f
+			return f, false
 		}
-		f.Skipped = 1
+		f.Skipped, listLost = 1, true
 	}
 	f.Decoded = true
-	return f
+	return f, listLost
 }
