@@ -1,3 +1,5 @@
+github.com/DuncanDoyle/kgwbundle v0.1.0 h1:7kO4V70T6pmyUg+SOgU0pD482SCvLOsCBh9+mEGmark=
+github.com/DuncanDoyle/kgwbundle v0.1.0/go.mod h1:6cwq2CkvwkAlEU7uPPUgLpRemOMzyT2iC9v79K4lfS8=
 github.com/DuncanDoyle/snellius v0.9.0 h1:SB/bmqiczqpLNz7/DgF0d9QilKH+gQNg03Nwj+uox1c=
 github.com/DuncanDoyle/snellius v0.9.0/go.mod h1:6qEzc4tf6SU27vjjeqKNZu9xCBgREQL8rqKkEnzd0bY=
 github.com/DuncanDoyle/xdsview v0.7.3 h1:s/kmBVWAabP36O90sJB10g3ocBPX8sAziEow9f7ptqY=

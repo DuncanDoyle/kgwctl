@@ -3,7 +3,7 @@ module github.com/DuncanDoyle/kgwctl
 go 1.26.0
 
 require (
-	github.com/DuncanDoyle/kgwbundle v0.0.0-00010101000000-000000000000
+	github.com/DuncanDoyle/kgwbundle v0.1.0
 	github.com/DuncanDoyle/snellius v0.9.0
 	github.com/DuncanDoyle/xdsview v0.7.3
 	github.com/go-logr/logr v1.4.3
@@ -64,5 +64,3 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.3.2 // indirect
 )
-
-replace github.com/DuncanDoyle/kgwbundle => ../kgwbundle-claude
