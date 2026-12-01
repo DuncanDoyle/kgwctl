@@ -97,6 +97,8 @@ var leftOut = map[string]string{
 	"Discovery.ApplyDefaultWithoutWarming":   "discovery details; only configSource is shown",
 	"HeaderMatch.Regex":                      "the same as kind regex",
 	"QueryParamMatch.Regex":                  "the same as kind regex",
+	"Snapshot.ListenersOnly":                 "proxy parses in full, so it is never set",
+	"Coverage.Listeners":                     "sections[] marks the used listener section parsed, earlier ones ignored",
 }
 
 // TestPayloadCoversModel fails when an xdsview model field is neither mapped
