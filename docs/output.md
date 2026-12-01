@@ -374,7 +374,7 @@ Text from the cluster (finding message and detail, evidence, check error and det
 | Field | Type | Meaning |
 |---|---|---|
 | `kgwctl` | string | The kgwctl version. |
-| `snellius` | string | The Snellius module version kgwctl is built with; `unknown` when the build has none. |
+| `snellius` | string | The Snellius module version kgwctl is built with; `unknown` when the build has none or replaces the module with a local directory. |
 
 ### InstallCheck
 
@@ -920,8 +920,8 @@ Values appear only for `-A`, `--all-controllers`, `--since`, `--tail`, `--timeou
 | `workloadNamespaces` | string[] | Namespaces that workloads came from. Absent for all. |
 | `installsOmitted` | integer | Installs left out of `installs`. |
 | `workloadNamespacesOmitted` | integer | Names left out of `workloadNamespaces`. |
-| `outsideBound` | string[] | Backend namespaces of kept routes in the `-n` bound that the bound leaves out. Their Services and EndpointSlices are recorded `skipped`, reason `outside the run's bound`. Absent without `-n`. |
-| `outsideBoundOmitted` | integer | Names left out of `outsideBound`. |
+| `outsideBound` | string[] | Backend namespaces of kept routes in the `-n` bound that the bound leaves out. A scope exclusion: shown, not a gap. Nothing from them is requested and no item records them. Absent without `-n`. |
+| `outsideBoundOmitted` | integer | Names left out of `outsideBound`. Above zero the manifest is clipped, like the other omitted counts. |
 
 ### Install
 
@@ -1019,7 +1019,6 @@ Some items stand for a file that was not written:
   - `failed`, reason `install detection failed`: any other error, such as no reachable cluster. The archive holds no cluster data.
   - `failed`, reason `no such install detected`: `--install` names no detected install. The archive holds no cluster data.
 - A `skipped` item with reason `no install` marks controller output that was left out because no install was detected. It is recorded only when the absence is known.
-- A `skipped` item with reason `outside the run's bound` marks the Services or EndpointSlices of a backend namespace that a kept route inside `-n` names, but `-n` leaves out. They are never requested.
 - `check/<group>/<resource>` has status `denied` when `check` could not read that input. The group is `core` for the core group, and a `#` in the resource becomes `-`, as in `pods-proxy`.
 - A `failed` item with reason `missing kind` marks an object that has no kind. It is refused and its content is not written.
 - `cluster/served.json` or `cluster/crds.json` with status `denied`, `timeout` or `failed` marks a discovery or CRD read that failed. The file is not written, so a failed read never looks like an empty answer.
@@ -1059,4 +1058,4 @@ ServedResource has `group` (`""` for the core group), `version`, `resource`, `ki
 |---|---|---|
 | `crds` | CRD[] | Sorted by name. Empty when no Gateway API CRD is installed. |
 
-A CRD has `name`, `servedVersions` (string[], in the CRD's order), and `bundleVersion` and `channel` from the `gateway.networking.k8s.io/bundle-version` and `gateway.networking.k8s.io/channel` annotations, absent when unset or longer than 256 bytes.
+A CRD has `name`, `servedVersions` (string[], in the CRD's order), and `bundleVersion` and `channel` from the `gateway.networking.k8s.io/bundle-version` and `gateway.networking.k8s.io/channel` annotations, absent when unset or longer than 256 bytes. `clippedAnnotations` (string[], absent when empty) names each of the two annotations whose value was longer than 256 bytes, so its value is unknown rather than unset.

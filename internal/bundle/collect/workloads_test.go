@@ -3,7 +3,6 @@ package collect_test
 import (
 	"context"
 	"io"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -192,7 +191,7 @@ func namespace(name string, labels map[string]any) *unstructured.Unstructured {
 
 // TestWorkloadsNamespacesAndSlices: each collected namespace gets its name and
 // labels only, EndpointSlices are listed like Services, and a namespace
-// outside the bound gets skipped Service and EndpointSlice records, no request.
+// outside the bound gets no request and no record: the scope shows it (R18).
 func TestWorkloadsNamespacesAndSlices(t *testing.T) {
 	slice := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
 		"metadata": map[string]any{"namespace": "team-a", "name": "svc-x1"}, "addressType": "IPv4"}}
@@ -221,9 +220,8 @@ func TestWorkloadsNamespacesAndSlices(t *testing.T) {
 	if names := listItems(t, s, "workloads/team-a/endpointslices.yaml"); !slices.Equal(names, []string{"svc-x1"}) {
 		t.Errorf("endpointslices %v, want svc-x1", names)
 	}
-	wantOmits := map[string]pb.OmitReason{"workloads/team-c/services.yaml": pb.OmitOutsideBound, "workloads/team-c/endpointslices.yaml": pb.OmitOutsideBound}
-	if !maps.Equal(s.omits, wantOmits) {
-		t.Errorf("omits %v, want %v", s.omits, wantOmits)
+	if len(s.omits) != 0 {
+		t.Errorf("omits %v, want none", s.omits)
 	}
 	for _, a := range dyn.Actions() {
 		g, _ := a.(interface{ GetName() string })

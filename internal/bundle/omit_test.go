@@ -24,7 +24,6 @@ func TestOmitRecorded(t *testing.T) {
 		{pb.OmitNotRunning, pb.ItemSkipped},
 		{pb.OmitNoInstall, pb.ItemSkipped},
 		{pb.OmitNoMetricsPort, pb.ItemDisabled},
-		{pb.OmitOutsideBound, pb.ItemSkipped},
 	} {
 		t.Run(string(tc.reason), func(t *testing.T) {
 			h := newHarness(t, mustLimits(t, 32<<20), redact.Options{}, "")

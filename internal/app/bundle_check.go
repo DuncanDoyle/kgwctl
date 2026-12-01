@@ -72,7 +72,7 @@ func (c checkCollector) Collect(ctx context.Context, _ pb.Env, s pb.Sink) error 
 }
 
 // snelliusVersion returns the Snellius module version in the build info, or
-// "unknown" when the build carries none.
+// "unknown" when the build carries none or replaces it with a directory.
 func snelliusVersion(read func() (*debug.BuildInfo, bool)) string {
 	const unknown = "unknown"
 	info, ok := read()
@@ -83,8 +83,8 @@ func snelliusVersion(read func() (*debug.BuildInfo, bool)) string {
 		if d.Path != snelliusModule {
 			continue
 		}
-		// A replace directive changes the code that was built.
-		if d.Replace != nil && d.Replace.Version != "" {
+		// A replace changes the code that was built; a directory has no version.
+		if d.Replace != nil {
 			d = d.Replace
 		}
 		return cmp.Or(d.Version, unknown)

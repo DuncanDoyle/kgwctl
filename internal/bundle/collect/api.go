@@ -157,12 +157,17 @@ func gatewayCRDMeta(u *unstructured.Unstructured) (kgwbundle.CRD, bool) {
 			c.ServedVersions = append(c.ServedVersions, name)
 		}
 	}
+	// A value over the cap is left out and named, so readers see it as unknown, not absent.
 	ann := u.GetAnnotations()
-	if v := ann[cache.BundleVersionAnnotation]; len(v) <= maxAnnotation {
-		c.BundleVersion = v
-	}
-	if v := ann[cache.ChannelAnnotation]; len(v) <= maxAnnotation {
-		c.Channel = v
+	for _, a := range []struct {
+		key string
+		dst *string
+	}{{cache.BundleVersionAnnotation, &c.BundleVersion}, {cache.ChannelAnnotation, &c.Channel}} {
+		if v := ann[a.key]; len(v) <= maxAnnotation {
+			*a.dst = v
+		} else {
+			c.ClippedAnnotations = append(c.ClippedAnnotations, a.key)
+		}
 	}
 	return c, true
 }

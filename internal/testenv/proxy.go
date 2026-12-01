@@ -50,6 +50,9 @@ type Match struct {
 	// subresource, such as "proxy" for pods/<name>/proxy/... or a POST to
 	// "portforward"; Kind and LabelSelector are then ignored.
 	Subresource string
+	// Path, if set, also requires this exact URL path, such as "/apis" apart
+	// from "/api", which share discovery Resource "".
+	Path string
 }
 
 // Action is the fault applied to a matching request. Delay runs first, then
@@ -62,7 +65,8 @@ type Action struct {
 	RetryAfter int // seconds, sent with Status
 	// Body, if set, is sent verbatim with Status in place of a metav1.Status.
 	Body []byte
-	// Header, if set, is added to a response that sends Body.
+	// Header, if set, is added to a response that sends Body; its Content-Type
+	// replaces application/json.
 	Header http.Header
 	// HoldWatchThenStatus keeps a plain watch open until the matching LIST has
 	// completed plus 200ms, then answers with this status.
@@ -101,6 +105,7 @@ type request struct {
 	selector string // canonical label selector
 	// subresource is set for a request to a named object's subresource.
 	subresource string
+	path        string
 }
 
 // Proxy is an httptest reverse proxy in front of envtest that injects faults.
@@ -279,10 +284,10 @@ func (p *Proxy) apply(w http.ResponseWriter, r *http.Request, req request, a Act
 		return false
 	}
 	if a.Status != 0 && a.Body != nil {
+		w.Header().Set("Content-Type", "application/json")
 		for k, v := range a.Header {
 			w.Header()[k] = v
 		}
-		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(a.Status)
 		_, _ = w.Write(a.Body)
 		return false
@@ -374,7 +379,7 @@ func (ru *rule) matches(req request) bool {
 	if ru.m.Subresource != "" {
 		return req.subresource == ru.m.Subresource && (ru.m.Resource == "*" || ru.m.Resource == req.resource)
 	}
-	if req.kind == "" || ru.m.Kind != req.kind {
+	if req.kind == "" || ru.m.Kind != req.kind || ru.m.Path != "" && ru.m.Path != req.path {
 		return false
 	}
 	if ru.m.Resource != "*" && ru.m.Resource != req.resource {
@@ -388,6 +393,7 @@ func (ru *rule) matches(req request) bool {
 // Only a GET gets a kind; a subresource is classified for any verb.
 func classify(r *http.Request) request {
 	req := classifyPath(r)
+	req.path = r.URL.Path
 	if r.Method != http.MethodGet {
 		req.kind = ""
 	}

@@ -3,7 +3,6 @@ package app_test
 import (
 	"bytes"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -370,8 +369,8 @@ spec:
 
 // TestClusterStateBackendNamespaces: a kept route's backend in another
 // namespace adds its Services, EndpointSlices and Namespace record; under -n
-// none of them is requested or written, and the manifest records the two
-// lists as skipped, outside the run's bound (design §5.1).
+// none of them is requested, written or recorded as an item, and the scope's
+// outsideBound names the namespace (design §5.1, R18).
 func TestClusterStateBackendNamespaces(t *testing.T) {
 	const backend = `apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -397,10 +396,11 @@ ports: [{name: http, port: 8080, protocol: TCP}]
 		t.Fatal(err)
 	}
 	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t), path}})
-	outsideBound := func(a bundletest.Archive) map[string]string {
+	// backendItems are the manifest's records under the backend namespace.
+	backendItems := func(a bundletest.Archive) map[string]string {
 		out := map[string]string{}
 		for _, it := range readManifest(t, a).Item.Items {
-			if it.Reason == "outside the run's bound" {
+			if strings.HasPrefix(it.Path, "workloads/backend-ns/") {
 				out[it.Path] = it.Status
 			}
 		}
@@ -427,8 +427,8 @@ ports: [{name: http, port: 8080, protocol: TCP}]
 	fileHas(t, a, "workloads/backend-ns/services.yaml", "name: backend-svc")
 	fileHas(t, a, "workloads/backend-ns/endpointslices.yaml", "kind: EndpointSlice", "name: backend-svc-x1", "10.0.0.7")
 	fileHas(t, a, "workloads/team-a/namespace.yaml", "kind: Namespace", "kubernetes.io/metadata.name: team-a")
-	if got := outsideBound(a); len(got) != 0 {
-		t.Errorf("without -n, items outside the bound: %v", got)
+	if got := backendItems(a); got["workloads/backend-ns/services.yaml"] != "ok" || got["workloads/backend-ns/endpointslices.yaml"] != "ok" {
+		t.Errorf("without -n, backend items %v, want ok", got)
 	}
 
 	before := len(env.Proxies[0].Requests())
@@ -438,9 +438,8 @@ ports: [{name: http, port: 8080, protocol: TCP}]
 	}
 	assertMembers(t, a, []string{"workloads/team-a/namespace.yaml", "workloads/kgateway-system/namespace.yaml",
 		"workloads/team-a/endpointslices.yaml"}, nil)
-	want := map[string]string{"workloads/backend-ns/services.yaml": "skipped", "workloads/backend-ns/endpointslices.yaml": "skipped"}
-	if got := outsideBound(a); !maps.Equal(got, want) {
-		t.Errorf("items outside the bound %v, want %v", got, want)
+	if got := backendItems(a); len(got) != 0 {
+		t.Errorf("-n team-a: backend items %v, want none", got)
 	}
 	if s := wireScope(a); !slices.Equal(s.OutsideBound, []string{"backend-ns"}) || s.OutsideBoundOmitted != 0 {
 		t.Errorf("-n team-a: scope outsideBound %v (+%d), want [backend-ns]", s.OutsideBound, s.OutsideBoundOmitted)

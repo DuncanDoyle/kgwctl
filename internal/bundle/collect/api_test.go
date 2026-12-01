@@ -144,13 +144,16 @@ func TestAPIServed(t *testing.T) {
 }
 
 // TestAPICRDs: crds.json holds the Gateway API CRDs only, with served
-// versions and the two bundle annotations; no schema reaches it.
+// versions and the two bundle annotations; no schema reaches it. An
+// annotation over the cap is named in clippedAnnotations, not just left out.
 func TestAPICRDs(t *testing.T) {
 	ann := map[string]string{"gateway.networking.k8s.io/bundle-version": "v1.7.0",
 		"gateway.networking.k8s.io/channel": "standard", "other": "dropped-canary"}
+	long := map[string]string{"gateway.networking.k8s.io/bundle-version": "v" + strings.Repeat("9", 300) + "-long-canary",
+		"gateway.networking.k8s.io/channel": "experimental"}
 	dyn := crdClient(
 		crd("gateways.gateway.networking.k8s.io", "gateway.networking.k8s.io", map[string]bool{"v1": true, "v1beta1": true, "v1alpha2": false}, ann),
-		crd("xlistenersets.gateway.networking.x-k8s.io", "gateway.networking.x-k8s.io", map[string]bool{"v1alpha1": true}, nil),
+		crd("xlistenersets.gateway.networking.x-k8s.io", "gateway.networking.x-k8s.io", map[string]bool{"v1alpha1": true}, long),
 		crd("trafficpolicies.gateway.kgateway.dev", "gateway.kgateway.dev", map[string]bool{"v1": true}, nil),
 	)
 	s := newRecordSink()
@@ -167,12 +170,13 @@ func TestAPICRDs(t *testing.T) {
 	}
 	want := kgwbundle.CRDs{CRDs: []kgwbundle.CRD{
 		{Name: "gateways.gateway.networking.k8s.io", ServedVersions: []string{"v1", "v1beta1"}, BundleVersion: "v1.7.0", Channel: "standard"},
-		{Name: "xlistenersets.gateway.networking.x-k8s.io", ServedVersions: []string{"v1alpha1"}},
+		{Name: "xlistenersets.gateway.networking.x-k8s.io", ServedVersions: []string{"v1alpha1"}, Channel: "experimental",
+			ClippedAnnotations: []string{kgwbundle.BundleVersionAnnotation}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("crds.json\n got %+v\nwant %+v", got, want)
 	}
-	for _, canary := range []string{"schema-canary", "dropped-canary", "kgateway.dev"} {
+	for _, canary := range []string{"schema-canary", "dropped-canary", "kgateway.dev", "long-canary"} {
 		if strings.Contains(string(b), canary) {
 			t.Errorf("crds.json holds %q: %s", canary, b)
 		}

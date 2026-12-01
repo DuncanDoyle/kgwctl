@@ -3,6 +3,7 @@ package app_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/app"
@@ -160,6 +162,87 @@ func (c longErrorItems) Collect(_ context.Context, _ pb.Env, s pb.Sink) error {
 	return nil
 }
 
+// aggregatedDiscovery is the media type of the aggregated /apis answer.
+const aggregatedDiscovery = "application/json;g=apidiscovery.k8s.io;v=v2;as=APIGroupDiscoveryList"
+
+// staleDiscovery returns envtest's aggregated /apis answer with group/version
+// marked Stale, which a discovery client reports as a failed group version.
+func staleDiscovery(t *testing.T, env *testenv.Env, group, version string) ([]byte, string) {
+	t.Helper()
+	hc, err := rest.HTTPClientFor(env.Admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodGet, strings.TrimSuffix(env.Admin.Host, "/")+"/apis", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", aggregatedDiscovery)
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var doc struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&doc); err != nil {
+		t.Fatal(err)
+	}
+	marked := false
+	for _, g := range doc.Items {
+		if md, _ := g["metadata"].(map[string]any); md["name"] != group {
+			continue
+		}
+		for _, v := range g["versions"].([]any) {
+			if vm := v.(map[string]any); vm["version"] == version {
+				vm["freshness"], marked = "Stale", true
+			}
+		}
+	}
+	if !marked {
+		t.Fatalf("no %s/%s in /apis", group, version)
+	}
+	b, err := json.Marshal(map[string]any{"apiVersion": "apidiscovery.k8s.io/v2", "kind": "APIGroupDiscoveryList", "metadata": map[string]any{}, "items": doc.Items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b, resp.Header.Get("Content-Type")
+}
+
+// crossNamespaceBackend is a route in default whose backend Service is in
+// namespace backend, granted by a ReferenceGrant; -n default leaves it out.
+const crossNamespaceBackend = `apiVersion: v1
+kind: Namespace
+metadata: {name: backend}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: backend-svc, namespace: backend}
+spec: {ports: [{port: 8080, targetPort: 8080}]}
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata: {name: from-default, namespace: backend}
+spec:
+  from: [{group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: default}]
+  to: [{group: "", kind: Service}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: cross, namespace: default}
+spec:
+  parentRefs: [{name: http, namespace: kgateway-system}]
+  rules: [{backendRefs: [{name: backend-svc, namespace: backend, port: 8080}]}]
+status:
+  parents:
+    - parentRef: {group: gateway.networking.k8s.io, kind: Gateway, name: http, namespace: kgateway-system}
+      controllerName: kgateway.dev/kgateway
+      conditions:
+        - {type: Accepted, status: "True", reason: Accepted, message: "", observedGeneration: 1, lastTransitionTime: "2026-01-01T00:00:00Z"}
+        - {type: ResolvedRefs, status: "True", reason: ResolvedRefs, message: "", observedGeneration: 1, lastTransitionTime: "2026-01-01T00:00:00Z"}
+`
+
 // conformanceCase is one writer-produced fixture.
 type conformanceCase struct {
 	name string
@@ -168,6 +251,8 @@ type conformanceCase struct {
 	// dump is every proxy's config dump; empty means cleanDump.
 	dump string
 	args []string
+	// yaml holds extra objects for the cluster, if any.
+	yaml string
 	// prepare edits the hooks and config; it may add rules to env.
 	prepare func(t *testing.T, env *testenv.Env, h *app.BundleTestHooks, cfg *app.Config)
 	// check asserts what makes the archive this case.
@@ -191,6 +276,13 @@ func TestConformanceFixtures(t *testing.T) {
 			fixtures := []string{healthyFixture}
 			if len(pods) > 0 {
 				fixtures = append(fixtures, proxyPods(t, pods...))
+			}
+			if tc.yaml != "" {
+				path := filepath.Join(t.TempDir(), "extra.yaml")
+				if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				fixtures = append(fixtures, path)
 			}
 			// One Gateway API bundle version and channel, as a real cluster has; else KGWUI-022 fires.
 			env := checkEnv(t, fixtures...)
@@ -419,6 +511,32 @@ func conformanceCases() []conformanceCase {
 			}
 			if len(b.Manifest().Items)+o.Items < 7000 {
 				t.Errorf("%d items listed + %d omitted, want at least 7000", len(b.Manifest().Items), o.Items)
+			}
+		}},
+		{name: "partial-discovery", prepare: func(t *testing.T, env *testenv.Env, _ *app.BundleTestHooks, _ *app.Config) {
+			body, ctype := staleDiscovery(t, env, "batch", "v1")
+			env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "", Path: "/apis"},
+				testenv.Action{Status: http.StatusOK, Body: body, Header: http.Header{"Content-Type": {ctype}}})
+		}, check: func(t *testing.T, b *kgwbundle.Bundle) {
+			s, _, reason := kgwbundle.DecodeServed(b)
+			if reason != "" || len(s.Failures) != 1 || s.Failures[0].Group != "batch" || s.Failures[0].Version != "v1" {
+				t.Errorf("served.json: reason %q, failures %+v; want batch/v1 only", reason, s.Failures)
+			}
+			for _, c := range b.Collectors() {
+				if c.Name == "api" && c.Status != kgwbundle.CollectorPartial {
+					t.Errorf("api collector %q, want partial", c.Status)
+				}
+			}
+		}},
+		{name: "outside-bound", args: []string{"-n", "default"}, yaml: crossNamespaceBackend, check: func(t *testing.T, b *kgwbundle.Bundle) {
+			s := b.Manifest().Scope
+			if !slices.Equal(s.OutsideBound, []string{"backend"}) || s.OutsideBoundOmitted != 0 || b.Metadata(kgwbundle.ManifestFile).Clipped {
+				t.Errorf("scope %+v, manifest %+v; want outsideBound [backend], not clipped", s, b.Metadata(kgwbundle.ManifestFile))
+			}
+			for _, it := range b.Manifest().Items {
+				if strings.HasPrefix(it.Path, "workloads/backend/") {
+					t.Errorf("item outside the bound: %s %s", it.Path, it.Status)
+				}
 			}
 		}},
 		{name: "identity-changed", pods: []string{"http-replaced"}, prepare: func(t *testing.T, env *testenv.Env, h *app.BundleTestHooks, _ *app.Config) {

@@ -27,9 +27,6 @@ var workloadKinds = []workloadKind{
 	{kind{gvr: schema.GroupVersionResource{Version: "v1", Resource: "events"}, kind: "Event", namespaced: true}, pb.EventsFile},
 }
 
-// boundFiles are the files a namespace outside the -n bound is recorded for.
-var boundFiles = []string{pb.ServicesFile, pb.EndpointSlicesFile}
-
 var namespaceGVR = schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}
 
 type workloads struct{}
@@ -38,8 +35,8 @@ type workloads struct{}
 // EndpointSlices and Events in Scope.WorkloadNamespaces (nil means all), one
 // List per namespace and kind under workloads/<namespace>/, plus each
 // collected namespace's name and labels. Workloads are filtered per
-// namespace, never per object; Events only by the window. Each namespace in
-// Scope.OutsideBound gets skipped Service and EndpointSlice records, and no request.
+// namespace, never per object; Events only by the window. Namespaces in
+// Scope.OutsideBound get no request and no record; the manifest scope shows them.
 func Workloads() pb.Collector { return workloads{} }
 
 // Name implements pb.Collector.
@@ -76,17 +73,7 @@ func (workloads) Collect(ctx context.Context, env pb.Env, s pb.Sink) error {
 			}
 		}
 	}
-	if err := collectNamespaces(ctx, env, s); err != nil {
-		return err
-	}
-	for _, ns := range env.Scope.OutsideBound {
-		for _, f := range boundFiles {
-			if err := sealed(s.Omit(pb.Path{pb.WorkloadsDir, ns, f}, pb.Source{Namespace: ns, Operation: pb.OpList}, pb.OmitOutsideBound)); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return collectNamespaces(ctx, env, s)
 }
 
 // collectNamespaces records the name and labels of every namespace the run
