@@ -252,6 +252,10 @@ func TestCoverageRule(t *testing.T) {
 		want    []Gap
 	}{
 		{name: "whole", want: nil},
+		// Untrusted input could hide refusals by leaving the limit out.
+		{name: "format 1 without memberLimit",
+			edit: func(m map[string]any) { delete(m, "memberLimit") },
+			want: []Gap{{Kind: GapManifest, Subject: "memberLimit", Reason: reasonNotRecorded}}},
 		{name: "check report incomplete",
 			members: map[string][]byte{kgwbundle.CheckPath: []byte(`{"kind":"Check","item":{"installs":[],"incomplete":[{"input":"pods","state":"denied"}]}}`)},
 			edit: func(m map[string]any) {
@@ -379,7 +383,7 @@ func TestCoverageJSON(t *testing.T) {
 			t.Errorf("%s = %s, want %s", k, got, want)
 		}
 	}
-	if want := []string{"offline-checks", "logs", "stats", "metrics"}; !reflect.DeepEqual(cov.NotEvaluated, want) {
+	if want := []string{"offline-checks", "logs", "stats", "metrics", "proxy-admin"}; !reflect.DeepEqual(cov.NotEvaluated, want) {
 		t.Errorf("notEvaluated = %v, want %v", cov.NotEvaluated, want)
 	}
 }

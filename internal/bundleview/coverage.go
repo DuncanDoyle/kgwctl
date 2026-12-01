@@ -224,7 +224,6 @@ func (c *Coverage) manifest(b *kgwbundle.Bundle, m kgwbundle.Manifest) {
 		c.Omissions.DiscoverySelectors += in.Discovery.SelectorsOmitted
 		c.Omissions.DiscoveryUnwatched += in.Discovery.UnwatchedOmitted
 	}
-	before := len(c.Gaps)
 	for _, n := range []struct {
 		name  string
 		count int
@@ -237,13 +236,14 @@ func (c *Coverage) manifest(b *kgwbundle.Bundle, m kgwbundle.Manifest) {
 		c.gap(n.count > 0, Gap{Kind: GapManifest, Subject: n.name, Reason: reasonCut, Count: n.count})
 	}
 	c.gap(o.Truncated, Gap{Kind: GapManifest, Subject: "truncated", Reason: reasonTruncated})
-	// A clip this view has no counter for still counts.
-	c.gap(len(c.Gaps) == before && b.Metadata(kgwbundle.ManifestFile).Clipped,
-		Gap{Kind: GapManifest, Subject: kgwbundle.ManifestFile, Reason: reasonClipped})
 
-	if ml := o.MemberLimit; ml != (kgwbundle.MemberLimit{}) {
+	switch ml := o.MemberLimit; {
+	case ml != (kgwbundle.MemberLimit{}):
 		c.MemberLimit = &MemberLimit{Limit: ml.Limit, Refused: ml.Refused}
 		c.gap(ml.Refused > 0, Gap{Kind: GapManifest, Subject: "memberLimit", Reason: reasonRefused, Count: ml.Refused})
+	case m.FormatVersion >= 1:
+		// The writer records it from format 1 on, so its absence could hide refusals.
+		c.gap(true, Gap{Kind: GapManifest, Subject: "memberLimit", Reason: reasonNotRecorded})
 	}
 	switch m.Finalization {
 	case "complete":
@@ -275,21 +275,12 @@ func (c *Coverage) metadata(b *kgwbundle.Bundle) {
 // check makes the recorded check report a gap when it is missing, not
 // usable, or lists incomplete inputs.
 func (c *Coverage) check(b *kgwbundle.Bundle) {
-	if _, _, reason := kgwbundle.DecodeCheckProducer(b); reason != "" {
+	r, reason, _ := decodeRecorded(b)
+	if reason != "" {
 		c.gap(true, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(reason)})
 		return
 	}
-	var report struct {
-		Item struct {
-			Incomplete []json.RawMessage `json:"incomplete"`
-		} `json:"item"`
-	}
-	if _, reason := kgwbundle.DecodeEvidence(b, kgwbundle.CheckPath, kgwbundle.ContentJSON, &report); reason != "" {
-		c.gap(true, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(reason)})
-		return
-	}
-	n := len(report.Item.Incomplete)
-	c.gap(n > 0, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: reasonIncomplete, Count: n})
+	c.gap(r.incomplete > 0, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: reasonIncomplete, Count: r.incomplete})
 }
 
 // itemCoverage lists, in manifest order, every record that is not ok and
@@ -335,7 +326,8 @@ func evidence(b *kgwbundle.Bundle, r kgwbundle.Record) (kgwbundle.Reason, error)
 	case kgwbundle.CRDsPath:
 		_, ev, reason = kgwbundle.DecodeCRDs(b)
 	case kgwbundle.CheckPath:
-		_, ev, reason = kgwbundle.DecodeCheckProducer(b)
+		_, reason, err := decodeRecorded(b)
+		return reason, err
 	default:
 		switch r.ContentType {
 		case kgwbundle.ContentObject:
@@ -360,6 +352,8 @@ func evidence(b *kgwbundle.Bundle, r kgwbundle.Record) (kgwbundle.Reason, error)
 
 // notEvaluated is the evidence this version shows but does not decide from:
 // everything outside the manifest, the check report and the listeners.
+// "proxy-admin" is the admin output outside the dump's listeners section:
+// server_info, certs, clusters and the other config dump sections.
 func notEvaluated() []string {
-	return []string{"offline-checks", "logs", "stats", "metrics"}
+	return []string{"offline-checks", "logs", "stats", "metrics", "proxy-admin"}
 }

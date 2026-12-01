@@ -13,6 +13,10 @@ type Analysis struct {
 	Bundle Header `json:"bundle"`
 	// Coverage is what the bundle holds and lacks, and its verdict (R6, R7).
 	Coverage Coverage `json:"coverage"`
+	// Recorded is the check report saved at capture (R8, R9).
+	Recorded Recorded `json:"recorded"`
+	// Proxies are the inventoried proxy replicas, in manifest order (R10, R11).
+	Proxies []Proxy `json:"proxies"`
 	// NotEvaluated names the evidence this version shows but does not decide
 	// from (design §3.3).
 	NotEvaluated []string `json:"notEvaluated"`
@@ -21,9 +25,28 @@ type Analysis struct {
 // New builds the analysis of b. It reads only the format metadata that
 // kgwbundle.Read decoded; payload files go through the module's decoders.
 func New(b *kgwbundle.Bundle) Analysis {
+	// Proxies come first: their listener evidence gaps are coverage gaps.
+	proxies, replicaGaps := newProxies(b)
 	return Analysis{
 		Bundle:       newHeader(b.Manifest()),
-		Coverage:     newCoverage(b, nil),
+		Coverage:     newCoverage(b, replicaGaps),
+		Recorded:     newRecorded(b),
+		Proxies:      proxies,
 		NotEvaluated: notEvaluated(),
 	}
+}
+
+// HasFinding reports whether the evaluated evidence has a finding of
+// severity warning or error: in the recorded report, or a listener with
+// Envoy error details (design §3.3, exit precedence row 2).
+func (a Analysis) HasFinding() bool {
+	if a.Recorded.HasFinding() {
+		return true
+	}
+	for _, p := range a.Proxies {
+		if p.HasListenerError() {
+			return true
+		}
+	}
+	return false
 }
