@@ -50,3 +50,15 @@ func (a Analysis) HasFinding() bool {
 	}
 	return false
 }
+
+// ExitCode is the exit code of design §3.3 for a readable bundle: 1 for a
+// finding, even beside a gap; else 2 for a gap; else 0.
+func (a Analysis) ExitCode() int {
+	switch {
+	case a.HasFinding():
+		return 1
+	case a.Coverage.Verdict != VerdictComplete:
+		return 2
+	}
+	return 0
+}

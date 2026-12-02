@@ -3,6 +3,7 @@ package bundleview
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -76,6 +77,30 @@ func TestRecordedFindings(t *testing.T) {
 				t.Errorf("generatedAt = %v", r.GeneratedAt)
 			}
 		})
+	}
+}
+
+// TestRecordedInstalls lists the recorded findings per install for the text
+// view, in report order and as written; JSON keeps only the raw item.
+func TestRecordedInstalls(t *testing.T) {
+	report := `{"kind":"Check","item":{"installs":[{"install":{"id":"ns.kgw","namespace":"ns","name":"kgw"},"state":"degraded",` +
+		`"counts":{"error":1,"warning":0,"info":1},"findings":[` +
+		`{"id":"a","code":"KGWUI-001","severity":"error","resource":{"group":"gateway.networking.k8s.io","kind":"HTTPRoute","namespace":"default","name":"r"},"message":"m1"},` +
+		`{"id":"b","code":"KGWUI-002","severity":"info","message":"m2"}]}]}}`
+	r := newRecorded(withCheck(t, report))
+	want := []RecordedInstall{{Namespace: "ns", Name: "kgw", State: "degraded", Findings: []RecordedFinding{
+		{Severity: "error", Code: "KGWUI-001", Resource: &RecordedRef{Kind: "HTTPRoute", Namespace: "default", Name: "r"}, Message: "m1"},
+		{Severity: "info", Code: "KGWUI-002", Message: "m2"},
+	}}}
+	if !r.Usable || !reflect.DeepEqual(r.Installs, want) {
+		t.Fatalf("installs = %+v, want %+v (%s)", r.Installs, want, r.Error)
+	}
+	out, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out, []byte(`"installs":[{"namespace"`)) || bytes.Contains(out, []byte(`"Installs"`)) {
+		t.Errorf("JSON carries the text view's installs: %s", out)
 	}
 }
 

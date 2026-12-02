@@ -28,8 +28,34 @@ type Recorded struct {
 	Counts Counts `json:"counts"`
 	// Check is the saved Check item as written.
 	Check json.RawMessage `json:"check,omitempty"`
+	// Installs are the report's findings per install, read from Check for the
+	// text view; JSON carries Check instead.
+	Installs []RecordedInstall `json:"-"`
 
 	incomplete int
+}
+
+// RecordedInstall is one install of the recorded report and its findings.
+type RecordedInstall struct {
+	Namespace string
+	Name      string
+	State     string
+	Findings  []RecordedFinding
+}
+
+// RecordedFinding is one recorded finding, as written.
+type RecordedFinding struct {
+	Severity string
+	Code     string
+	Resource *RecordedRef
+	Message  string
+}
+
+// RecordedRef is the object a recorded finding is about.
+type RecordedRef struct {
+	Kind      string
+	Namespace string
+	Name      string
 }
 
 // Counts is a number of findings per severity.
@@ -75,9 +101,21 @@ func decodeRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
 		GeneratedAt time.Time         `json:"generatedAt"`
 		Incomplete  []json.RawMessage `json:"incomplete"`
 		Installs    []struct {
+			Install struct {
+				Namespace string `json:"namespace"`
+				Name      string `json:"name"`
+			} `json:"install"`
+			State    string `json:"state"`
 			Counts   Counts `json:"counts"`
 			Findings []struct {
 				Severity string `json:"severity"`
+				Code     string `json:"code"`
+				Resource *struct {
+					Kind      string `json:"kind"`
+					Namespace string `json:"namespace"`
+					Name      string `json:"name"`
+				} `json:"resource"`
+				Message string `json:"message"`
 			} `json:"findings"`
 		} `json:"installs"`
 	}
@@ -89,7 +127,13 @@ func decodeRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
 	for i, in := range item.Installs {
 		// A count that the findings list disagrees with counts at its higher value.
 		var seen Counts
+		ri := RecordedInstall{Namespace: in.Install.Namespace, Name: in.Install.Name, State: in.State}
 		for _, f := range in.Findings {
+			rf := RecordedFinding{Severity: f.Severity, Code: f.Code, Message: f.Message}
+			if f.Resource != nil {
+				rf.Resource = &RecordedRef{Kind: f.Resource.Kind, Namespace: f.Resource.Namespace, Name: f.Resource.Name}
+			}
+			ri.Findings = append(ri.Findings, rf)
 			switch f.Severity {
 			case severityError:
 				seen.Error++
@@ -102,6 +146,7 @@ func decodeRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
 					fmt.Errorf("%w: install %d has a finding of severity %q", kgwbundle.ErrInvalidPayload, i, f.Severity))
 			}
 		}
+		r.Installs = append(r.Installs, ri)
 		r.Counts.Error += max(seen.Error, in.Counts.Error)
 		r.Counts.Warning += max(seen.Warning, in.Counts.Warning)
 		r.Counts.Info += max(seen.Info, in.Counts.Info)
