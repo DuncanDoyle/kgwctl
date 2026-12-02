@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -637,7 +638,13 @@ func TestBundleCheckRejectedPolicy(t *testing.T) {
 func TestBundleCheckRecordsProducer(t *testing.T) {
 	env := checkEnv(t, checkInstall, checkController)
 	reg := statsRegistry(fakeStats{})
-	a := archiveWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-n", "kgateway-system", "--skip", "version")
+	// Test binaries before Go 1.27 carry no module deps, so the build info is injected.
+	const snellius = "v0.0.0-producer-test"
+	h := fastHooks(metricsScraper{})
+	h.BuildInfo = func() (*debug.BuildInfo, bool) {
+		return &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/DuncanDoyle/snellius", Version: snellius}}}, true
+	}
+	a := archiveWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: h}, "-n", "kgateway-system", "--skip", "version")
 	b, ok := a.File("check/check.json")
 	if !ok {
 		t.Fatal("archive lacks check/check.json")
@@ -657,8 +664,8 @@ func TestBundleCheckRecordsProducer(t *testing.T) {
 	if p.Kgwctl != testBuild.Version {
 		t.Errorf("producer.kgwctl %q, want %q", p.Kgwctl, testBuild.Version)
 	}
-	if p.Snellius == "" || p.Snellius == "unknown" {
-		t.Errorf("producer.snellius %q, want the module version", p.Snellius)
+	if p.Snellius != snellius {
+		t.Errorf("producer.snellius %q, want %q", p.Snellius, snellius)
 	}
 	r := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
 	if strings.Contains(r.stdout, `"producer"`) {

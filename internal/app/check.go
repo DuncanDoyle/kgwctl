@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -54,6 +55,8 @@ type checkTestHooks struct {
 	Published func(observe.Publication)
 	// Stopping is called once a --live run decides to stop, before its session stops.
 	Stopping func()
+	// BuildInfo replaces debug.ReadBuildInfo for the bundle's producer versions.
+	BuildInfo func() (*debug.BuildInfo, bool)
 }
 
 // newCheckCmd builds the check command (design §3.1, §4.5).

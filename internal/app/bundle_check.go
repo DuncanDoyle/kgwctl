@@ -65,7 +65,11 @@ func (c checkCollector) Collect(ctx context.Context, _ pb.Env, s pb.Sink) error 
 		}
 	}
 	// A root built without build info has no version; readers need a non-empty one.
-	report.Producer = &kgwbundle.Producer{Kgwctl: cmp.Or(c.build.Version, unknownVersion), Snellius: snelliusVersion(debug.ReadBuildInfo)}
+	readInfo := debug.ReadBuildInfo
+	if c.hooks.BuildInfo != nil {
+		readInfo = c.hooks.BuildInfo
+	}
+	report.Producer = &kgwbundle.Producer{Kgwctl: cmp.Or(c.build.Version, unknownVersion), Snellius: snelliusVersion(readInfo)}
 	var b bytes.Buffer
 	if err := print.Envelope(&b, print.FormatJSON, "Check", report); err != nil {
 		s.Error(p, src, err)
