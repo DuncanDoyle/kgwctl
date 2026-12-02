@@ -326,3 +326,15 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 **Consequences:**
 - The structural limits are part of the format version (§4.4).
 - An object over the structural budget is a gap in both writer and reader, even under the 16Mi byte cap.
+
+## D-040 — The gap rule reads conservatively; the writer records the proxy inventory outcome (2026-12-02, sub-phase 4c.3) — author rulings R20–R22, inventory record decided by the owner 2026-12-02 (Codex consulted)
+**Context:** Building `bundle analyze` (4c.3) showed inputs §3.3's list did not name: format-0 bundles, clipped or partial metadata, malformed recorded reports, and a proxy inventory that a successful run never recorded. Codex reviews ([`4c.3-codex.md`](phases/phase-4c/reviews/4c.3-codex.md) to r5) found hand-made or damaged bundles that reached exit 0 through them.
+**Decision:**
+- Every case in the new §3.3 bullets is a gap: lost or unreliable metadata, payloads and recorded reports never read as clean (R20, R21).
+- The writer records `proxyInventory {status, replicas}` in the manifest on success too (kgwbundle `v0.2.1`); a format-1 manifest without a valid outcome is a gap. A recorded `{ok, 0}` is the successful empty list, not a gap (R22, owner).
+- Negative counters make the manifest invalid (R3).
+**Alternatives:** Keep §3.3's list as written (rejected: a damaged bundle could exit 0). Treat a missing inventory record as success by convention (rejected by the owner: Snellius would need the same unwritten rule).
+**Consequences:**
+- Exit 2 is more frequent; exit 0 stays rare and strong.
+- kgwctl v0.2.x writes `proxyInventory`; kgwctl v0.1.x bundles are format 0 and unaffected.
+- Snellius bundle mode reads the same fields through kgwbundle `v0.2.1`.

@@ -104,6 +104,8 @@ The gap rule is **deliberately conservative** *(our call)*: it doesn't try to at
 - a manifest that was cut (any omission counter above zero), truncated or a placeholder, or finalized as anything other than `complete`;
 - the check report missing, inconsistent or `incomplete`;
 - an inventoried proxy replica without a usable dump (§6.4), or whose listener section is missing, skipped or malformed;
+- a proxy inventory outcome (`proxyInventory`) that is missing from a whole format-1 manifest, failed, invalid, or whose replica count differs from the listed replicas; `{status: ok, replicas: 0}` is the successful empty list (D-040);
+- lost or unreliable metadata and payloads (D-040): format-0 missing inputs, a clipped `run.log`, `errors.txt` or `redactions.json` (including a partial entry), a built-in collector without a record, a collector with late writes, a dropped duplicate record, a payload that fails the shared decode or its typed shape (D-039), and a recorded report with an unknown schema version, a field of the wrong type, a repeated field, counts that disagree with its findings or a finding of unknown severity;
 - from 4c.4: a check that reads "could not check".
 
 So exit 0 is rare and strong: every record is `ok`, the manifest is whole, and nothing found a problem. A bundle with denied logs, failed stats or skipped collectors exits 2 when nothing is found, and its coverage says why. Scope exclusions are deliberate and are not gaps; they are shown. A bundle with no proxy replicas (a successful, empty proxy list) is not a gap. A route join that reads `unknown` (§6.4) is never evaluated, so it is not a gap.
