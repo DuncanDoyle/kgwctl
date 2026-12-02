@@ -7,7 +7,7 @@ See [`docs/roadmap.md`](docs/roadmap.md) for what comes next.
 ## Install
 
 ```bash
-go install github.com/DuncanDoyle/kgwctl/cmd/kgwctl@v0.1.0
+go install github.com/DuncanDoyle/kgwctl/cmd/kgwctl@v0.2.0
 ```
 
 Each GitHub release also has `kgwctl_<tag>_<os>_<arch>.tar.gz` archives for linux and darwin on amd64 and arm64, with a `checksums.txt`.
