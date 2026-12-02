@@ -31,5 +31,8 @@ jobs:
       # The recorded-report memory guard skips under -race, so run it on its own.
       - name: Memory guards
         run: go test -count=1 -run 'Memory' -v ./internal/bundleview/
+      # The bundle writer's size-budget tests skip under -race, which slows them 30 times.
+      - name: Bundle size budgets
+        run: go test -count=1 -v ./internal/bundle/
       - name: Build
         run: go build ./cmd/... ./examples/...

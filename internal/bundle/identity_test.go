@@ -195,8 +195,10 @@ func TestIdentityAfterCut(t *testing.T) {
 		return false, nil, nil
 	})
 	h := podHarness(t, kube)
+	// A small log cap keeps the cut cheap under -race; the order is the same.
+	h.w.lim.Log = 256 << 10
 	p := pb.Path{"proxies", "gw", "p-0", "logs", "envoy.log"}
-	r := &cutReader{r: bytes.NewReader(textBody("big", 11*1024)), seq: &seq}
+	r := &cutReader{r: bytes.NewReader(textBody("big", 300)), seq: &seq}
 	if err := h.w.Sink("logs").Text(bg, p, r, podSrc); err != nil {
 		t.Fatal(err)
 	}

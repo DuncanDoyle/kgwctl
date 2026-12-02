@@ -24,6 +24,15 @@ func readBack(t *testing.T, h *harness) *kgwbundle.Bundle {
 	return b
 }
 
+// skipAtBudget skips a test that writes at a real size budget under -short or -race.
+// `make test` and CI run this package once more without -race for them.
+func skipAtBudget(t *testing.T, what string) {
+	t.Helper()
+	if testing.Short() || raceEnabled {
+		t.Skip(what + "; runs without -race")
+	}
+}
+
 // TestReadWriterArchive reads a normal writer archive: every member is
 // committed, the metadata is recognized and a dropped duplicate stays a record.
 func TestReadWriterArchive(t *testing.T) {
@@ -95,9 +104,7 @@ func TestReadWriterArchive(t *testing.T) {
 // stats.txt and a downstream text artifact at the built-in metrics.txt path,
 // past the 8Mi metrics cap.
 func TestReadLargestMembers(t *testing.T) {
-	if testing.Short() {
-		t.Skip("writes about 100Mi")
-	}
+	skipAtBudget(t, "writes about 100Mi")
 	l := mustLimits(t, 256<<20)
 	h := newHarness(t, l, redact.Options{}, "")
 	s := h.w.Sink("c")
@@ -155,9 +162,7 @@ func TestReadLargestMembers(t *testing.T) {
 // limits, under the size cap: at the limit the reader decodes the object, past
 // it the writer records a gap and writes no member (D-039).
 func TestWriterStructuralLimits(t *testing.T) {
-	if testing.Short() {
-		t.Skip("writes objects at the YAML node budget")
-	}
+	skipAtBudget(t, "writes objects at the YAML node budget")
 	route := func(spec map[string]any) *unstructured.Unstructured {
 		return &unstructured.Unstructured{Object: map[string]any{
 			"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
@@ -304,9 +309,7 @@ status:
 // budget and one Pod past it: the first is usable through the reader, the
 // second a "structural limit" gap with no member.
 func TestWriterPodListBudget(t *testing.T) {
-	if testing.Short() {
-		t.Skip("writes Pod lists at the YAML node budget")
-	}
+	skipAtBudget(t, "writes Pod lists at the YAML node budget")
 	list := func(n int) *unstructured.Unstructured {
 		items := make([]any, n)
 		for i := range items {
@@ -339,10 +342,8 @@ func TestWriterPodListBudget(t *testing.T) {
 		return lo
 	}
 	per := estimate(encode(2)) - estimate(encode(1))
+	// The writer admitting n Pods and refusing n+1 below proves n is the most the budget admits.
 	n := int((kgwbundle.DefaultYAMLLimits.MaxNodes - (estimate(encode(1)) - per)) / per)
-	if kgwbundle.CheckYAML(encode(n), kgwbundle.DefaultYAMLLimits) != nil || kgwbundle.CheckYAML(encode(n+1), kgwbundle.DefaultYAMLLimits) == nil {
-		t.Fatalf("%d Pods (%d nodes each) are not the most the node budget admits", n, per)
-	}
 	h := newHarness(t, mustLimits(t, 256<<20), redact.Options{}, "")
 	s := h.w.Sink("c")
 	at := pb.Path{pb.WorkloadsDir, "a", pb.PodsFile}

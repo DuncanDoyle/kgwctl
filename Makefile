@@ -14,6 +14,8 @@ test:
 	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" go test -race ./...
 	# The memory guards skip under -race, so they run on their own.
 	go test -count=1 -run 'Memory' ./internal/bundleview/
+	# The bundle writer's size-budget tests skip under -race, which slows them 30 times.
+	go test -count=1 ./internal/bundle/
 
 vet:
 	go vet ./...

@@ -72,9 +72,7 @@ func TestMemberLimitSmall(t *testing.T) {
 // TestMemberLimitBoundary writes one payload item past the real limit and
 // reads the archive back: 200 000 members, one refused.
 func TestMemberLimitBoundary(t *testing.T) {
-	if testing.Short() {
-		t.Skip("writes 200 000 members")
-	}
+	skipAtBudget(t, "writes 200 000 members")
 	h := newHarness(t, mustLimits(t, 512<<20), redact.Options{}, "")
 	stageTexts(t, h, 199997)
 	a := h.finish(t, Manifest{})
