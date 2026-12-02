@@ -76,6 +76,7 @@ item:
     proxyInventory:
       replicas: 1
       status: ok
+      valid: true
     verdict: complete
   notEvaluated:
   - offline-checks

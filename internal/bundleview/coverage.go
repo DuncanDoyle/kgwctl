@@ -153,9 +153,12 @@ type MemberLimit struct {
 
 // ProxyInventory is the outcome of the run's proxy Pod list.
 type ProxyInventory struct {
-	// Status is ok, or the failed list's status.
-	Status   string `json:"status"`
-	Replicas int    `json:"replicas"`
+	// Status is ok, or the failed list's status, as recorded.
+	Status string `json:"status"`
+	// Replicas is the recorded count; null when the manifest has none.
+	Replicas *int `json:"replicas"`
+	// Valid means a known status and a count of at least zero.
+	Valid bool `json:"valid"`
 }
 
 // Exclusion counts objects left out of the bundle, per kind and reason.
@@ -300,8 +303,13 @@ func (c *Coverage) proxyInventory(m kgwbundle.Manifest, o kgwbundle.Omissions) {
 		c.gap(m.FormatVersion >= 1 && !o.Truncated, Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonNotRecorded})
 		return
 	}
-	c.ProxyInventory = &ProxyInventory{Status: string(pi.Status), Replicas: pi.Replicas}
-	if pi.Status != kgwbundle.ItemOK {
+	c.ProxyInventory = &ProxyInventory{Status: string(pi.Status), Replicas: pi.Replicas, Valid: pi.Valid()}
+	switch {
+	case !pi.Valid():
+		// No count or an unknown status proves nothing about the inventory.
+		c.gap(true, Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonInvalid})
+		return
+	case pi.Status != kgwbundle.ItemOK:
 		c.gap(true, Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: string(pi.Status)})
 		return
 	}
@@ -311,9 +319,10 @@ func (c *Coverage) proxyInventory(m kgwbundle.Manifest, o kgwbundle.Omissions) {
 			listed++
 		}
 	}
-	// Cut replicas can't be counted; the cut is its own gap.
-	c.gap(o.Replicas == 0 && !o.Truncated && listed != pi.Replicas,
-		Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonCountDiffers, Count: pi.Replicas})
+	// Only an actual cut, which is its own gap, leaves replicas uncounted.
+	cut := o.Replicas > 0 || o.Truncated
+	c.gap(!cut && listed != *pi.Replicas,
+		Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonCountDiffers, Count: *pi.Replicas})
 }
 
 // metadata records each format metadata file. One that is missing, invalid

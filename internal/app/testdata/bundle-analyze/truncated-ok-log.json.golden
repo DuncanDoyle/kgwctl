@@ -105,7 +105,8 @@
       },
       "proxyInventory": {
         "status": "ok",
-        "replicas": 1
+        "replicas": 1,
+        "valid": true
       },
       "finalization": "complete",
       "metadata": [

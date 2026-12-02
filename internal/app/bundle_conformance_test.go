@@ -330,10 +330,14 @@ func conformanceBundle(t *testing.T, tc conformanceCase) ([]byte, *kgwbundle.Bun
 // on success with the replica count, so a reader tells an empty list from
 // a missing one.
 func TestBundleProxyInventory(t *testing.T) {
-	want := map[string]kgwbundle.ProxyInventory{
-		"clean":                  {Status: kgwbundle.ItemOK, Replicas: 1},
-		"proxy-list-empty":       {Status: kgwbundle.ItemOK},
-		"proxy-inventory-failed": {Status: kgwbundle.ItemFailed},
+	type outcome struct {
+		status   kgwbundle.ItemStatus
+		replicas int
+	}
+	want := map[string]outcome{
+		"clean":                  {kgwbundle.ItemOK, 1},
+		"proxy-list-empty":       {kgwbundle.ItemOK, 0},
+		"proxy-inventory-failed": {kgwbundle.ItemFailed, 0},
 	}
 	for _, tc := range conformanceCases() {
 		w, ok := want[tc.name]
@@ -342,7 +346,9 @@ func TestBundleProxyInventory(t *testing.T) {
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			_, b := conformanceBundle(t, tc)
-			if got := b.Manifest().ProxyInventory; got == nil || *got != w {
+			// The count is always written, also 0, so the outcome is valid.
+			got := b.Manifest().ProxyInventory
+			if !got.Valid() || got.Status != w.status || *got.Replicas != w.replicas {
 				t.Errorf("proxyInventory = %+v, want %+v", got, w)
 			}
 		})

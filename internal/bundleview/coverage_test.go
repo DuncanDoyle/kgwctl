@@ -375,6 +375,13 @@ func TestCoverageRule(t *testing.T) {
 		{name: "proxy inventory failed",
 			edit: func(m map[string]any) { m["proxyInventory"] = map[string]any{"status": "denied", "replicas": 0} },
 			want: []Gap{{Kind: GapManifest, Subject: "proxyInventory", Reason: "denied"}}},
+		// N1: an outcome without a usable count or status proves nothing.
+		{name: "proxy inventory count absent",
+			edit: func(m map[string]any) { m["proxyInventory"] = map[string]any{"status": "ok"} },
+			want: []Gap{{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonInvalid}}},
+		{name: "proxy inventory unknown status",
+			edit: func(m map[string]any) { m["proxyInventory"] = map[string]any{"status": "fine", "replicas": 0} },
+			want: []Gap{{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonInvalid}}},
 		{name: "proxy inventory count differs",
 			edit: func(m map[string]any) { m["proxyInventory"] = map[string]any{"status": "ok", "replicas": 2} },
 			want: []Gap{{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonCountDiffers, Count: 2}}},

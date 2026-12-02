@@ -133,7 +133,7 @@ func ProxyInventoryOutcome(replicas []pb.Replica, errs []error) *kgwbundle.Proxy
 	for _, err := range errs {
 		var re *ReplicaError
 		if errors.As(err, &re) && len(re.Path) > 0 && re.Path[0] == pb.ProxiesDir && re.Source.Pod == "" {
-			return &kgwbundle.ProxyInventory{Status: kgwbundle.ItemStatus(ItemStatus(re.Err))}
+			return &kgwbundle.ProxyInventory{Status: kgwbundle.ItemStatus(ItemStatus(re.Err)), Replicas: new(int)}
 		}
 	}
 	n := 0
@@ -142,7 +142,7 @@ func ProxyInventoryOutcome(replicas []pb.Replica, errs []error) *kgwbundle.Proxy
 			n++
 		}
 	}
-	return &kgwbundle.ProxyInventory{Status: kgwbundle.ItemOK, Replicas: n}
+	return &kgwbundle.ProxyInventory{Status: kgwbundle.ItemOK, Replicas: &n}
 }
 
 // labelMatches reports whether label is the gateway-name label of a GatewaySet Gateway in ns.

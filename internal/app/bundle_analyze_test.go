@@ -183,6 +183,14 @@ const (
 		`"kind":"HTTPRoute","namespace":"default","name":"example"},"message":"A warning finding."},`
 )
 
+// invalidInventory is the gap of a proxy inventory outcome without a valid count or status.
+var invalidInventory = gap{Kind: "manifest", Subject: "proxyInventory", Reason: "invalid"}
+
+// emptyListWith is writer/proxy-list-empty with pi as its proxy inventory outcome.
+func emptyListWith(t *testing.T, pi map[string]any) []byte {
+	return repack(t, "writer/proxy-list-empty", func(m map[string]any, _ map[string][]byte) { m["proxyInventory"] = pi })
+}
+
 // checkEnvelope is a Check envelope of the current schema around item.
 func checkEnvelope(item string) string {
 	return `{"schemaVersion":"kgwctl.kgateway.dev/v1alpha2","kind":"Check","item":` + item + `}`
@@ -294,6 +302,8 @@ func TestBundleAnalyzeExit(t *testing.T) {
 		archive func(t *testing.T) []byte
 		want    int
 		gaps    []gap
+		// unreadable means R3: no envelope, the reason on stderr.
+		unreadable bool
 	}{
 		{name: "clean", want: 0, archive: func(t *testing.T) []byte { return conformance(t, "writer/clean") }},
 		{name: "empty proxy list", want: 0, archive: func(t *testing.T) []byte { return conformance(t, "writer/proxy-list-empty") }},
@@ -371,6 +381,24 @@ func TestBundleAnalyzeExit(t *testing.T) {
 			archive: func(t *testing.T) []byte {
 				return repack(t, "writer/proxy-list-empty", func(m map[string]any, _ map[string][]byte) { delete(m, "proxyInventory") })
 			}},
+		// N1: the success marker needs an explicit, non-negative count.
+		{name: "proxy list empty, count absent", want: 2, gaps: []gap{invalidInventory},
+			archive: func(t *testing.T) []byte { return emptyListWith(t, map[string]any{"status": "ok"}) }},
+		{name: "proxy list empty, count null", want: 2, gaps: []gap{invalidInventory},
+			archive: func(t *testing.T) []byte { return emptyListWith(t, map[string]any{"status": "ok", "replicas": nil}) }},
+		{name: "proxy list empty, count negative", want: 2, gaps: []gap{invalidInventory},
+			archive: func(t *testing.T) []byte { return emptyListWith(t, map[string]any{"status": "ok", "replicas": -1}) }},
+		// N2: a negative counter can't skip the count check; the manifest is unreadable.
+		{name: "proxy list empty, count 1, replicas omitted -1", want: 2, unreadable: true,
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/proxy-list-empty", func(m map[string]any, _ map[string][]byte) {
+					m["proxyInventory"] = map[string]any{"status": "ok", "replicas": 1}
+					m["replicasOmitted"] = -1
+				})
+			}},
+		{name: "proxy list empty, count 1", want: 2,
+			gaps:    []gap{{Kind: "manifest", Subject: "proxyInventory", Reason: "replica count differs", Count: 1}},
+			archive: func(t *testing.T) []byte { return emptyListWith(t, map[string]any{"status": "ok", "replicas": 1}) }},
 		{name: "collector not recorded", want: 2, gaps: []gap{{Kind: "collector", Subject: "proxy-admin", Reason: "not recorded"}},
 			archive: func(t *testing.T) []byte {
 				return repack(t, "writer/clean", func(m map[string]any, _ map[string][]byte) {
@@ -451,9 +479,12 @@ func TestBundleAnalyzeExit(t *testing.T) {
 				if r.code != tc.want {
 					t.Errorf("-o %s: exit %d, want %d\nstderr: %s", format, r.code, tc.want, r.stderr)
 				}
-				if r.stdout == "" {
-					t.Errorf("-o %s: empty stdout", format)
+				if (r.stdout == "") != tc.unreadable {
+					t.Errorf("-o %s: stdout %d bytes, unreadable %v", format, len(r.stdout), tc.unreadable)
 				}
+			}
+			if tc.unreadable {
+				return
 			}
 			e := decodeAnalysis(t, analyze(t, archive, false, "-o", "json").stdout)
 			gaps := e.Item.Coverage.Gaps

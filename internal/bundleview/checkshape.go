@@ -100,8 +100,8 @@ func foldKey(s string) string { return strings.ToLower(strings.ToUpper(s)) }
 
 // validateShape checks data against s as a token stream, so it builds no
 // decoded tree: a known field has its JSON type, null only where Go writes a
-// pointer, and no key repeats in any case, since encoding/json lets the last
-// one win. Unknown fields are skipped.
+// pointer, and is not named twice in any case, since encoding/json lets the
+// last one win. Unknown fields are skipped, whatever their case.
 func validateShape(data []byte, s *shape) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
@@ -126,15 +126,16 @@ func validateValue(d *json.Decoder, tok json.Token, s *shape, path string) error
 				return err
 			}
 			key := foldKey(kt.(string))
-			if seen[key] {
+			f, known := s.fields[key]
+			// Only names that bind to the same known field can override each other.
+			if known && seen[key] {
 				return fmt.Errorf("%s: field %q repeats", path, kt)
 			}
-			seen[key] = true
+			seen[key] = known
 			vt, err := d.Token()
 			if err != nil {
 				return err
 			}
-			f, known := s.fields[key]
 			switch {
 			case !known:
 				err = skipValue(d, vt)

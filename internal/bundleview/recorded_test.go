@@ -122,6 +122,9 @@ func TestRecordedNullable(t *testing.T) {
 		report(install(one, `{"id":"f","severity":"error","evidence":{"kind":"x","nested":[1,{"a":null}]}}`)),
 		report(`{"counts":` + zeroCounts + `,"findings":[],"checks":[{"name":"x","ok":true,"hold":null}],"groups":[{"id":"g","cause":null,"findings":[]}]}`),
 		checkEnv(`{"installs":[],"observation":null,"producer":null}`),
+		// N3: distinct unknown fields that differ only in case are additive, and kept.
+		checkEnv(`{"installs":[],"extra":1,"Extra":2,"EXTRA":{"x":null}}`),
+		report(install(one, `{"id":"f","severity":"error","future":1,"Future":"x"}`)),
 	} {
 		if r := newRecorded(withCheck(t, rep)); !r.Usable {
 			t.Errorf("%s: unusable: %s", rep, r.Error)

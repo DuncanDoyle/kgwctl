@@ -109,7 +109,8 @@
       },
       "proxyInventory": {
         "status": "failed",
-        "replicas": 0
+        "replicas": 0,
+        "valid": true
       },
       "finalization": "complete",
       "metadata": [
