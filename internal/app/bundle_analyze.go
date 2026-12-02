@@ -84,8 +84,12 @@ func newBundleAnalyzeCmd() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVarP(&output, "output", "o", print.FormatText, "Output format: text, json or yaml")
 	fs.StringVar(&maxSize, "max-size", defaultAnalyzeMaxSize, "Cap on the uncompressed archive size")
-	help := cmd.HelpFunc()
 	cmd.SetHelpFunc(func(c *cobra.Command, args []string) {
+		// Resolve the help function at call time, so an embedder's root SetHelpFunc still applies.
+		help := (&cobra.Command{}).HelpFunc()
+		if p := c.Parent(); p != nil {
+			help = p.HelpFunc()
+		}
 		// The refused cluster flags are hidden for this help only; they are the root's, shared by every command.
 		var hidden []*pflag.Flag
 		for _, name := range clusterFlags {

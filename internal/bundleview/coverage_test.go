@@ -431,6 +431,20 @@ func TestCoverageRule(t *testing.T) {
 	}
 }
 
+// TestClippedManifestUncovered: a clipped manifest with no manifest gap is a
+// gap of its own; one with a manifest gap adds nothing.
+func TestClippedManifestUncovered(t *testing.T) {
+	if !clippedManifestUncovered(nil) {
+		t.Error("clip alone: want a gap")
+	}
+	if !clippedManifestUncovered([]Gap{{Kind: GapMetadata, Subject: "run.log"}}) {
+		t.Error("clip with only a metadata gap: want a gap")
+	}
+	if clippedManifestUncovered([]Gap{{Kind: GapManifest, Subject: "selectorsOmitted"}}) {
+		t.Error("clip with a manifest gap: want no extra gap")
+	}
+}
+
 // TestCoverageClippedManifest proves each counter that makes the module call
 // manifest.json clipped is a manifest gap of its own, so the clipped signal
 // adds no gap for them; the signal alone would.

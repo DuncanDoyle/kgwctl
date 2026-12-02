@@ -352,8 +352,7 @@ func (c *Coverage) metadata(b *kgwbundle.Bundle) {
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonInvalid})
 		case s.Clipped && name == kgwbundle.ManifestFile:
 			// Each cut counter is its own manifest gap; this catches any the module adds.
-			c.gap(!slices.ContainsFunc(c.Gaps, func(g Gap) bool { return g.Kind == GapManifest }),
-				Gap{Kind: GapMetadata, Subject: name, Reason: reasonClipped})
+			c.gap(clippedManifestUncovered(c.Gaps), Gap{Kind: GapMetadata, Subject: name, Reason: reasonClipped})
 		case s.Clipped:
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonClipped})
 		case md.Partial:
@@ -361,6 +360,12 @@ func (c *Coverage) metadata(b *kgwbundle.Bundle) {
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonPartial})
 		}
 	}
+}
+
+// clippedManifestUncovered reports whether a clipped manifest has no manifest
+// gap yet, so the clip itself must be the gap.
+func clippedManifestUncovered(gaps []Gap) bool {
+	return !slices.ContainsFunc(gaps, func(g Gap) bool { return g.Kind == GapManifest })
 }
 
 // check makes the recorded check report a gap when it is missing, not

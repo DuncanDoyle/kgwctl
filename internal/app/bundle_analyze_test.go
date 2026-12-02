@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"github.com/DuncanDoyle/kgwctl/internal/app"
 	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 )
@@ -646,6 +648,23 @@ func TestBundleAnalyzeHelp(t *testing.T) {
 	out.Reset()
 	if code := run(root, "get", "--help"); code != 0 || !strings.Contains(out.String(), "--kubeconfig") {
 		t.Errorf("get --help: exit %d, lacks --kubeconfig:\n%s", code, out.String())
+	}
+}
+
+// TestBundleAnalyzeHelpEmbedder keeps a help function an embedder sets on the
+// root, with the refused cluster flags hidden while it runs.
+func TestBundleAnalyzeHelpEmbedder(t *testing.T) {
+	var out, errb bytes.Buffer
+	root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+	root.SetHelpFunc(func(c *cobra.Command, _ []string) {
+		f := c.InheritedFlags().Lookup("kubeconfig")
+		fmt.Fprintf(c.OutOrStdout(), "custom help for %s, kubeconfig hidden=%t", c.Name(), f != nil && f.Hidden)
+	})
+	if code := run(root, "bundle", "analyze", "--help"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if got, want := out.String(), "custom help for analyze, kubeconfig hidden=true"; got != want {
+		t.Errorf("help %q, want %q", got, want)
 	}
 }
 
