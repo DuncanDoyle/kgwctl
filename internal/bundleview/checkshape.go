@@ -101,8 +101,8 @@ func foldKey(s string) string { return strings.ToLower(strings.ToUpper(s)) }
 // validateShape checks data against s as a token stream, so it builds no
 // decoded tree: a known field has its JSON type, null only where Go writes a
 // pointer, and is not named twice in any case, since encoding/json lets the
-// last one win. No name repeats exactly, known or not, so JSON and YAML keep
-// the same item. Distinct unknown names are skipped, whatever their case.
+// last one win. In each object the schema defines, no name repeats exactly,
+// known or not. Unknown fields and evidence are skipped, contents unchecked.
 func validateShape(data []byte, s *shape) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
