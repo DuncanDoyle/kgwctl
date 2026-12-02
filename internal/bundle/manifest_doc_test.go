@@ -16,6 +16,7 @@ import (
 var docTypes = map[string]reflect.Type{
 	"BundleManifest":   reflect.TypeFor[kgwbundle.Manifest](),
 	"MemberLimit":      reflect.TypeFor[kgwbundle.MemberLimit](),
+	"ProxyInventory":   reflect.TypeFor[kgwbundle.ProxyInventory](),
 	"ManifestBuild":    reflect.TypeFor[kgwbundle.BuildInfo](),
 	"FlagValue":        reflect.TypeFor[kgwbundle.FlagValue](),
 	"CollectorEntry":   reflect.TypeFor[kgwbundle.CollectorEntry](),

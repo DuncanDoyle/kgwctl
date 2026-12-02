@@ -94,6 +94,10 @@
         "limit": 200000,
         "refused": 0
       },
+      "proxyInventory": {
+        "status": "ok",
+        "replicas": 0
+      },
       "finalization": "complete",
       "metadata": [
         {
@@ -129,7 +133,7 @@
         "kgwctl": "v0.1.0",
         "snellius": "v0.9.0"
       },
-      "generatedAt": "2026-12-01T15:19:30.682828Z",
+      "generatedAt": "2026-12-02T07:54:02.895724Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -138,7 +142,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-01T15:19:30.682828Z",
+        "generatedAt": "2026-12-02T07:54:02.895724Z",
         "installs": [
           {
             "install": {
@@ -162,7 +166,7 @@
                 "pending": false,
                 "unavailable": "",
                 "hold": {
-                  "until": "2026-12-01T15:19:59.681838Z",
+                  "until": "2026-12-02T07:54:31.643305Z",
                   "count": 1,
                   "reason": "Waiting for backends to get ready endpoints"
                 }
@@ -210,7 +214,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-01T15:20:29.681838Z",
+                  "until": "2026-12-02T07:55:01.643305Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }

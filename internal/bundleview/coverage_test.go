@@ -47,6 +47,8 @@ func baseManifest() map[string]any {
 		"memberLimit":   map[string]any{"limit": kgwbundle.MaxMembers, "refused": 0},
 		"collectors":    collectors(nil),
 		"items":         []map[string]any{checkItem(len(checkReport))},
+		// A successful, empty proxy list: not a gap (design §3.3).
+		"proxyInventory": map[string]any{"status": "ok", "replicas": 0},
 	}
 }
 
@@ -148,7 +150,8 @@ var (
 	cutGap      = func(counter string, n int) Gap {
 		return Gap{Kind: GapManifest, Subject: counter, Reason: reasonCut, Count: n}
 	}
-	noCheckGap = Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(kgwbundle.ReasonNoRecord)}
+	noCheckGap     = Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(kgwbundle.ReasonNoRecord)}
+	noInventoryGap = Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonNotRecorded}
 )
 
 // TestCoverageFixtures applies the gap rule to the conformance fixtures.
@@ -181,14 +184,15 @@ func TestCoverageFixtures(t *testing.T) {
 		{"writer/truncated-ok-log", []Gap{unusableGap(1)}},
 		{"writer/dump-too-deep", []Gap{unusableGap(1)}},
 		{"writer/dropped-oversize-dump", []Gap{recordsGap(1), partialGap("proxy-admin")}},
-		{"writer/proxy-inventory-failed", []Gap{recordsGap(1)}},
+		// The failed list is a record and the manifest's outcome; both are shown.
+		{"writer/proxy-inventory-failed", []Gap{recordsGap(1), {Kind: GapManifest, Subject: "proxyInventory", Reason: "failed"}}},
 		{"writer/cut-manifest", []Gap{recordsGap(4096), partialGap("error-items"), cutGap("items", 4)}},
 		{"writer/bounded-manifest", []Gap{recordsGap(3621), partialGap("long-a"), partialGap("long-b"), cutGap("items", 3379),
 			{Kind: GapMetadata, Subject: kgwbundle.ErrorsFile, Reason: reasonClipped}}},
-		// The reader fixtures are synthetic and record no collector.
+		// The reader fixtures are synthetic and record no collector and no proxy inventory.
 		{"reader/refused-members", slices.Concat([]Gap{recordsGap(2)}, noCollectors(), []Gap{cutGap("items", 1),
-			{Kind: GapManifest, Subject: "memberLimit", Reason: reasonRefused, Count: 2}, noCheckGap})},
-		{"reader/outside-bound-cut", slices.Concat(noCollectors(), []Gap{cutGap("outsideBound", 3), noCheckGap})},
+			{Kind: GapManifest, Subject: "memberLimit", Reason: reasonRefused, Count: 2}, noInventoryGap, noCheckGap})},
+		{"reader/outside-bound-cut", slices.Concat(noCollectors(), []Gap{cutGap("outsideBound", 3), noInventoryGap, noCheckGap})},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -364,6 +368,30 @@ func TestCoverageRule(t *testing.T) {
 		{name: "collectors cut",
 			edit: func(m map[string]any) { delete(m, "collectors"); m["collectorsOmitted"] = 10 },
 			want: []Gap{cutGap("collectors", 10)}},
+		// T4: a format 1 manifest records the proxy list's outcome, also on success.
+		{name: "proxy inventory not recorded",
+			edit: func(m map[string]any) { delete(m, "proxyInventory") },
+			want: []Gap{{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonNotRecorded}}},
+		{name: "proxy inventory failed",
+			edit: func(m map[string]any) { m["proxyInventory"] = map[string]any{"status": "denied", "replicas": 0} },
+			want: []Gap{{Kind: GapManifest, Subject: "proxyInventory", Reason: "denied"}}},
+		{name: "proxy inventory count differs",
+			edit: func(m map[string]any) { m["proxyInventory"] = map[string]any{"status": "ok", "replicas": 2} },
+			want: []Gap{{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonCountDiffers, Count: 2}}},
+		{name: "proxy inventory count matches the replicas",
+			edit: func(m map[string]any) {
+				m["proxyInventory"] = map[string]any{"status": "ok", "replicas": 1}
+				m["replicas"] = []map[string]any{{"namespace": "ns", "pod": "p", "uid": "u", "role": "proxy", "ready": true}}
+			},
+			// Replica gaps come from the proxies section, which this test leaves out.
+			want: nil},
+		// Replicas cut from the manifest can't be counted, and the cut is its own gap.
+		{name: "proxy inventory with replicas cut",
+			edit: func(m map[string]any) {
+				m["proxyInventory"] = map[string]any{"status": "ok", "replicas": 2}
+				m["replicasOmitted"] = 2
+			},
+			want: []Gap{cutGap("replicas", 2)}},
 		{name: "run log clipped",
 			members: map[string][]byte{kgwbundle.RunLogFile: []byte("x\n" + kgwbundle.TruncationPrefix + "cap]\n")},
 			want:    []Gap{{Kind: GapMetadata, Subject: kgwbundle.RunLogFile, Reason: reasonClipped}}},
@@ -417,7 +445,7 @@ func TestCoverageJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := slices.Sorted(maps.Keys(cov.Coverage))
-	wantKeys := []string{"collectors", "finalization", "gaps", "items", "memberLimit", "metadata", "omissions", "verdict"}
+	wantKeys := []string{"collectors", "finalization", "gaps", "items", "memberLimit", "metadata", "omissions", "proxyInventory", "verdict"}
 	if !reflect.DeepEqual(keys, wantKeys) {
 		t.Errorf("coverage keys = %v, want %v", keys, wantKeys)
 	}

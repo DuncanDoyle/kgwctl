@@ -62,6 +62,8 @@ const (
 	reasonIncomplete  = "incomplete"
 	reasonFormat0     = "format 0"
 	reasonPartial     = "partial"
+	// reasonCountDiffers: the proxy list's count differs from the proxy replicas listed.
+	reasonCountDiffers = "replica count differs"
 )
 
 // RequiredCollectors are the built-in collectors every format 1 writer
@@ -93,6 +95,8 @@ type Coverage struct {
 	Omissions  Omissions   `json:"omissions"`
 	// MemberLimit is absent when the manifest records none (format 0).
 	MemberLimit *MemberLimit `json:"memberLimit,omitempty"`
+	// ProxyInventory is the proxy list's outcome; absent when not recorded.
+	ProxyInventory *ProxyInventory `json:"proxyInventory,omitempty"`
 	// Finalization is "complete", or why the writer stopped early.
 	Finalization string `json:"finalization,omitempty"`
 	// Exclusions are objects left out on purpose: shown, not gaps.
@@ -145,6 +149,13 @@ type Omissions struct {
 type MemberLimit struct {
 	Limit   int `json:"limit"`
 	Refused int `json:"refused"`
+}
+
+// ProxyInventory is the outcome of the run's proxy Pod list.
+type ProxyInventory struct {
+	// Status is ok, or the failed list's status.
+	Status   string `json:"status"`
+	Replicas int    `json:"replicas"`
 }
 
 // Exclusion counts objects left out of the bundle, per kind and reason.
@@ -269,6 +280,7 @@ func (c *Coverage) manifest(b *kgwbundle.Bundle, m kgwbundle.Manifest) {
 		// The writer records it from format 1 on, so its absence could hide refusals.
 		c.gap(true, Gap{Kind: GapManifest, Subject: "memberLimit", Reason: reasonNotRecorded})
 	}
+	c.proxyInventory(m, o)
 	switch m.Finalization {
 	case "complete":
 	case "":
@@ -276,6 +288,32 @@ func (c *Coverage) manifest(b *kgwbundle.Bundle, m kgwbundle.Manifest) {
 	default:
 		c.gap(true, Gap{Kind: GapManifest, Subject: "finalization", Reason: m.Finalization})
 	}
+}
+
+// proxyInventory records the proxy list's outcome. From format 1 it must be
+// recorded, ok, and match the proxy replicas listed; a successful empty list
+// is no gap (design §3.3).
+func (c *Coverage) proxyInventory(m kgwbundle.Manifest, o kgwbundle.Omissions) {
+	pi := m.ProxyInventory
+	if pi == nil {
+		// Format 0 never records it; a truncated manifest is already a gap.
+		c.gap(m.FormatVersion >= 1 && !o.Truncated, Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonNotRecorded})
+		return
+	}
+	c.ProxyInventory = &ProxyInventory{Status: string(pi.Status), Replicas: pi.Replicas}
+	if pi.Status != kgwbundle.ItemOK {
+		c.gap(true, Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: string(pi.Status)})
+		return
+	}
+	listed := 0
+	for _, r := range m.Replicas {
+		if r.Role == roleProxy {
+			listed++
+		}
+	}
+	// Cut replicas can't be counted; the cut is its own gap.
+	c.gap(o.Replicas == 0 && !o.Truncated && listed != pi.Replicas,
+		Gap{Kind: GapManifest, Subject: "proxyInventory", Reason: reasonCountDiffers, Count: pi.Replicas})
 }
 
 // metadata records each format metadata file. One that is missing, invalid

@@ -25,6 +25,7 @@ COVERAGE: complete
     proxy-admin         ok
   Manifest cuts:          none
   Member limit:           200000, 0 refused
+  Proxy inventory:        ok, 1 proxy replica
   Finalization:           complete
   Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
@@ -37,7 +38,7 @@ FINDINGS RECORDED AT CAPTURE
     info     KGWUI-021  Gateway kgateway-system/http  An info finding.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid 2a03702d-9769-4ab9-8e67-a8f74ca02c6d
+  kgateway-system/http-a  owner kgateway-system/http  uid 68ce59cc-70bb-4f3b-9c86-1daea009f090
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z

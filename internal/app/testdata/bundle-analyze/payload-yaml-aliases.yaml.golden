@@ -49,6 +49,9 @@ item:
     - kind: manifest
       reason: not recorded
       subject: memberLimit
+    - kind: manifest
+      reason: not recorded
+      subject: proxyInventory
     - kind: check-report
       reason: no record
       subject: check/check.json

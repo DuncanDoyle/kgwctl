@@ -269,41 +269,7 @@ func TestConformanceFixtures(t *testing.T) {
 	}
 	for _, tc := range conformanceCases() {
 		t.Run(tc.name, func(t *testing.T) {
-			pods := tc.pods
-			if pods == nil {
-				pods = []string{"http-a"}
-			}
-			fixtures := []string{healthyFixture}
-			if len(pods) > 0 {
-				fixtures = append(fixtures, proxyPods(t, pods...))
-			}
-			if tc.yaml != "" {
-				path := filepath.Join(t.TempDir(), "extra.yaml")
-				if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				fixtures = append(fixtures, path)
-			}
-			// One Gateway API bundle version and channel, as a real cluster has; else KGWUI-022 fires.
-			env := checkEnv(t, fixtures...)
-			dump := tc.dump
-			if dump == "" {
-				dump = cleanDump
-			}
-			h := app.BundleTestHooks{
-				Now: func() time.Time { return bundleNow }, Dialer: conformanceAdmin(dump, nil),
-				Logs: readyLogs{}, Scraper: metricsScraper{}, Check: fastHooks(metricsScraper{}),
-			}
-			var out, errb bytes.Buffer
-			cfg := app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow}
-			if tc.prepare != nil {
-				tc.prepare(t, env, &h, &cfg)
-			}
-			code := run(app.NewRootWithBundleHooks(cfg, h), append([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-"}, tc.args...)...)
-			b, err := kgwbundle.Read(bytes.NewReader(out.Bytes()), kgwbundle.ReadOptions{})
-			if err != nil {
-				t.Fatalf("exit %d, stderr %q: kgwbundle.Read: %v", code, errb.String(), err)
-			}
+			data, b := conformanceBundle(t, tc)
 			noRecordedFindings(t, b)
 			apiThroughModule(t, b)
 			if tc.check != nil {
@@ -312,8 +278,72 @@ func TestConformanceFixtures(t *testing.T) {
 			if t.Failed() {
 				return
 			}
-			if err := os.WriteFile(filepath.Join(dir, tc.name+".tar.gz"), out.Bytes(), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, tc.name+".tar.gz"), data, 0o644); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// conformanceBundle runs bundle for tc against envtest and returns the archive and its reading.
+func conformanceBundle(t *testing.T, tc conformanceCase) ([]byte, *kgwbundle.Bundle) {
+	t.Helper()
+	pods := tc.pods
+	if pods == nil {
+		pods = []string{"http-a"}
+	}
+	fixtures := []string{healthyFixture}
+	if len(pods) > 0 {
+		fixtures = append(fixtures, proxyPods(t, pods...))
+	}
+	if tc.yaml != "" {
+		path := filepath.Join(t.TempDir(), "extra.yaml")
+		if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fixtures = append(fixtures, path)
+	}
+	// One Gateway API bundle version and channel, as a real cluster has; else KGWUI-022 fires.
+	env := checkEnv(t, fixtures...)
+	dump := tc.dump
+	if dump == "" {
+		dump = cleanDump
+	}
+	h := app.BundleTestHooks{
+		Now: func() time.Time { return bundleNow }, Dialer: conformanceAdmin(dump, nil),
+		Logs: readyLogs{}, Scraper: metricsScraper{}, Check: fastHooks(metricsScraper{}),
+	}
+	var out, errb bytes.Buffer
+	cfg := app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow}
+	if tc.prepare != nil {
+		tc.prepare(t, env, &h, &cfg)
+	}
+	code := run(app.NewRootWithBundleHooks(cfg, h), append([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-"}, tc.args...)...)
+	b, err := kgwbundle.Read(bytes.NewReader(out.Bytes()), kgwbundle.ReadOptions{})
+	if err != nil {
+		t.Fatalf("exit %d, stderr %q: kgwbundle.Read: %v", code, errb.String(), err)
+	}
+	return out.Bytes(), b
+}
+
+// TestBundleProxyInventory: the manifest records the proxy list's outcome,
+// on success with the replica count, so a reader tells an empty list from
+// a missing one.
+func TestBundleProxyInventory(t *testing.T) {
+	want := map[string]kgwbundle.ProxyInventory{
+		"clean":                  {Status: kgwbundle.ItemOK, Replicas: 1},
+		"proxy-list-empty":       {Status: kgwbundle.ItemOK},
+		"proxy-inventory-failed": {Status: kgwbundle.ItemFailed},
+	}
+	for _, tc := range conformanceCases() {
+		w, ok := want[tc.name]
+		if !ok {
+			continue
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			_, b := conformanceBundle(t, tc)
+			if got := b.Manifest().ProxyInventory; got == nil || *got != w {
+				t.Errorf("proxyInventory = %+v, want %+v", got, w)
 			}
 		})
 	}

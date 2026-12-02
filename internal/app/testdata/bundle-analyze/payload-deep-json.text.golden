@@ -10,7 +10,7 @@ BUNDLE
   Outside the -n bound:  none
   Not recorded:          producer, capture.start, capture.end
 
-COVERAGE: incomplete, 13 gaps
+COVERAGE: incomplete, 14 gaps
   Gaps:
     unusable                       not evidence (1)
     collector resources            not recorded
@@ -24,12 +24,14 @@ COVERAGE: incomplete, 13 gaps
     collector proxy-metrics        not recorded
     collector proxy-admin          not recorded
     manifest memberLimit           not recorded
+    manifest proxyInventory        not recorded
     check-report check/check.json  no record
   Items not used as evidence: 1
     cluster/version.json  ok  payload did not decode within the limits: nesting too deep: JSON deeper than 128
   Collectors: none recorded
   Manifest cuts:          none
   Member limit:           not recorded
+  Proxy inventory:        not recorded
   Finalization:           complete
   Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
@@ -44,4 +46,4 @@ NOT EVALUATED BY THIS VERSION
   offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
-No findings; coverage incomplete (13 gaps).
+No findings; coverage incomplete (14 gaps).

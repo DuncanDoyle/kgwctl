@@ -10,7 +10,7 @@ BUNDLE
   Outside the -n bound:  none
   Not recorded:          producer, capture.start, capture.end
 
-COVERAGE: incomplete, 14 gaps
+COVERAGE: incomplete, 15 gaps
   Gaps:
     records                        status not ok (2)
     collector resources            not recorded
@@ -25,6 +25,7 @@ COVERAGE: incomplete, 14 gaps
     collector proxy-admin          not recorded
     manifest items                 cut (1)
     manifest memberLimit           refused (2)
+    manifest proxyInventory        not recorded
     check-report check/check.json  no record
   Items not used as evidence: 2
     x/a.txt  dropped  member limit
@@ -32,6 +33,7 @@ COVERAGE: incomplete, 14 gaps
   Collectors: none recorded
   Manifest cuts:          items 1
   Member limit:           200000, 2 refused
+  Proxy inventory:        not recorded
   Finalization:           complete
   Format metadata:        manifest.json clipped, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
@@ -46,4 +48,4 @@ NOT EVALUATED BY THIS VERSION
   offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
-No findings; coverage incomplete (14 gaps).
+No findings; coverage incomplete (15 gaps).

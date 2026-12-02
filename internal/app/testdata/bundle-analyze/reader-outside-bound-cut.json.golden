@@ -80,6 +80,11 @@
           "count": 3
         },
         {
+          "kind": "manifest",
+          "subject": "proxyInventory",
+          "reason": "not recorded"
+        },
+        {
           "kind": "check-report",
           "subject": "check/check.json",
           "reason": "no record"

@@ -879,6 +879,7 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 | `itemsOmitted` | integer | Items left out of `items`. |
 | `truncated` | boolean | True for the minimal manifest. Absent otherwise. |
 | `memberLimit` | MemberLimit | The archive member limit and the items refused for it. Kept in the minimal manifest. |
+| `proxyInventory` | ProxyInventory | The outcome of the proxy Pod list. Absent when no inventory ran, for example when install detection failed, and in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
 
 ### MemberLimit
 
@@ -890,6 +891,15 @@ A Kubernetes object over the shared YAML limits of the `kgwbundle` module (nodes
 |---|---|---|
 | `limit` | integer | The member limit, `200000`. |
 | `refused` | integer | Items dropped because the limit was reached. |
+
+### ProxyInventory
+
+The run lists proxy Pods once. A failed list is also an item at `proxies` (`proxies/<namespace>` with `-n`) with the same status, as before. This field records a success too, so a reader can tell an empty list from a list that never ran.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | string | `ok` when the list succeeded, else the status of the failed list: `denied`, `failed` or `timeout`. |
+| `replicas` | integer | Proxy replicas the list found and kept, before any were cut from `replicas`; `0` when the list failed. |
 
 ### ManifestBuild
 
@@ -1121,6 +1131,7 @@ A field named in `unknown` is not recorded, so it reads as absent, not as its ze
 | `collectors` | object[] | `name`, `status`, `reason`, `error` and `late` (results in flight at the seal) per collector. Always present. |
 | `omissions` | object | The manifest's cut counts: `items`, `replicas`, `collectors`, `installs`, `workloadNamespaces`, `outsideBound`, `discoverySelectors`, `discoveryUnwatched`, and `truncated` for a minimal or placeholder manifest. |
 | `memberLimit` | MemberLimit | Absent when the manifest records none. |
+| `proxyInventory` | ProxyInventory | The proxy Pod list's outcome as the manifest records it. Absent when not recorded. |
 | `finalization` | string | `complete`, or why the writer stopped early. |
 | `exclusions` | Exclusion[] | Objects left out on purpose. Shown, not gaps. |
 | `metadata` | object[] | `name`, `present`, `valid` and `clipped` for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`. `redactions.json` also has `partial` when an entry lists its file only in part. |
@@ -1136,7 +1147,7 @@ The gap rule is conservative: it doesn't try to tell which evidence a failure af
 | `unusable` | `ok` records that are not evidence: inconsistent, truncated, identity not verified, or a payload that failed its bounded decode. |
 | `unlisted` | Payload members that no record commits. |
 | `collector` | A collector that is not `ok` (`--skip` included), had results in flight at the seal (`reason: late`), or is a built-in collector that a whole format 1 manifest does not record (`reason: not recorded`). |
-| `manifest` | A cut list (`reason: cut`), a minimal or placeholder manifest, refused members, a format 1 manifest without `memberLimit`, or a finalization other than `complete`. |
+| `manifest` | A cut list (`reason: cut`), a minimal or placeholder manifest, refused members, a format 1 manifest without `memberLimit`, or a finalization other than `complete`. Also `subject: proxyInventory`: not recorded in a whole format 1 manifest, a failed list (`reason` is its status), or a count that differs from the proxy replicas listed (`reason: replica count differs`). A recorded successful list with `replicas: 0` is the successful empty list, not a gap. |
 | `metadata` | A format metadata file that is missing, invalid or clipped. Also `redactions.json` with `reason: partial`: an entry with `findingsOmitted` above zero, or a malformed or repeated entry. That file's messages stay unreliable on their own; the other files keep theirs. |
 | `check-report` | `check/check.json` missing, not usable or `incomplete`. |
 | `missing-input` | An input a format 0 bundle lacks. |

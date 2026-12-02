@@ -109,6 +109,9 @@ item:
       replicas: 0
       truncated: false
       workloadNamespaces: 0
+    proxyInventory:
+      replicas: 1
+      status: ok
     verdict: incomplete
   notEvaluated:
   - offline-checks
@@ -127,12 +130,12 @@ item:
     routes: unknown
     routesReason: 'route joins are not decided from a bundle: redaction can make different
       names match'
-    uid: 099c41b0-799c-4308-a508-c05469fb6b53
+    uid: 80a5069b-6177-469d-9c09-85c316ed3ac7
     usable: false
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-01T15:18:54.259306Z"
+      generatedAt: "2026-12-02T07:53:26.302675Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -167,7 +170,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-01T15:19:53.256175Z"
+            until: "2026-12-02T07:54:25.05116Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -245,7 +248,7 @@ item:
       error: 0
       info: 0
       warning: 0
-    generatedAt: "2026-12-01T15:18:54.259306Z"
+    generatedAt: "2026-12-02T07:53:26.302675Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0

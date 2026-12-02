@@ -51,6 +51,9 @@ item:
       kind: manifest
       reason: cut
       subject: outsideBound
+    - kind: manifest
+      reason: not recorded
+      subject: proxyInventory
     - kind: check-report
       reason: no record
       subject: check/check.json

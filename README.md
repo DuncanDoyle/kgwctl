@@ -297,7 +297,7 @@ The text report has five sections:
 4. **Proxies**: per proxy replica, whether its config dump is usable, and each listener's state with Envoy's own error details. Routes and convergence with the controller always read `unknown`: redaction can make different names match, so route joins are never decided from a bundle.
 5. **Not evaluated by this version**: logs, stats, metrics, other Envoy admin output and offline checks. Coverage shows them, and they never decide a finding.
 
-The gap rule is conservative. A gap is any record that is not `ok`, including collectors left out with `--skip`, and any built-in collector the manifest does not record. A cut or placeholder manifest is a gap, and so is a `redactions.json` that lists a file only in part. So is a check report that is missing, unusable or `incomplete`, or a proxy replica without complete listener evidence. A check report is unusable when a known field has the wrong type, its counts differ from its findings, or its schema version is unknown. Scope exclusions are not gaps.
+The gap rule is conservative. A gap is any record that is not `ok`, including collectors left out with `--skip`, and any built-in collector the manifest does not record. A cut or placeholder manifest is a gap, and so is a `redactions.json` that lists a file only in part. So is a manifest without the proxy inventory's outcome; a recorded successful list that found no proxy is not a gap. So is a check report that is missing, unusable or `incomplete`, or a proxy replica without complete listener evidence. A check report is unusable when a known field has the wrong type, its counts differ from its findings, or its schema version is unknown. Scope exclusions are not gaps.
 
 Exit codes, first match wins:
 

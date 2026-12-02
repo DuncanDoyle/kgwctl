@@ -306,11 +306,11 @@ func TestBundleAnalyzeExit(t *testing.T) {
 				{Kind: "manifest", Subject: "truncated", Reason: "minimal or placeholder manifest"},
 				{Kind: "check-report", Subject: analyzeCheck, Reason: "no record"}},
 			archive: func(t *testing.T) []byte {
-				// The writer's placeholder keeps the times, finalization and member limit only.
+				// The writer's placeholder keeps the times, finalization, member limit and proxy inventory only.
 				return repack(t, "writer/clean", func(m map[string]any, _ map[string][]byte) {
 					for k := range m {
 						switch k {
-						case "formatVersion", "start", "sealed", "end", "finalization", "memberLimit":
+						case "formatVersion", "start", "sealed", "end", "finalization", "memberLimit", "proxyInventory":
 						default:
 							delete(m, k)
 						}
@@ -362,6 +362,15 @@ func TestBundleAnalyzeExit(t *testing.T) {
 					members["redactions.json"] = must(json.Marshal(r))
 				})
 			}},
+		// T4: without the inventory outcome, a missing inventory can't pass for an empty one.
+		{name: "proxy inventory not recorded", want: 2, gaps: []gap{{Kind: "manifest", Subject: "proxyInventory", Reason: "not recorded"}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(m map[string]any, _ map[string][]byte) { delete(m, "proxyInventory") })
+			}},
+		{name: "proxy list empty without its outcome", want: 2, gaps: []gap{{Kind: "manifest", Subject: "proxyInventory", Reason: "not recorded"}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/proxy-list-empty", func(m map[string]any, _ map[string][]byte) { delete(m, "proxyInventory") })
+			}},
 		{name: "collector not recorded", want: 2, gaps: []gap{{Kind: "collector", Subject: "proxy-admin", Reason: "not recorded"}},
 			archive: func(t *testing.T) []byte {
 				return repack(t, "writer/clean", func(m map[string]any, _ map[string][]byte) {
@@ -381,7 +390,7 @@ func TestBundleAnalyzeExit(t *testing.T) {
 			archive: func(t *testing.T) []byte { return conformance(t, "writer/listener-section-missing") }},
 		{name: "undecodable listener section", want: 2, gaps: []gap{replicaGap("listeners section did not decode")},
 			archive: func(t *testing.T) []byte { return conformance(t, "writer/listener-section-undecodable") }},
-		{name: "failed proxy inventory", want: 2, gaps: []gap{recordsGap(1)},
+		{name: "failed proxy inventory", want: 2, gaps: []gap{recordsGap(1), {Kind: "manifest", Subject: "proxyInventory", Reason: "failed"}},
 			archive: func(t *testing.T) []byte { return conformance(t, "writer/proxy-inventory-failed") }},
 		// Stats are not evaluated, but the conservative rule makes any non-ok record a gap.
 		{name: "failed stats with a usable dump", want: 2, gaps: []gap{recordsGap(1), partial("proxy-admin")},

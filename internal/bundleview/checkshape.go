@@ -46,8 +46,10 @@ func obj(fields ...shapeField) *shape {
 
 func list(elem *shape) *shape { return &shape{kind: shapeList, elem: elem} }
 
-func field(name string, s *shape) shapeField    { return shapeField{name: name, shape: s} }
-func nullable(name string, s *shape) shapeField { return shapeField{name: name, shape: s, nullable: true} }
+func field(name string, s *shape) shapeField { return shapeField{name: name, shape: s} }
+func nullable(name string, s *shape) shapeField {
+	return shapeField{name: name, shape: s, nullable: true}
+}
 
 var (
 	shString    = &shape{kind: shapeString}

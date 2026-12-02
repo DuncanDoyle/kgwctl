@@ -90,6 +90,10 @@
         "limit": 200000,
         "refused": 0
       },
+      "proxyInventory": {
+        "status": "ok",
+        "replicas": 1
+      },
       "finalization": "complete",
       "metadata": [
         {
@@ -177,7 +181,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "2a03702d-9769-4ab9-8e67-a8f74ca02c6d",
+        "uid": "68ce59cc-70bb-4f3b-9c86-1daea009f090",
         "owner": "kgateway-system/http",
         "usable": true,
         "sections": {

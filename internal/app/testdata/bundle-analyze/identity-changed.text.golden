@@ -31,17 +31,18 @@ COVERAGE: incomplete, 2 gaps
     proxy-admin         ok
   Manifest cuts:          none
   Member limit:           200000, 0 refused
+  Proxy inventory:        ok, 1 proxy replica
   Finalization:           complete
   Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-01 15:19:32 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-02 07:54:04 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-replaced  owner kgateway-system/http  uid f749a60f-85e7-4de7-9dfd-19192aa36a67
+  kgateway-system/http-replaced  owner kgateway-system/http  uid 179c73b5-3a2a-42a9-8161-b972dd2d0362
     Config dump: not usable (identity not verified)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 

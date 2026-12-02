@@ -97,6 +97,8 @@ type Manifest struct {
 	Truncated         bool `json:"truncated,omitempty"`
 	// MemberLimit survives bounding, like the omitted counts.
 	MemberLimit kgwbundle.MemberLimit `json:"memberLimit,omitzero"`
+	// ProxyInventory is the proxy Pod list's outcome; it survives bounding too.
+	ProxyInventory *kgwbundle.ProxyInventory `json:"proxyInventory,omitempty"`
 }
 
 // WriteManifest writes m, converted to the wire types at the current format
@@ -143,6 +145,7 @@ func toWire(m Manifest) kgwbundle.Manifest {
 		ItemsOmitted:      m.ItemsOmitted,
 		Truncated:         m.Truncated,
 		MemberLimit:       m.MemberLimit,
+		ProxyInventory:    m.ProxyInventory,
 	}
 }
 
@@ -396,6 +399,7 @@ func minimal(m Manifest) Manifest {
 		ItemsOmitted:      m.ItemsOmitted + len(m.Items),
 		Truncated:         true,
 		MemberLimit:       m.MemberLimit,
+		ProxyInventory:    m.ProxyInventory,
 	}
 	for i, f := range m.Flags {
 		if i == maxMinimalFlags {

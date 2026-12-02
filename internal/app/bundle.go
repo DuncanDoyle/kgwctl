@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/snellius/pkg/extension"
 	"github.com/DuncanDoyle/snellius/pkg/install"
 	"github.com/spf13/cobra"
@@ -258,6 +259,8 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				ctrls    []ib.ControllerSelector
 				invErrs  []error
 				replicas []pb.Replica
+				// proxyInv stays nil when no inventory ran.
+				proxyInv *kgwbundle.ProxyInventory
 			)
 			if res != nil {
 				scope, gws, keep, warns, err = resolveScope(f, explicitNs, detectLate, res)
@@ -291,6 +294,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				var errs []error
 				replicas, errs = ib.Inventory(ictx, kube, scope, gws, ctrls)
 				cancel()
+				proxyInv = ib.ProxyInventoryOutcome(replicas, errs)
 				invErrs = append(invErrs, errs...)
 				scope = withReplicaNamespaces(scope, replicas)
 			}
@@ -326,7 +330,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				Build:   ib.BuildInfo{Version: build.Version, Commit: build.Commit},
 				Context: kctx, Server: apiserverPlaceholder,
 				Flags: ib.RecordFlags(cmd.Flags()), Window: env.Window, Start: t0,
-				Scope: scope, Replicas: replicas,
+				Scope: scope, Replicas: replicas, ProxyInventory: proxyInv,
 			}
 			dialer := hooks.Dialer
 			if dialer == nil {

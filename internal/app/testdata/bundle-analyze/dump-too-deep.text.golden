@@ -28,17 +28,18 @@ COVERAGE: incomplete, 2 gaps
     proxy-admin         ok
   Manifest cuts:          none
   Member limit:           200000, 0 refused
+  Proxy inventory:        ok, 1 proxy replica
   Finalization:           complete
   Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-01 15:19:17 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-02 07:53:50 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid 8437867b-4548-4d28-b2b1-4affee604a6f
+  kgateway-system/http-a  owner kgateway-system/http  uid 4e64a82f-d278-4315-92be-21b9518a0d82
     Config dump: not usable (payload did not decode within the limits: nesting too deep: JSON deeper than 128)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 

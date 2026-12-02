@@ -17,6 +17,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/DuncanDoyle/kgwbundle"
+
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
 
@@ -122,6 +124,25 @@ func Inventory(ctx context.Context, kube kubernetes.Interface, s pb.Scope, gws G
 		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Pod, b.Pod))
 	})
 	return append(out, proxies...), errs
+}
+
+// ProxyInventoryOutcome is the manifest's record of Inventory's proxy Pod
+// list: its failure status, else ok with the proxy replicas it kept. The
+// list failure is the one ReplicaError under ProxiesDir that names no Pod.
+func ProxyInventoryOutcome(replicas []pb.Replica, errs []error) *kgwbundle.ProxyInventory {
+	for _, err := range errs {
+		var re *ReplicaError
+		if errors.As(err, &re) && len(re.Path) > 0 && re.Path[0] == pb.ProxiesDir && re.Source.Pod == "" {
+			return &kgwbundle.ProxyInventory{Status: kgwbundle.ItemStatus(ItemStatus(re.Err))}
+		}
+	}
+	n := 0
+	for _, r := range replicas {
+		if r.Role == pb.RoleProxy {
+			n++
+		}
+	}
+	return &kgwbundle.ProxyInventory{Status: kgwbundle.ItemOK, Replicas: n}
 }
 
 // labelMatches reports whether label is the gateway-name label of a GatewaySet Gateway in ns.

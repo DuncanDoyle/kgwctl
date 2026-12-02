@@ -53,17 +53,18 @@ COVERAGE: incomplete, 5 gaps
     long-b              partial
   Manifest cuts:          items 3379
   Member limit:           200000, 0 refused
+  Proxy inventory:        ok, 1 proxy replica
   Finalization:           complete
   Format metadata:        manifest.json clipped, errors.txt clipped, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-01 15:19:27 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-02 07:53:58 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid a85dea65-b280-4e6b-81eb-80c509b95596
+  kgateway-system/http-a  owner kgateway-system/http  uid 57515df6-5ec1-40b0-b2d7-f4929bac8d7f
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z

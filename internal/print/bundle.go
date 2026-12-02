@@ -246,6 +246,11 @@ func writeCoverage(b *strings.Builder, c bundleview.Coverage) {
 		ml = fmt.Sprintf("%d, %d refused", c.MemberLimit.Limit, c.MemberLimit.Refused)
 	}
 	rows = append(rows, []string{"Member limit:", ml})
+	pi := "not recorded"
+	if p := c.ProxyInventory; p != nil {
+		pi = fmt.Sprintf("%s, %d %s", clean(p.Status), p.Replicas, plural(p.Replicas, "proxy replica", "proxy replicas"))
+	}
+	rows = append(rows, []string{"Proxy inventory:", pi})
 	rows = append(rows, []string{"Finalization:", firstNonEmpty(clean(c.Finalization), "not recorded")})
 	var meta []string
 	for _, m := range c.Metadata {

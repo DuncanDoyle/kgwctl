@@ -90,6 +90,10 @@
         "limit": 200000,
         "refused": 0
       },
+      "proxyInventory": {
+        "status": "ok",
+        "replicas": 1
+      },
       "finalization": "complete",
       "metadata": [
         {
@@ -125,7 +129,7 @@
         "kgwctl": "v0.1.0",
         "snellius": "v0.9.0"
       },
-      "generatedAt": "2026-12-01T15:18:59.840526Z",
+      "generatedAt": "2026-12-02T07:53:31.733136Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -134,7 +138,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-01T15:18:59.840526Z",
+        "generatedAt": "2026-12-02T07:53:31.733136Z",
         "installs": [
           {
             "install": {
@@ -201,7 +205,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-01T15:19:58.589226Z",
+                  "until": "2026-12-02T07:54:30.482311Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }
@@ -299,7 +303,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "fbc181e7-5fb6-4f8c-b8eb-56f785445c8d",
+        "uid": "4d47f6ab-d067-46f6-831d-6036545f603f",
         "owner": "kgateway-system/http",
         "usable": true,
         "sections": {
