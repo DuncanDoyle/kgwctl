@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -333,6 +334,16 @@ func TestCoverageRule(t *testing.T) {
 					"discovery": map[string]any{"mode": "selectors", "selectors": []string{"x"}, "selectorsOmitted": 3}}}}
 			},
 			want: []Gap{cutGap("discoverySelectors", 3)}},
+		// Counters whose sum would overflow int still each make a gap; the count saturates.
+		{name: "discovery counters that overflow a sum",
+			edit: func(m map[string]any) {
+				install := func(name string) map[string]any {
+					return map[string]any{"namespace": "a", "deployment": name, "discovery": map[string]any{"mode": "selectors",
+						"selectors": []string{"x"}, "selectorsOmitted": math.MaxInt, "unwatchedOmitted": math.MaxInt}}
+				}
+				m["scope"] = map[string]any{"installs": []map[string]any{install("b"), install("c")}}
+			},
+			want: []Gap{cutGap("discoverySelectors", math.MaxInt), cutGap("discoveryUnwatched", math.MaxInt)}},
 		{name: "duplicate dropped record",
 			edit: func(m map[string]any) {
 				m["items"] = []map[string]any{checkItem(len(checkReport)), {"path": kgwbundle.CheckPath, "status": "dropped", "reason": "duplicate"}}
@@ -416,6 +427,44 @@ func TestCoverageRule(t *testing.T) {
 				tc.edit(m)
 			}
 			checkGaps(t, newCoverage(readArchive(t, m, tc.members), nil), tc.want)
+		})
+	}
+}
+
+// TestCoverageClippedManifest proves each counter that makes the module call
+// manifest.json clipped is a manifest gap of its own, so the clipped signal
+// adds no gap for them; the signal alone would.
+func TestCoverageClippedManifest(t *testing.T) {
+	install := func(discovery map[string]any) map[string]any {
+		return map[string]any{"installs": []map[string]any{{"namespace": "a", "deployment": "b", "discovery": discovery}}}
+	}
+	for name, edit := range map[string]func(m map[string]any){
+		"itemsOmitted":              func(m map[string]any) { m["itemsOmitted"] = 1 },
+		"replicasOmitted":           func(m map[string]any) { m["replicasOmitted"] = 1 },
+		"collectorsOmitted":         func(m map[string]any) { m["collectorsOmitted"] = 1 },
+		"truncated":                 func(m map[string]any) { m["truncated"] = true },
+		"installsOmitted":           func(m map[string]any) { m["scope"] = map[string]any{"installsOmitted": 1} },
+		"workloadNamespacesOmitted": func(m map[string]any) { m["scope"] = map[string]any{"workloadNamespacesOmitted": 1} },
+		"outsideBoundOmitted":       func(m map[string]any) { m["scope"] = map[string]any{"outsideBoundOmitted": 1} },
+		"selectorsOmitted": func(m map[string]any) {
+			m["scope"] = install(map[string]any{"mode": "selectors", "selectorsOmitted": 1})
+		},
+		"unwatchedOmitted": func(m map[string]any) { m["scope"] = install(map[string]any{"mode": "all", "unwatchedOmitted": 1}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := baseManifest()
+			edit(m)
+			b := readArchive(t, m, nil)
+			if !b.Metadata(kgwbundle.ManifestFile).Clipped {
+				t.Fatal("the module does not call this manifest clipped")
+			}
+			c := newCoverage(b, nil)
+			if !slices.ContainsFunc(c.Gaps, func(g Gap) bool { return g.Kind == GapManifest }) {
+				t.Errorf("no manifest gap: %+v", c.Gaps)
+			}
+			if slices.ContainsFunc(c.Gaps, func(g Gap) bool { return g.Kind == GapMetadata }) {
+				t.Errorf("clipped metadata gap beside a manifest gap: %+v", c.Gaps)
+			}
 		})
 	}
 }

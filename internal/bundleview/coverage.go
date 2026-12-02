@@ -2,6 +2,7 @@ package bundleview
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
 
 	"github.com/DuncanDoyle/kgwbundle"
@@ -252,15 +253,25 @@ func (c *Coverage) gap(when bool, g Gap) {
 	}
 }
 
+// addSaturating adds two counters of at least zero (kgwbundle refuses
+// negative ones) and stops at math.MaxInt.
+func addSaturating(a, b int) int {
+	if b > math.MaxInt-a {
+		return math.MaxInt
+	}
+	return a + b
+}
+
 // manifest records the omission counters, the member limit and the
 // finalization, each a gap when the manifest is not whole.
 func (c *Coverage) manifest(b *kgwbundle.Bundle, m kgwbundle.Manifest) {
 	o, s := b.Omissions(), m.Scope
 	c.Omissions = Omissions{Items: o.Items, Replicas: o.Replicas, Collectors: o.Collectors, Installs: s.InstallsOmitted,
 		WorkloadNamespaces: s.WorkloadNamespacesOmitted, OutsideBound: s.OutsideBoundOmitted, Truncated: o.Truncated}
+	// The counts saturate: an overflowing sum must never read as no cut.
 	for _, in := range s.Installs {
-		c.Omissions.DiscoverySelectors += in.Discovery.SelectorsOmitted
-		c.Omissions.DiscoveryUnwatched += in.Discovery.UnwatchedOmitted
+		c.Omissions.DiscoverySelectors = addSaturating(c.Omissions.DiscoverySelectors, in.Discovery.SelectorsOmitted)
+		c.Omissions.DiscoveryUnwatched = addSaturating(c.Omissions.DiscoveryUnwatched, in.Discovery.UnwatchedOmitted)
 	}
 	for _, n := range []struct {
 		name  string
@@ -339,7 +350,11 @@ func (c *Coverage) metadata(b *kgwbundle.Bundle) {
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonMissing})
 		case !s.Valid:
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonInvalid})
-		case s.Clipped && name != kgwbundle.ManifestFile:
+		case s.Clipped && name == kgwbundle.ManifestFile:
+			// Each cut counter is its own manifest gap; this catches any the module adds.
+			c.gap(!slices.ContainsFunc(c.Gaps, func(g Gap) bool { return g.Kind == GapManifest }),
+				Gap{Kind: GapMetadata, Subject: name, Reason: reasonClipped})
+		case s.Clipped:
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonClipped})
 		case md.Partial:
 			// R20: some file's redaction facts are cut; §5.5 still judges each file alone.

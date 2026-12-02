@@ -623,6 +623,32 @@ func TestBundleAnalyzeUsage(t *testing.T) {
 	}
 }
 
+// TestBundleAnalyzeHelp: help does not offer the cluster flags analyze refuses,
+// and other commands still show them.
+func TestBundleAnalyzeHelp(t *testing.T) {
+	var out, errb bytes.Buffer
+	root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+	if code := run(root, "bundle", "analyze", "--help"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	help := out.String()
+	for _, f := range []string{"--max-size", "--output", "reads no cluster"} {
+		if !strings.Contains(help, f) {
+			t.Errorf("help lacks %q:\n%s", f, help)
+		}
+	}
+	for _, f := range []string{"--kubeconfig", "--context", "--namespace", "--all-namespaces", "--request-timeout", "--install", "--all-controllers"} {
+		if strings.Contains(help, f) {
+			t.Errorf("help offers %s:\n%s", f, help)
+		}
+	}
+	// Hiding them for analyze does not hide them elsewhere in the same process.
+	out.Reset()
+	if code := run(root, "get", "--help"); code != 0 || !strings.Contains(out.String(), "--kubeconfig") {
+		t.Errorf("get --help: exit %d, lacks --kubeconfig:\n%s", code, out.String())
+	}
+}
+
 // TestRequiredCollectorsAreBuiltIn pins the collectors coverage requires to
 // the built-in ones bundle runs, so a format 1 bundle of this build has them all.
 func TestRequiredCollectorsAreBuiltIn(t *testing.T) {

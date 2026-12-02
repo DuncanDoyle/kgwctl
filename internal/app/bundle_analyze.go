@@ -8,6 +8,7 @@ import (
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
@@ -28,6 +29,8 @@ func newBundleAnalyzeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "analyze <archive>|-",
 		Short: "Analyze a support bundle offline: coverage, recorded findings and proxy listeners",
+		Long: "Analyze a support bundle offline: coverage, recorded findings and proxy listeners.\n\n" +
+			"It reads no cluster and needs no kubeconfig, so the global cluster flags are refused.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return usageErr(fmt.Errorf("analyze takes one archive path or -, got %d\nUsage: %s", len(args), cmd.UseLine()))
@@ -81,6 +84,23 @@ func newBundleAnalyzeCmd() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVarP(&output, "output", "o", print.FormatText, "Output format: text, json or yaml")
 	fs.StringVar(&maxSize, "max-size", defaultAnalyzeMaxSize, "Cap on the uncompressed archive size")
+	help := cmd.HelpFunc()
+	cmd.SetHelpFunc(func(c *cobra.Command, args []string) {
+		// The refused cluster flags are hidden for this help only; they are the root's, shared by every command.
+		var hidden []*pflag.Flag
+		for _, name := range clusterFlags {
+			if f := c.InheritedFlags().Lookup(name); f != nil && !f.Hidden {
+				f.Hidden = true
+				hidden = append(hidden, f)
+			}
+		}
+		defer func() {
+			for _, f := range hidden {
+				f.Hidden = false
+			}
+		}()
+		help(c, args)
+	})
 	return cmd
 }
 
