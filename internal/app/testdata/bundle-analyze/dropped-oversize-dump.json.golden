@@ -1,0 +1,341 @@
+{
+  "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
+  "kind": "BundleAnalysis",
+  "item": {
+    "bundle": {
+      "format": 1,
+      "producer": {
+        "version": "v0.1.0",
+        "commit": "a1b2c3d"
+      },
+      "capture": {
+        "start": "2026-01-02T03:04:05Z",
+        "end": "2026-01-02T03:04:05Z"
+      },
+      "scope": {
+        "allControllers": false,
+        "noEndpoints": false,
+        "installs": [
+          {
+            "namespace": "kgateway-system",
+            "deployment": "kgateway",
+            "chosen": "detected",
+            "discovery": "all"
+          }
+        ],
+        "workloadNamespaces": [
+          "default",
+          "kgateway-system"
+        ]
+      }
+    },
+    "coverage": {
+      "verdict": "incomplete",
+      "gaps": [
+        {
+          "kind": "records",
+          "reason": "status not ok",
+          "count": 1
+        },
+        {
+          "kind": "collector",
+          "subject": "proxy-admin",
+          "reason": "partial"
+        },
+        {
+          "kind": "replica",
+          "subject": "kgateway-system/http-a",
+          "reason": "not committed"
+        }
+      ],
+      "items": [
+        {
+          "path": "proxies/kgateway-system/http-a/config_dump.json",
+          "status": "dropped",
+          "reason": "size cap"
+        }
+      ],
+      "collectors": [
+        {
+          "name": "resources",
+          "status": "ok"
+        },
+        {
+          "name": "workloads",
+          "status": "ok"
+        },
+        {
+          "name": "install",
+          "status": "ok"
+        },
+        {
+          "name": "version",
+          "status": "ok"
+        },
+        {
+          "name": "api",
+          "status": "ok"
+        },
+        {
+          "name": "check",
+          "status": "ok"
+        },
+        {
+          "name": "logs",
+          "status": "ok"
+        },
+        {
+          "name": "controller-metrics",
+          "status": "ok"
+        },
+        {
+          "name": "proxy-metrics",
+          "status": "ok"
+        },
+        {
+          "name": "proxy-admin",
+          "status": "partial"
+        }
+      ],
+      "omissions": {
+        "items": 0,
+        "replicas": 0,
+        "collectors": 0,
+        "installs": 0,
+        "workloadNamespaces": 0,
+        "outsideBound": 0,
+        "discoverySelectors": 0,
+        "discoveryUnwatched": 0,
+        "truncated": false
+      },
+      "memberLimit": {
+        "limit": 200000,
+        "refused": 0
+      },
+      "finalization": "complete",
+      "metadata": [
+        {
+          "name": "manifest.json",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "errors.txt",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "redactions.json",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "run.log",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        }
+      ]
+    },
+    "recorded": {
+      "usable": true,
+      "producer": {
+        "kgwctl": "v0.1.0",
+        "snellius": "v0.9.0"
+      },
+      "generatedAt": "2026-12-01T15:19:16.003698Z",
+      "incomplete": false,
+      "counts": {
+        "error": 0,
+        "warning": 0,
+        "info": 0
+      },
+      "check": {
+        "context": "ctx-0",
+        "generatedAt": "2026-12-01T15:19:16.003698Z",
+        "installs": [
+          {
+            "install": {
+              "id": "kgateway-system.kgateway",
+              "namespace": "kgateway-system",
+              "name": "kgateway",
+              "version": "2.5.0"
+            },
+            "state": "unknown",
+            "counts": {
+              "error": 0,
+              "warning": 0,
+              "info": 0
+            },
+            "findings": [],
+            "groups": [],
+            "checks": [
+              {
+                "name": "backend endpoints",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "backend status",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "cluster access",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "computed views",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "controller pods",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "controller scope",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "gateway ownership",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "gateway proxies",
+                "ok": false,
+                "pending": true,
+                "unavailable": "",
+                "error": "1 proxy not found yet",
+                "hold": {
+                  "until": "2026-12-01T15:20:15.001421Z",
+                  "count": 1,
+                  "reason": "Waiting for proxy deployments to appear"
+                }
+              },
+              {
+                "name": "probe failures",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "process restarts",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "proxy config warming",
+                "ok": false,
+                "pending": false,
+                "unavailable": "not-observed",
+                "error": "1 of 1 Gateways have no proxy stats."
+              },
+              {
+                "name": "proxy connection",
+                "ok": false,
+                "pending": false,
+                "unavailable": "not-observed",
+                "error": "1 of 1 Gateways have no proxy stats."
+              },
+              {
+                "name": "resource status",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "scope matches controller",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "served kinds",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "status progress",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "stuck rollouts",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "version skew",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "watched namespaces",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "withheld config",
+                "ok": false,
+                "pending": false,
+                "unavailable": "not-on-version"
+              },
+              {
+                "name": "xDS rejects",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              }
+            ]
+          }
+        ],
+        "producer": {
+          "kgwctl": "v0.1.0",
+          "snellius": "v0.9.0"
+        }
+      }
+    },
+    "proxies": [
+      {
+        "namespace": "kgateway-system",
+        "pod": "http-a",
+        "uid": "60af7eba-20c5-42aa-9304-4ff49a8601ac",
+        "owner": "kgateway-system/http",
+        "usable": false,
+        "reason": "not committed",
+        "listeners": [],
+        "routes": "unknown",
+        "convergence": "unknown",
+        "endpoints": "unknown"
+      }
+    ],
+    "notEvaluated": [
+      "offline-checks",
+      "logs",
+      "stats",
+      "metrics",
+      "proxy-admin"
+    ]
+  }
+}

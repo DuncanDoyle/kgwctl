@@ -1,0 +1,119 @@
+{
+  "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
+  "kind": "BundleAnalysis",
+  "item": {
+    "bundle": {
+      "format": 1,
+      "capture": {},
+      "scope": {
+        "allControllers": false,
+        "noEndpoints": false
+      },
+      "unknown": [
+        "producer",
+        "capture.start",
+        "capture.end"
+      ]
+    },
+    "coverage": {
+      "verdict": "incomplete",
+      "gaps": [
+        {
+          "kind": "records",
+          "reason": "status not ok",
+          "count": 2
+        },
+        {
+          "kind": "manifest",
+          "subject": "items",
+          "reason": "cut",
+          "count": 1
+        },
+        {
+          "kind": "manifest",
+          "subject": "memberLimit",
+          "reason": "refused",
+          "count": 2
+        },
+        {
+          "kind": "check-report",
+          "subject": "check/check.json",
+          "reason": "no record"
+        }
+      ],
+      "items": [
+        {
+          "path": "x/a.txt",
+          "status": "dropped",
+          "reason": "member limit"
+        },
+        {
+          "path": "x/b.txt",
+          "status": "dropped",
+          "reason": "member limit"
+        }
+      ],
+      "collectors": [],
+      "omissions": {
+        "items": 1,
+        "replicas": 0,
+        "collectors": 0,
+        "installs": 0,
+        "workloadNamespaces": 0,
+        "outsideBound": 0,
+        "discoverySelectors": 0,
+        "discoveryUnwatched": 0,
+        "truncated": false
+      },
+      "memberLimit": {
+        "limit": 200000,
+        "refused": 2
+      },
+      "finalization": "complete",
+      "metadata": [
+        {
+          "name": "manifest.json",
+          "present": true,
+          "valid": true,
+          "clipped": true
+        },
+        {
+          "name": "errors.txt",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "redactions.json",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "run.log",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        }
+      ]
+    },
+    "recorded": {
+      "usable": false,
+      "reason": "no record",
+      "incomplete": false,
+      "counts": {
+        "error": 0,
+        "warning": 0,
+        "info": 0
+      }
+    },
+    "proxies": [],
+    "notEvaluated": [
+      "offline-checks",
+      "logs",
+      "stats",
+      "metrics",
+      "proxy-admin"
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+BUNDLE
+  Format:                1
+  Written by:            kgwctl v0.1.0 (commit a1b2c3d)
+  Captured:              2026-01-02 03:04:05 to 2026-01-02 03:04:05 UTC
+  Namespace:             all namespaces
+  Controllers:           the selected installs
+  Endpoints:             captured
+  Installs:              kgateway-system/kgateway (detected, discovery all)
+  Workload namespaces:   default, kgateway-system
+  Outside the -n bound:  none
+
+COVERAGE: incomplete, 5 gaps
+  Gaps:
+    records                         status not ok (7)
+    collector version               partial
+    collector logs                  partial
+    collector proxy-admin           partial
+    replica kgateway-system/http-a  not committed
+  Items not used as evidence: 7
+    proxies/kgateway-system/http-a/server_info.json                        denied  403 Forbidden (Forbidden)
+    controller/kgateway-system/kgateway-7d9f8b6c5-abcde/logs/kgateway.log  denied  403 Forbidden (Forbidden)
+    proxies/kgateway-system/http-a/logs/kgateway-proxy.log                 denied  403 Forbidden (Forbidden)
+    proxies/kgateway-system/http-a/certs.json                              denied  403 Forbidden (Forbidden)
+    proxies/kgateway-system/http-a/clusters.txt                            denied  403 Forbidden (Forbidden)
+    proxies/kgateway-system/http-a/config_dump.json                        denied  403 Forbidden (Forbidden)
+    proxies/kgateway-system/http-a/stats.txt                               denied  403 Forbidden (Forbidden)
+  Collectors:
+    resources           ok
+    workloads           ok
+    install             ok
+    version             partial
+    api                 ok
+    check               ok
+    logs                partial
+    controller-metrics  ok
+    proxy-metrics       ok
+    proxy-admin         partial
+  Manifest cuts:          none
+  Member limit:           200000, 0 refused
+  Finalization:           complete
+  Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
+  Exclusions (not gaps):  none
+
+FINDINGS RECORDED AT CAPTURE
+  Check report: checked 2026-12-01 15:18:54 UTC · kgwctl v0.1.0 · Snellius v0.9.0
+  0 errors, 0 warnings, 0 info
+  No recorded findings.
+
+PROXIES (1)
+  kgateway-system/http-a  owner kgateway-system/http  uid 099c41b0-799c-4308-a508-c05469fb6b53
+    Config dump: not usable (not committed)
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+
+NOT EVALUATED BY THIS VERSION
+  offline-checks, logs, stats, metrics, proxy-admin
+  Shown in coverage when not ok; never decides a finding.
+
+No findings; coverage incomplete (5 gaps).

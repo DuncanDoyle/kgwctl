@@ -1,0 +1,75 @@
+item:
+  bundle:
+    capture: {}
+    format: 1
+    scope:
+      allControllers: false
+      namespace: default
+      noEndpoints: false
+      outsideBound:
+      - backend
+      outsideBoundOmitted: 3
+    unknown:
+    - producer
+    - capture.start
+    - capture.end
+  coverage:
+    collectors: []
+    finalization: complete
+    gaps:
+    - count: 3
+      kind: manifest
+      reason: cut
+      subject: outsideBound
+    - kind: check-report
+      reason: no record
+      subject: check/check.json
+    items: []
+    memberLimit:
+      limit: 200000
+      refused: 0
+    metadata:
+    - clipped: true
+      name: manifest.json
+      present: true
+      valid: true
+    - clipped: false
+      name: errors.txt
+      present: true
+      valid: true
+    - clipped: false
+      name: redactions.json
+      present: true
+      valid: true
+    - clipped: false
+      name: run.log
+      present: true
+      valid: true
+    omissions:
+      collectors: 0
+      discoverySelectors: 0
+      discoveryUnwatched: 0
+      installs: 0
+      items: 0
+      outsideBound: 3
+      replicas: 0
+      truncated: false
+      workloadNamespaces: 0
+    verdict: incomplete
+  notEvaluated:
+  - offline-checks
+  - logs
+  - stats
+  - metrics
+  - proxy-admin
+  proxies: []
+  recorded:
+    counts:
+      error: 0
+      info: 0
+      warning: 0
+    incomplete: false
+    reason: no record
+    usable: false
+kind: BundleAnalysis
+schemaVersion: kgwctl.kgateway.dev/v1alpha2

@@ -1,0 +1,37 @@
+BUNDLE
+  Format:                1
+  Written by:            unknown
+  Captured:              unknown to unknown UTC
+  Namespace:             all namespaces
+  Controllers:           the selected installs
+  Endpoints:             captured
+  Installs:              none
+  Workload namespaces:   all
+  Outside the -n bound:  none
+  Not recorded:          producer, capture.start, capture.end
+
+COVERAGE: incomplete, 3 gaps
+  Gaps:
+    unusable                       not evidence (1)
+    manifest memberLimit           not recorded
+    check-report check/check.json  no record
+  Items not used as evidence: 1
+    cluster/version.json  ok  payload did not decode within the limits: nesting too deep: JSON deeper than 128
+  Collectors: none recorded
+  Manifest cuts:          none
+  Member limit:           not recorded
+  Finalization:           complete
+  Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
+  Exclusions (not gaps):  none
+
+FINDINGS RECORDED AT CAPTURE
+  The check report is not usable (no record); no recorded finding is shown.
+
+PROXIES (0)
+  No proxy replica in the inventory. Coverage shows whether the inventory is complete.
+
+NOT EVALUATED BY THIS VERSION
+  offline-checks, logs, stats, metrics, proxy-admin
+  Shown in coverage when not ok; never decides a finding.
+
+No findings; coverage incomplete (3 gaps).

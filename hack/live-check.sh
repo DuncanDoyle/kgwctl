@@ -10,6 +10,8 @@
 #   hack/live-check.sh goldens-check       rerun the goldens' content (no credential material) and shape checks; offline
 #   hack/live-check.sh bundle              plant canaries in namespace kgwctl-canary, run kgwctl bundle as admin and
 #                                          as reader only, scan both archives and check captures and grant lines
+#   hack/live-check.sh bundle-analyze      capture a bundle as admin and as reader only, run bundle analyze
+#                                          offline on each, check the header, proxies and coverage verdict
 #
 # verify also runs `check`, with two scenarios as admin: controller down, route to a missing Service.
 # Env: KUBECONFIG_FILE (admin kubeconfig, default hack/live/out/admin.kubeconfig),
@@ -1198,6 +1200,68 @@ bundle() {
   log "bundle passed; outputs in $dir"
 }
 
+# analyze_run <name> <archive> <format>: bundle analyze offline with no usable kubeconfig; sets code.
+analyze_run() {
+  code=0
+  env KUBECONFIG=/nonexistent "$OUT/kgwctl" bundle analyze "$2" -o "$3" \
+    >"$dir/$1.analyze.$3" 2>"$dir/$1.analyze.$3.stderr" || code=$?
+}
+
+# Captures a bundle as admin and as reader only, analyzes both offline, and checks the header,
+# the proxies section and the coverage verdict.
+bundle_analyze() {
+  local dir="$OUT/bundle-analyze" failed=0 code=0 want got j name kc s
+  build
+  mkdir -p "$dir"
+  k apply -f "$ROOT/docs/rbac.yaml" >/dev/null
+  write_reader_kubeconfig
+  pods_ready "$KGW_NS" app.kubernetes.io/name=kgateway
+  want="$(running_pods -A -l gateway.networking.k8s.io/gateway-name)"
+  [ -n "$want" ] || { log "FAIL bundle-analyze: no running proxy Pods"; exit 1; }
+  for name in admin reader; do
+    kc="$KUBECONFIG_FILE"
+    [ "$name" = reader ] && kc="$OUT/reader.kubeconfig"
+    rm -f "$dir/$name.tar.gz"
+    "$OUT/kgwctl" --kubeconfig "$kc" --context "$CONTEXT" bundle -o "$dir/$name.tar.gz" \
+      >/dev/null 2>"$dir/$name.bundle.stderr" || { log "FAIL bundle as $name"; failed=1; continue; }
+
+    analyze_run "$name" "$dir/$name.tar.gz" json
+    j="$dir/$name.analyze.json"
+    log "analyze $name: exit $code, verdict $(jq -r '.item.coverage.verdict' "$j" 2>/dev/null)"
+    jq -e '.kind == "BundleAnalysis" and .item.bundle.format == 1 and (.item.bundle.producer.version // "") != ""
+      and (.item.coverage.verdict | IN("complete", "incomplete"))' "$j" >/dev/null ||
+      { log "FAIL analyze $name: no BundleAnalysis envelope with format 1, a producer and a verdict"; failed=1; continue; }
+    got="$(jq -r '.item.proxies[] | "\(.namespace)/\(.pod)"' "$j" | sort)"
+    [ "$got" = "$want" ] || { log "FAIL analyze $name: proxies differ from the running proxy Pods"; failed=1; }
+    jq -e 'all(.item.proxies[]; .routes == "unknown" and .convergence == "unknown")' "$j" >/dev/null ||
+      { log "FAIL analyze $name: a proxy has routes or convergence other than unknown"; failed=1; }
+    if [ "$name" = admin ]; then
+      # Every dump is usable and shows at least one listener.
+      jq -e 'all(.item.proxies[]; .usable and (.listeners | length > 0))' "$j" >/dev/null ||
+        { log "FAIL analyze admin: a proxy has no usable dump or no listener"; failed=1; }
+    else
+      # Port-forward is denied: no dump is usable and the verdict is incomplete (Review Focus 3).
+      jq -e '.item.coverage.verdict == "incomplete" and all(.item.proxies[]; .usable | not)' "$j" >/dev/null ||
+        { log "FAIL analyze reader: want an incomplete verdict and no usable dump"; failed=1; }
+      [ "$code" -ne 0 ] || { log "FAIL analyze reader: exit 0"; failed=1; }
+    fi
+    # Exit 2 without a finding always comes with an incomplete verdict.
+    [ "$code" -ne 2 ] || [ "$(jq -r '.item.coverage.verdict' "$j")" = incomplete ] ||
+      { log "FAIL analyze $name: exit 2 with a complete verdict"; failed=1; }
+
+    analyze_run "$name" "$dir/$name.tar.gz" text
+    for s in BUNDLE COVERAGE "FINDINGS RECORDED AT CAPTURE" PROXIES "NOT EVALUATED BY THIS VERSION"; do
+      grep -q "^$s" "$dir/$name.analyze.text" || { log "FAIL analyze $name: no $s section"; failed=1; }
+    done
+    # stdin gives the same report as the path.
+    env KUBECONFIG=/nonexistent "$OUT/kgwctl" bundle analyze - -o json <"$dir/$name.tar.gz" \
+      >"$dir/$name.analyze.stdin.json" 2>/dev/null || true
+    cmp -s "$j" "$dir/$name.analyze.stdin.json" || { log "FAIL analyze $name: stdin and path differ"; failed=1; }
+  done
+  [ "$failed" -eq 0 ] || { log "bundle-analyze failed; outputs in $dir"; exit 1; }
+  log "bundle-analyze passed; outputs in $dir"
+}
+
 case "${1:-}" in
   setup) setup ;;
   verify) shift; verify "$@" ;;
@@ -1206,5 +1270,6 @@ case "${1:-}" in
   goldens) goldens ;;
   goldens-check) goldens_check ;;
   bundle) bundle ;;
-  *) echo "usage: $0 setup | verify <kubeconfig> | proxy | routes | goldens | goldens-check | bundle" >&2; exit 2 ;;
+  bundle-analyze) bundle_analyze ;;
+  *) echo "usage: $0 setup | verify <kubeconfig> | proxy | routes | goldens | goldens-check | bundle | bundle-analyze" >&2; exit 2 ;;
 esac

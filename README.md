@@ -278,6 +278,38 @@ The archive root holds `manifest.json` (per-item status), `errors.txt`, `redacti
 grant: get pods/log in namespace kgateway-system: see the kgwctl-bundle-logs Role in docs/rbac.yaml
 ```
 
+### `bundle analyze <archive>|-`
+
+Reads a support bundle offline and reports what it holds. It makes no Kubernetes API request and needs no kubeconfig. `-` reads the archive from stdin.
+
+```sh
+kgwctl bundle analyze bundle.tar.gz
+kgwctl bundle analyze - -o json < bundle.tar.gz
+```
+
+The archive is read in memory and never extracted. A link, a `..` path, a second root, a duplicate member, a member over its cap, trailing data or an invalid manifest makes it unreadable. `--max-size` (default `1Gi`) caps the uncompressed size. Bundles of kgwctl `v0.1.x` are read as format 0, and the report lists the inputs that format lacks.
+
+The text report has five sections:
+
+1. **Bundle**: the format, the kgwctl build that wrote it, the capture times and the scope, with `--no-endpoints`.
+2. **Coverage**: the verdict and its gaps, the items not used as evidence, collectors, manifest cuts, the member limit, format metadata and scope exclusions.
+3. **Findings recorded at capture**: the check report saved in the bundle, as written, with its check time and producer versions.
+4. **Proxies**: per proxy replica, whether its config dump is usable, and each listener's state with Envoy's own error details. Routes and convergence with the controller always read `unknown`: redaction can make different names match, so route joins are never decided from a bundle.
+5. **Not evaluated by this version**: logs, stats, metrics, other Envoy admin output and offline checks. Coverage shows them, and they never decide a finding.
+
+The gap rule is conservative. A gap is any record that is not `ok`, including collectors left out with `--skip`. A cut or placeholder manifest is a gap. So is a check report that is missing, unusable or `incomplete`, or a proxy replica without complete listener evidence. Scope exclusions are not gaps.
+
+Exit codes, first match wins:
+
+| Exit | When |
+|---|---|
+| `2` | The archive can't be read, or its format is newer than this kgwctl supports. Stdout stays empty. |
+| `1` | A recorded finding of severity warning or error, or a listener with Envoy error details (rejected, or any state with `error_state`). Info findings don't count. A gap beside a finding still gives `1`. |
+| `2` | At least one gap. |
+| `0` | No finding and no gap. |
+
+So `0` is rare and strong: every record is `ok` and the manifest is whole. With `-o json|yaml`, a readable archive prints one `BundleAnalysis` envelope for every exit code. Scripts read `coverage.verdict` and `coverage.gaps` from it.
+
 ## Global flags
 
 | Flag | Meaning |
@@ -292,7 +324,7 @@ grant: get pods/log in namespace kgateway-system: see the kgwctl-bundle-logs Rol
 
 ## Output and exit codes
 
-`get`, `describe` and `version` exit `0` on success and `1` on any error. `check` exits `0` when clean, `1` for problems and `2` when it could not check something. `proxy dump`, `proxy routes` and `bundle` exit `0` or `2`. Data goes to stdout; errors and warnings go to stderr. With `-o json|yaml`, `describe`, `version`, `check` and `proxy routes` print a versioned envelope, documented in [`docs/output.md`](docs/output.md); `get` prints a plain Kubernetes `List`. Tables and text layouts are not a stable interface.
+`get`, `describe` and `version` exit `0` on success and `1` on any error. `check` exits `0` when clean, `1` for problems and `2` when it could not check something. `proxy dump`, `proxy routes` and `bundle` exit `0` or `2`. `bundle analyze` exits `0`, `1` for a finding, or `2` for a gap or an unreadable archive. Data goes to stdout; errors and warnings go to stderr. With `-o json|yaml`, `describe`, `version`, `check`, `proxy routes` and `bundle analyze` print a versioned envelope, documented in [`docs/output.md`](docs/output.md); `get` prints a plain Kubernetes `List`. Tables and text layouts are not a stable interface.
 
 ## Permissions
 

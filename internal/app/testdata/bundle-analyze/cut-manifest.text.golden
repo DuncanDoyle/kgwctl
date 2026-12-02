@@ -1,0 +1,73 @@
+BUNDLE
+  Format:                1
+  Written by:            kgwctl v0.1.0 (commit a1b2c3d)
+  Captured:              2026-01-02 03:04:05 to 2026-01-02 03:04:05 UTC
+  Namespace:             all namespaces
+  Controllers:           the selected installs
+  Endpoints:             captured
+  Installs:              kgateway-system/kgateway (detected, discovery all)
+  Workload namespaces:   default, kgateway-system
+  Outside the -n bound:  none
+
+COVERAGE: incomplete, 3 gaps
+  Gaps:
+    records                status not ok (4096)
+    collector error-items  partial
+    manifest items         cut (4)
+  Items not used as evidence: 4096
+    x/item-00000.txt  failed  failed
+    x/item-00001.txt  failed  failed
+    x/item-00002.txt  failed  failed
+    x/item-00003.txt  failed  failed
+    x/item-00004.txt  failed  failed
+    x/item-00005.txt  failed  failed
+    x/item-00006.txt  failed  failed
+    x/item-00007.txt  failed  failed
+    x/item-00008.txt  failed  failed
+    x/item-00009.txt  failed  failed
+    x/item-00010.txt  failed  failed
+    x/item-00011.txt  failed  failed
+    x/item-00012.txt  failed  failed
+    x/item-00013.txt  failed  failed
+    x/item-00014.txt  failed  failed
+    x/item-00015.txt  failed  failed
+    x/item-00016.txt  failed  failed
+    x/item-00017.txt  failed  failed
+    x/item-00018.txt  failed  failed
+    x/item-00019.txt  failed  failed
+    ... and 4076 more; -o json lists all
+  Collectors:
+    resources           ok
+    workloads           ok
+    install             ok
+    version             ok
+    api                 ok
+    check               ok
+    logs                ok
+    controller-metrics  ok
+    proxy-metrics       ok
+    proxy-admin         ok
+    error-items         partial
+  Manifest cuts:          items 4
+  Member limit:           200000, 0 refused
+  Finalization:           complete
+  Format metadata:        manifest.json clipped, errors.txt ok, redactions.json ok, run.log ok
+  Exclusions (not gaps):  none
+
+FINDINGS RECORDED AT CAPTURE
+  Check report: checked 2026-12-01 15:19:25 UTC · kgwctl v0.1.0 · Snellius v0.9.0
+  0 errors, 0 warnings, 0 info
+  No recorded findings.
+
+PROXIES (1)
+  kgateway-system/http-a  owner kgateway-system/http  uid 2b55bd0f-d5b3-48a4-a8e6-e4f4386532bf
+    Config dump: usable · endpoints captured
+    Listener evidence: complete · used section 0, last 0
+    L0  listener~8080  active  last updated 2026-01-02T03:04:00Z
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+
+NOT EVALUATED BY THIS VERSION
+  offline-checks, logs, stats, metrics, proxy-admin
+  Shown in coverage when not ok; never decides a finding.
+
+No findings; coverage incomplete (3 gaps).

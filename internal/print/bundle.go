@@ -1,0 +1,444 @@
+package print
+
+import (
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
+)
+
+// maxListed caps the rows of one coverage list in text; JSON lists all.
+const maxListed = 20
+
+// routesUnknown says why route joins are never decided from a bundle (design §6.4).
+const routesUnknown = "route joins are not decided from a bundle: redaction can make different names match"
+
+// BundleAnalysisText writes the text view of a bundle analysis (design §6.2):
+// Bundle, Coverage, Findings recorded at capture, Proxies and Not evaluated,
+// each saying when it is empty, then a summary line.
+func BundleAnalysisText(w io.Writer, a bundleview.Analysis) error {
+	b := &strings.Builder{}
+	writeBundleHeader(b, a.Bundle)
+	writeCoverage(b, a.Coverage)
+	writeRecorded(b, a.Recorded)
+	writeProxies(b, a.Proxies)
+	b.WriteString("\nNOT EVALUATED BY THIS VERSION\n")
+	if len(a.NotEvaluated) == 0 {
+		b.WriteString("  Nothing.\n")
+	} else {
+		b.WriteString("  " + cleanJoin(a.NotEvaluated) + "\n")
+		b.WriteString("  Shown in coverage when not ok; never decides a finding.\n")
+	}
+	b.WriteString("\n" + analysisSummary(a) + "\n")
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func writeBundleHeader(b *strings.Builder, h bundleview.Header) {
+	b.WriteString("BUNDLE\n")
+	rows := [][]string{{"Format:", strconv.Itoa(h.Format)}}
+	written := "unknown"
+	if p := h.Producer; p != (bundleview.Producer{}) {
+		written = "kgwctl " + version(clean(p.Version))
+		var extra []string
+		if p.Commit != "" {
+			extra = append(extra, "commit "+clean(p.Commit))
+		}
+		if p.Date != "" {
+			extra = append(extra, "built "+clean(p.Date))
+		}
+		if len(extra) > 0 {
+			written += " (" + strings.Join(extra, ", ") + ")"
+		}
+	}
+	rows = append(rows, []string{"Written by:", written})
+	start, end := "unknown", "unknown"
+	if !h.Capture.Start.IsZero() {
+		start = stamp(h.Capture.Start)
+	}
+	if !h.Capture.End.IsZero() {
+		end = stamp(h.Capture.End)
+	}
+	rows = append(rows, []string{"Captured:", start + " to " + end + " UTC"})
+
+	s := h.Scope
+	unknown := map[string]bool{}
+	for _, f := range s.Unknown {
+		unknown[f] = true
+	}
+	ns := "all namespaces"
+	switch {
+	case unknown["namespace"]:
+		ns = "unknown"
+	case s.Namespace != "":
+		ns = clean(s.Namespace) + " (-n)"
+	}
+	rows = append(rows, []string{"Namespace:", ns})
+	rows = append(rows, []string{"Controllers:", boolText(s.AllControllers, "all (--all-controllers)", "the selected installs")})
+	rows = append(rows, []string{"Endpoints:", boolText(s.NoEndpoints, "left out (--no-endpoints)", "captured")})
+	installs := "none"
+	switch {
+	case unknown["installs"]:
+		installs = "unknown"
+	case len(s.Installs) > 0:
+		var parts []string
+		for _, in := range s.Installs {
+			p := clean(in.Namespace) + "/" + clean(in.Deployment)
+			var attrs []string
+			if in.Chosen != "" {
+				attrs = append(attrs, clean(in.Chosen))
+			}
+			if in.Discovery != "" {
+				attrs = append(attrs, "discovery "+clean(in.Discovery))
+			}
+			if len(attrs) > 0 {
+				p += " (" + strings.Join(attrs, ", ") + ")"
+			}
+			parts = append(parts, p)
+		}
+		installs = strings.Join(parts, ", ")
+	}
+	rows = append(rows, []string{"Installs:", installs + omitted(s.InstallsOmitted)})
+	wl := "all"
+	switch {
+	case unknown["workloadNamespaces"]:
+		wl = "unknown"
+	case len(s.WorkloadNamespaces) > 0:
+		wl = cleanJoin(s.WorkloadNamespaces)
+	}
+	rows = append(rows, []string{"Workload namespaces:", wl + omitted(s.WorkloadNamespacesOmitted)})
+	ob := "none"
+	switch {
+	case unknown["outsideBound"]:
+		ob = "unknown"
+	case len(s.OutsideBound) > 0:
+		ob = cleanJoin(s.OutsideBound) + omitted(s.OutsideBoundOmitted) + " (not collected; a scope exclusion, not a gap)"
+	}
+	rows = append(rows, []string{"Outside the -n bound:", ob})
+	if len(h.Unknown) > 0 {
+		rows = append(rows, []string{"Not recorded:", cleanJoin(h.Unknown)})
+	}
+	table(b, "  ", rows)
+}
+
+// boolText words a recorded flag; nil is unknown.
+func boolText(v *bool, yes, no string) string {
+	switch {
+	case v == nil:
+		return "unknown"
+	case *v:
+		return yes
+	}
+	return no
+}
+
+func omitted(n int) string {
+	if n > 0 {
+		return fmt.Sprintf(" and %d more not listed", n)
+	}
+	return ""
+}
+
+func writeCoverage(b *strings.Builder, c bundleview.Coverage) {
+	if len(c.Gaps) == 0 {
+		fmt.Fprintf(b, "\nCOVERAGE: %s\n  No gaps.\n", clean(c.Verdict))
+	} else {
+		fmt.Fprintf(b, "\nCOVERAGE: %s, %d %s\n", clean(c.Verdict), len(c.Gaps), plural(len(c.Gaps), "gap", "gaps"))
+		b.WriteString("  Gaps:\n")
+		var rows [][]string
+		for _, g := range c.Gaps {
+			subject := string(g.Kind)
+			if g.Subject != "" {
+				subject += " " + clean(g.Subject)
+			}
+			reason := clean(g.Reason)
+			if g.Count > 0 {
+				reason += fmt.Sprintf(" (%d)", g.Count)
+			}
+			rows = append(rows, []string{subject, reason})
+		}
+		table(b, "    ", rows)
+	}
+
+	fmt.Fprintf(b, "  Items not used as evidence: %s\n", countOrNone(len(c.Items)))
+	var rows [][]string
+	for i, it := range c.Items {
+		if i == maxListed {
+			break
+		}
+		why := firstNonEmpty(it.Evidence, it.Reason)
+		if it.Evidence != "" && it.Error != "" {
+			why += ": " + it.Error
+		}
+		row := []string{clean(it.Path), clean(it.Status)}
+		if why != "" {
+			row = append(row, clean(why))
+		}
+		rows = append(rows, row)
+	}
+	table(b, "    ", rows)
+	more(b, len(c.Items))
+
+	if len(c.Unlisted) > 0 {
+		fmt.Fprintf(b, "  Unlisted members (not evidence): %d\n", len(c.Unlisted))
+		for i, u := range c.Unlisted {
+			if i == maxListed {
+				break
+			}
+			b.WriteString("    " + clean(u) + "\n")
+		}
+		more(b, len(c.Unlisted))
+	}
+
+	if len(c.Collectors) == 0 {
+		b.WriteString("  Collectors: none recorded\n")
+	} else {
+		b.WriteString("  Collectors:\n")
+		rows = nil
+		for _, col := range c.Collectors {
+			row := []string{clean(col.Name), clean(col.Status)}
+			var notes []string
+			if col.Reason != "" {
+				notes = append(notes, "reason "+clean(col.Reason))
+			}
+			if col.Error != "" {
+				notes = append(notes, clean(col.Error))
+			}
+			if col.Late > 0 {
+				notes = append(notes, fmt.Sprintf("%d late", col.Late))
+			}
+			if len(notes) > 0 {
+				row = append(row, strings.Join(notes, "; "))
+			}
+			rows = append(rows, row)
+		}
+		table(b, "    ", rows)
+	}
+
+	o := c.Omissions
+	var cuts []string
+	for _, n := range []struct {
+		name  string
+		count int
+	}{
+		{"items", o.Items}, {"replicas", o.Replicas}, {"collectors", o.Collectors}, {"installs", o.Installs},
+		{"workload namespaces", o.WorkloadNamespaces}, {"outside-bound namespaces", o.OutsideBound},
+		{"discovery selectors", o.DiscoverySelectors}, {"unwatched namespaces", o.DiscoveryUnwatched},
+	} {
+		if n.count > 0 {
+			cuts = append(cuts, fmt.Sprintf("%s %d", n.name, n.count))
+		}
+	}
+	if o.Truncated {
+		cuts = append(cuts, "minimal or placeholder manifest")
+	}
+	rows = [][]string{{"Manifest cuts:", firstNonEmpty(strings.Join(cuts, ", "), "none")}}
+	ml := "not recorded"
+	if c.MemberLimit != nil {
+		ml = fmt.Sprintf("%d, %d refused", c.MemberLimit.Limit, c.MemberLimit.Refused)
+	}
+	rows = append(rows, []string{"Member limit:", ml})
+	rows = append(rows, []string{"Finalization:", firstNonEmpty(clean(c.Finalization), "not recorded")})
+	var meta []string
+	for _, m := range c.Metadata {
+		state := "ok"
+		switch {
+		case !m.Present:
+			state = "missing"
+		case !m.Valid:
+			state = "invalid"
+		case m.Clipped:
+			state = "clipped"
+		}
+		meta = append(meta, clean(m.Name)+" "+state)
+	}
+	rows = append(rows, []string{"Format metadata:", strings.Join(meta, ", ")})
+	var excl []string
+	for _, e := range c.Exclusions {
+		excl = append(excl, fmt.Sprintf("%s %s %d", clean(e.Kind), clean(e.Reason), e.Count))
+	}
+	rows = append(rows, []string{"Exclusions (not gaps):", firstNonEmpty(strings.Join(excl, ", "), "none")})
+	if len(c.Missing) > 0 {
+		rows = append(rows, []string{"Missing inputs (format 0):", cleanJoin(c.Missing)})
+	}
+	table(b, "  ", rows)
+}
+
+func countOrNone(n int) string {
+	if n == 0 {
+		return "none"
+	}
+	return strconv.Itoa(n)
+}
+
+// more notes the rows a capped list leaves out.
+func more(b *strings.Builder, n int) {
+	if n > maxListed {
+		fmt.Fprintf(b, "    ... and %d more; -o json lists all\n", n-maxListed)
+	}
+}
+
+func writeRecorded(b *strings.Builder, r bundleview.Recorded) {
+	b.WriteString("\nFINDINGS RECORDED AT CAPTURE\n")
+	if !r.Usable {
+		why := clean(r.Reason)
+		if r.Error != "" {
+			why += ": " + clean(r.Error)
+		}
+		fmt.Fprintf(b, "  The check report is not usable (%s); no recorded finding is shown.\n", why)
+		return
+	}
+	var head []string
+	if !r.GeneratedAt.IsZero() {
+		head = append(head, "checked "+stamp(r.GeneratedAt)+" UTC")
+	}
+	if p := r.Producer; p != nil {
+		head = append(head, "kgwctl "+version(clean(p.Kgwctl)))
+		if p.Snellius != "" {
+			head = append(head, "Snellius "+version(clean(p.Snellius)))
+		}
+	} else {
+		head = append(head, "producer not recorded")
+	}
+	if r.Incomplete {
+		head = append(head, "incomplete inputs")
+	}
+	b.WriteString("  Check report: " + strings.Join(head, " · ") + "\n")
+	fmt.Fprintf(b, "  %d %s, %d %s, %d info\n", r.Counts.Error, plural(r.Counts.Error, "error", "errors"),
+		r.Counts.Warning, plural(r.Counts.Warning, "warning", "warnings"), r.Counts.Info)
+	n := 0
+	for _, in := range r.Installs {
+		n += len(in.Findings)
+	}
+	if n == 0 {
+		b.WriteString("  No recorded findings.\n")
+		return
+	}
+	for _, in := range r.Installs {
+		if len(in.Findings) == 0 {
+			continue
+		}
+		fmt.Fprintf(b, "  Install %s/%s · state: %s\n", clean(in.Namespace), clean(in.Name), clean(in.State))
+		var rows [][]string
+		for _, f := range in.Findings {
+			res := ""
+			if f.Resource != nil {
+				res = clean(f.Resource.Kind) + " " + clean(f.Resource.Namespace)
+				if f.Resource.Namespace != "" {
+					res += "/"
+				}
+				res += clean(f.Resource.Name)
+			}
+			rows = append(rows, []string{clean(f.Severity), clean(f.Code), res, clean(f.Message)})
+		}
+		table(b, "    ", rows)
+	}
+}
+
+func writeProxies(b *strings.Builder, ps []bundleview.Proxy) {
+	fmt.Fprintf(b, "\nPROXIES (%d)\n", len(ps))
+	if len(ps) == 0 {
+		b.WriteString("  No proxy replica in the inventory. Coverage shows whether the inventory is complete.\n")
+		return
+	}
+	for _, p := range ps {
+		head := "  " + clean(p.Namespace) + "/" + clean(p.Pod)
+		if p.Owner != "" {
+			head += "  owner " + clean(p.Owner)
+		}
+		if p.UID != "" {
+			head += "  uid " + clean(p.UID)
+		}
+		b.WriteString(head + "\n")
+		if !p.Usable {
+			why := clean(p.Reason)
+			if p.Error != "" {
+				why += ": " + clean(p.Error)
+			}
+			fmt.Fprintf(b, "    Config dump: not usable (%s)\n", why)
+		} else {
+			fmt.Fprintf(b, "    Config dump: usable · endpoints %s\n", clean(p.Endpoints))
+			if s := p.Sections; s != nil {
+				ev := "complete"
+				switch {
+				case !s.Eligible:
+					ev = "not usable (" + clean(p.Reason) + ")"
+				case !s.Complete:
+					ev = "incomplete (" + clean(p.Reason) + ")"
+				}
+				fmt.Fprintf(b, "    Listener evidence: %s · used section %d, last %d\n", ev, s.Used, s.Last)
+			}
+			switch {
+			case len(p.Listeners) > 0:
+			case p.Sections != nil && p.Sections.Eligible:
+				b.WriteString("    The listeners section is empty.\n")
+			default:
+				b.WriteString("    No listener evidence.\n")
+			}
+			for _, l := range p.Listeners {
+				line := []string{clean(l.ID), clean(l.Name), clean(l.Status)}
+				var flags []string
+				if l.Updating {
+					flags = append(flags, "updating")
+				}
+				if l.Draining {
+					flags = append(flags, "draining")
+				}
+				if l.LastUpdated != "" {
+					flags = append(flags, "last updated "+clean(l.LastUpdated))
+				}
+				if len(flags) > 0 {
+					line = append(line, strings.Join(flags, ", "))
+				}
+				b.WriteString("    " + strings.Join(line, "  ") + "\n")
+				if l.Error != nil {
+					e := "      Envoy error: " + clean(l.Error.Details)
+					if l.Error.LastAttempt != "" {
+						e += " (last attempt " + clean(l.Error.LastAttempt) + ")"
+					}
+					b.WriteString(e + "\n")
+				}
+			}
+		}
+		fmt.Fprintf(b, "    Routes: %s (%s) · Convergence: %s\n", clean(p.Routes), routesUnknown, clean(p.Convergence))
+	}
+}
+
+// analysisSummary is the closing line: the findings and the coverage verdict.
+func analysisSummary(a bundleview.Analysis) string {
+	recorded := 0
+	if a.Recorded.Usable {
+		recorded = a.Recorded.Counts.Error + a.Recorded.Counts.Warning
+	}
+	listeners := 0
+	for _, p := range a.Proxies {
+		for _, l := range p.Listeners {
+			if l.HasError() {
+				listeners++
+			}
+		}
+	}
+	var parts []string
+	if recorded > 0 {
+		parts = append(parts, fmt.Sprintf("%d recorded %s", recorded, plural(recorded, "finding", "findings")))
+	}
+	if listeners > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s with Envoy errors", listeners, plural(listeners, "listener", "listeners")))
+	}
+	findings := firstNonEmpty(strings.Join(parts, ", "), "No findings")
+	cov := "coverage complete"
+	if n := len(a.Coverage.Gaps); n > 0 {
+		cov = fmt.Sprintf("coverage incomplete (%d %s)", n, plural(n, "gap", "gaps"))
+	}
+	return findings + "; " + cov + "."
+}
+
+func cleanJoin(ss []string) string {
+	out := make([]string, len(ss))
+	for i, s := range ss {
+		out[i] = clean(s)
+	}
+	return strings.Join(out, ", ")
+}

@@ -1,0 +1,211 @@
+{
+  "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
+  "kind": "BundleAnalysis",
+  "item": {
+    "bundle": {
+      "format": 1,
+      "producer": {
+        "version": "v0.1.0",
+        "commit": "a1b2c3d"
+      },
+      "capture": {
+        "start": "2026-01-02T03:04:05Z",
+        "end": "2026-01-02T03:04:05Z"
+      },
+      "scope": {
+        "allControllers": false,
+        "noEndpoints": false,
+        "installs": [
+          {
+            "namespace": "kgateway-system",
+            "deployment": "kgateway",
+            "chosen": "detected",
+            "discovery": "all"
+          }
+        ],
+        "workloadNamespaces": [
+          "default",
+          "kgateway-system"
+        ]
+      }
+    },
+    "coverage": {
+      "verdict": "complete",
+      "gaps": [],
+      "items": [],
+      "collectors": [
+        {
+          "name": "resources",
+          "status": "ok"
+        },
+        {
+          "name": "workloads",
+          "status": "ok"
+        },
+        {
+          "name": "install",
+          "status": "ok"
+        },
+        {
+          "name": "version",
+          "status": "ok"
+        },
+        {
+          "name": "api",
+          "status": "ok"
+        },
+        {
+          "name": "check",
+          "status": "ok"
+        },
+        {
+          "name": "logs",
+          "status": "ok"
+        },
+        {
+          "name": "controller-metrics",
+          "status": "ok"
+        },
+        {
+          "name": "proxy-metrics",
+          "status": "ok"
+        },
+        {
+          "name": "proxy-admin",
+          "status": "ok"
+        }
+      ],
+      "omissions": {
+        "items": 0,
+        "replicas": 0,
+        "collectors": 0,
+        "installs": 0,
+        "workloadNamespaces": 0,
+        "outsideBound": 0,
+        "discoverySelectors": 0,
+        "discoveryUnwatched": 0,
+        "truncated": false
+      },
+      "memberLimit": {
+        "limit": 200000,
+        "refused": 0
+      },
+      "finalization": "complete",
+      "metadata": [
+        {
+          "name": "manifest.json",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "errors.txt",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "redactions.json",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "run.log",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        }
+      ]
+    },
+    "recorded": {
+      "usable": true,
+      "generatedAt": "2026-01-02T03:04:05Z",
+      "incomplete": false,
+      "counts": {
+        "error": 0,
+        "warning": 1,
+        "info": 1
+      },
+      "check": {
+        "generatedAt": "2026-01-02T03:04:05Z",
+        "installs": [
+          {
+            "install": {
+              "id": "kgateway-system.kgateway",
+              "namespace": "kgateway-system",
+              "name": "kgateway"
+            },
+            "state": "degraded",
+            "counts": {
+              "error": 0,
+              "warning": 1,
+              "info": 1
+            },
+            "findings": [
+              {
+                "id": "w1",
+                "code": "KGWUI-013",
+                "severity": "warning",
+                "resource": {
+                  "group": "gateway.networking.k8s.io",
+                  "kind": "HTTPRoute",
+                  "namespace": "default",
+                  "name": "example"
+                },
+                "message": "A warning finding."
+              },
+              {
+                "id": "i1",
+                "code": "KGWUI-021",
+                "severity": "info",
+                "resource": {
+                  "group": "gateway.networking.k8s.io",
+                  "kind": "Gateway",
+                  "namespace": "kgateway-system",
+                  "name": "http"
+                },
+                "message": "An info finding."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "proxies": [
+      {
+        "namespace": "kgateway-system",
+        "pod": "http-a",
+        "uid": "2a03702d-9769-4ab9-8e67-a8f74ca02c6d",
+        "owner": "kgateway-system/http",
+        "usable": true,
+        "sections": {
+          "used": 0,
+          "last": 0,
+          "decoded": true,
+          "skipped": 0,
+          "eligible": true,
+          "complete": true
+        },
+        "listeners": [
+          {
+            "id": "L0",
+            "name": "listener~8080",
+            "status": "active",
+            "lastUpdated": "2026-01-02T03:04:00Z"
+          }
+        ],
+        "routes": "unknown",
+        "convergence": "unknown",
+        "endpoints": "captured"
+      }
+    ],
+    "notEvaluated": [
+      "offline-checks",
+      "logs",
+      "stats",
+      "metrics",
+      "proxy-admin"
+    ]
+  }
+}

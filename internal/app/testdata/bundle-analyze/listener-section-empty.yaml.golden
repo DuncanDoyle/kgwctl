@@ -1,0 +1,223 @@
+item:
+  bundle:
+    capture:
+      end: "2026-01-02T03:04:05Z"
+      start: "2026-01-02T03:04:05Z"
+    format: 1
+    producer:
+      commit: a1b2c3d
+      version: v0.1.0
+    scope:
+      allControllers: false
+      installs:
+      - chosen: detected
+        deployment: kgateway
+        discovery: all
+        namespace: kgateway-system
+      noEndpoints: false
+      workloadNamespaces:
+      - default
+      - kgateway-system
+  coverage:
+    collectors:
+    - name: resources
+      status: ok
+    - name: workloads
+      status: ok
+    - name: install
+      status: ok
+    - name: version
+      status: ok
+    - name: api
+      status: ok
+    - name: check
+      status: ok
+    - name: logs
+      status: ok
+    - name: controller-metrics
+      status: ok
+    - name: proxy-metrics
+      status: ok
+    - name: proxy-admin
+      status: ok
+    finalization: complete
+    gaps: []
+    items: []
+    memberLimit:
+      limit: 200000
+      refused: 0
+    metadata:
+    - clipped: false
+      name: manifest.json
+      present: true
+      valid: true
+    - clipped: false
+      name: errors.txt
+      present: true
+      valid: true
+    - clipped: false
+      name: redactions.json
+      present: true
+      valid: true
+    - clipped: false
+      name: run.log
+      present: true
+      valid: true
+    omissions:
+      collectors: 0
+      discoverySelectors: 0
+      discoveryUnwatched: 0
+      installs: 0
+      items: 0
+      outsideBound: 0
+      replicas: 0
+      truncated: false
+      workloadNamespaces: 0
+    verdict: complete
+  notEvaluated:
+  - offline-checks
+  - logs
+  - stats
+  - metrics
+  - proxy-admin
+  proxies:
+  - convergence: unknown
+    endpoints: captured
+    listeners: []
+    namespace: kgateway-system
+    owner: kgateway-system/http
+    pod: http-a
+    routes: unknown
+    sections:
+      complete: true
+      decoded: true
+      eligible: true
+      last: 0
+      skipped: 0
+      used: 0
+    uid: fbc181e7-5fb6-4f8c-b8eb-56f785445c8d
+    usable: true
+  recorded:
+    check:
+      context: ctx-0
+      generatedAt: "2026-12-01T15:18:59.840526Z"
+      installs:
+      - checks:
+        - name: backend endpoints
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: backend status
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: cluster access
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: computed views
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: controller pods
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: controller scope
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: gateway ownership
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: 1 proxy not found yet
+          hold:
+            count: 1
+            reason: Waiting for proxy deployments to appear
+            until: "2026-12-01T15:19:58.589226Z"
+          name: gateway proxies
+          ok: false
+          pending: true
+          unavailable: ""
+        - name: probe failures
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: process restarts
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: 1 of 1 Gateways have no proxy stats.
+          name: proxy config warming
+          ok: false
+          pending: false
+          unavailable: not-observed
+        - error: 1 of 1 Gateways have no proxy stats.
+          name: proxy connection
+          ok: false
+          pending: false
+          unavailable: not-observed
+        - name: resource status
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: scope matches controller
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: served kinds
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: status progress
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: stuck rollouts
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: version skew
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: watched namespaces
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: withheld config
+          ok: false
+          pending: false
+          unavailable: not-on-version
+        - name: xDS rejects
+          ok: true
+          pending: false
+          unavailable: ""
+        counts:
+          error: 0
+          info: 0
+          warning: 0
+        findings: []
+        groups: []
+        install:
+          id: kgateway-system.kgateway
+          name: kgateway
+          namespace: kgateway-system
+          version: 2.5.0
+        state: unknown
+      producer:
+        kgwctl: v0.1.0
+        snellius: v0.9.0
+    counts:
+      error: 0
+      info: 0
+      warning: 0
+    generatedAt: "2026-12-01T15:18:59.840526Z"
+    incomplete: false
+    producer:
+      kgwctl: v0.1.0
+      snellius: v0.9.0
+    usable: true
+kind: BundleAnalysis
+schemaVersion: kgwctl.kgateway.dev/v1alpha2

@@ -1,0 +1,44 @@
+BUNDLE
+  Format:                1
+  Written by:            kgwctl v0.1.0 (commit a1b2c3d)
+  Captured:              2026-01-02 03:04:05 to 2026-01-02 03:04:05 UTC
+  Namespace:             default (-n)
+  Controllers:           the selected installs
+  Endpoints:             captured
+  Installs:              kgateway-system/kgateway (detected, discovery all)
+  Workload namespaces:   default, kgateway-system
+  Outside the -n bound:  backend (not collected; a scope exclusion, not a gap)
+
+COVERAGE: complete
+  No gaps.
+  Items not used as evidence: none
+  Collectors:
+    resources           ok
+    workloads           ok
+    install             ok
+    version             ok
+    api                 ok
+    check               ok
+    logs                ok
+    controller-metrics  ok
+    proxy-metrics       ok
+    proxy-admin         ok
+  Manifest cuts:          none
+  Member limit:           200000, 0 refused
+  Finalization:           complete
+  Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
+  Exclusions (not gaps):  none
+
+FINDINGS RECORDED AT CAPTURE
+  Check report: checked 2026-12-01 15:19:30 UTC · kgwctl v0.1.0 · Snellius v0.9.0
+  0 errors, 0 warnings, 0 info
+  No recorded findings.
+
+PROXIES (0)
+  No proxy replica in the inventory. Coverage shows whether the inventory is complete.
+
+NOT EVALUATED BY THIS VERSION
+  offline-checks, logs, stats, metrics, proxy-admin
+  Shown in coverage when not ok; never decides a finding.
+
+No findings; coverage complete.

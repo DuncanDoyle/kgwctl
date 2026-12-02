@@ -373,6 +373,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		return &ExitError{Code: 2, Err: fmt.Errorf("%w\nUsage: %s", err, c.UseLine())}
 	})
+	cmd.AddCommand(newBundleAnalyzeCmd())
 	fs := cmd.Flags()
 	fs.StringVarP(&output, "output", "o", "", "Output file; default kgwctl-bundle-<UTC time>.tar.gz, - for stdout")
 	fs.DurationVar(&since, "since", 24*time.Hour, "Include logs and Events newer than this")

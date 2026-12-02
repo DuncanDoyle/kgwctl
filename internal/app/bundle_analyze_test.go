@@ -1,0 +1,595 @@
+package app_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/DuncanDoyle/kgwctl/internal/app"
+)
+
+// conformanceDir is the kgwbundle module's testdata/conformance.
+func conformanceDir(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/DuncanDoyle/kgwbundle").Output()
+	if err != nil {
+		t.Fatalf("go list kgwbundle: %v", err)
+	}
+	return filepath.Join(strings.TrimSpace(string(out)), "testdata", "conformance")
+}
+
+// conformance returns the archive at rel below testdata/conformance, such as "writer/clean".
+func conformance(t *testing.T, rel string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(conformanceDir(t), rel+".tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// manifestEdit edits a decoded manifest item and the members below the root.
+// A nil member value removes the member.
+type manifestEdit func(m map[string]any, members map[string][]byte)
+
+// repack rewrites the conformance archive rel with edit applied. The size of
+// every ok item whose member exists is set to the member's length.
+func repack(t *testing.T, rel string, edit manifestEdit) []byte {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(conformance(t, rel)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(zr)
+	var root string
+	var order []string
+	members := map[string][]byte{}
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, name, _ := strings.Cut(h.Name, "/")
+		root = r
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		order = append(order, name)
+		members[name] = data
+	}
+	var env map[string]any
+	if err := json.Unmarshal(members["manifest.json"], &env); err != nil {
+		t.Fatal(err)
+	}
+	m := env["item"].(map[string]any)
+	edit(m, members)
+	items, _ := m["items"].([]any)
+	for _, it := range items {
+		item := it.(map[string]any)
+		if data, ok := members[item["path"].(string)]; ok && data != nil && item["status"] == "ok" {
+			item["size"] = len(data)
+		}
+	}
+	if members["manifest.json"], err = json.Marshal(env); err != nil {
+		t.Fatal(err)
+	}
+	for name := range members {
+		if !slices.Contains(order, name) {
+			order = append(order, name)
+		}
+	}
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	for _, name := range order {
+		data := members[name]
+		if data == nil {
+			continue
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: root + "/" + name, Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// Manifest edit helpers.
+
+func items(m map[string]any) []any {
+	s, _ := m["items"].([]any)
+	return s
+}
+
+// setItem sets fields on the record of path.
+func setItem(t *testing.T, m map[string]any, path string, fields map[string]any) {
+	t.Helper()
+	for _, it := range items(m) {
+		if item := it.(map[string]any); item["path"] == path {
+			for k, v := range fields {
+				item[k] = v
+			}
+			return
+		}
+	}
+	t.Fatalf("no record of %s", path)
+}
+
+// dropItems removes the records whose path matches.
+func dropItems(m map[string]any, match func(path string) bool) {
+	var kept []any
+	for _, it := range items(m) {
+		if !match(it.(map[string]any)["path"].(string)) {
+			kept = append(kept, it)
+		}
+	}
+	m["items"] = kept
+}
+
+func setCollector(t *testing.T, m map[string]any, name, status, reason string) {
+	t.Helper()
+	cs, _ := m["collectors"].([]any)
+	for _, c := range cs {
+		if e := c.(map[string]any); e["name"] == name {
+			e["status"] = status
+			if reason != "" {
+				e["reason"] = reason
+			}
+			return
+		}
+	}
+	t.Fatalf("no collector %s", name)
+}
+
+// Paths of the writer/clean fixture.
+const (
+	analyzeDump    = "proxies/kgateway-system/http-a/config_dump.json"
+	analyzeStats   = "proxies/kgateway-system/http-a/stats.txt"
+	analyzeCheck   = "check/check.json"
+	analyzeReplica = "kgateway-system/http-a"
+	analyzeMembers = 30 // payload members of writer/clean
+	checkFindings  = `{"schemaVersion":"kgwctl.kgateway.dev/v1alpha2","kind":"Check","item":{"generatedAt":"2026-01-02T03:04:05Z",` +
+		`"installs":[{"install":{"id":"kgateway-system.kgateway","namespace":"kgateway-system","name":"kgateway"},"state":"degraded",` +
+		`"counts":{"error":0,"warning":%d,"info":1},"findings":[%s{"id":"i1","code":"KGWUI-021","severity":"info",` +
+		`"resource":{"group":"gateway.networking.k8s.io","kind":"Gateway","namespace":"kgateway-system","name":"http"},"message":"An info finding."}]}]}}`
+	warningFinding = `{"id":"w1","code":"KGWUI-013","severity":"warning","resource":{"group":"gateway.networking.k8s.io",` +
+		`"kind":"HTTPRoute","namespace":"default","name":"example"},"message":"A warning finding."},`
+)
+
+// findingsReport is a recorded report with an info finding, and a warning when warning is set.
+func findingsReport(warning bool) string {
+	if warning {
+		return fmt.Sprintf(checkFindings, 1, warningFinding)
+	}
+	return fmt.Sprintf(checkFindings, 0, "")
+}
+
+// withCheckReport replaces the recorded check report.
+func withCheckReport(report string) manifestEdit {
+	return func(_ map[string]any, members map[string][]byte) { members[analyzeCheck] = []byte(report) }
+}
+
+func both(edits ...manifestEdit) manifestEdit {
+	return func(m map[string]any, members map[string][]byte) {
+		for _, e := range edits {
+			e(m, members)
+		}
+	}
+}
+
+// analyzeResult is one bundle analyze run.
+type analyzeResult struct {
+	code           int
+	stdout, stderr string
+}
+
+// analyze runs bundle analyze on archive, from a file or from stdin, without a kubeconfig flag.
+func analyze(t *testing.T, archive []byte, stdin bool, args ...string) analyzeResult {
+	t.Helper()
+	var out, errb bytes.Buffer
+	root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+	src := "-"
+	if stdin {
+		root.SetIn(bytes.NewReader(archive))
+	} else {
+		src = filepath.Join(t.TempDir(), "bundle.tar.gz")
+		if err := os.WriteFile(src, archive, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code := run(root, append([]string{"bundle", "analyze", src}, args...)...)
+	return analyzeResult{code: code, stdout: out.String(), stderr: errb.String()}
+}
+
+// gap is one coverage gap as the envelope has it.
+type gap struct {
+	Kind    string `json:"kind"`
+	Subject string `json:"subject,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Count   int    `json:"count,omitempty"`
+}
+
+// analysisEnvelope is the part of the BundleAnalysis envelope the exit tests read.
+type analysisEnvelope struct {
+	SchemaVersion string `json:"schemaVersion"`
+	Kind          string `json:"kind"`
+	Item          struct {
+		Coverage struct {
+			Verdict string `json:"verdict"`
+			Gaps    []gap  `json:"gaps"`
+		} `json:"coverage"`
+		Recorded struct {
+			Usable bool `json:"usable"`
+		} `json:"recorded"`
+		Proxies []struct {
+			Usable    bool `json:"usable"`
+			Listeners []struct {
+				Status string `json:"status"`
+			} `json:"listeners"`
+		} `json:"proxies"`
+	} `json:"item"`
+}
+
+func decodeAnalysis(t *testing.T, out string) analysisEnvelope {
+	t.Helper()
+	var e analysisEnvelope
+	if err := json.Unmarshal([]byte(out), &e); err != nil {
+		t.Fatalf("decode envelope: %v\n%s", err, out)
+	}
+	return e
+}
+
+// TestBundleAnalyzeExit pins design §3.3: each gap kind alone exits 2, a
+// finding exits 1 even beside a gap, and a whole bundle without one exits 0.
+func TestBundleAnalyzeExit(t *testing.T) {
+	recordsGap := func(n int) gap { return gap{Kind: "records", Reason: "status not ok", Count: n} }
+	partial := func(name string) gap { return gap{Kind: "collector", Subject: name, Reason: "partial"} }
+	replicaGap := func(reason string) gap { return gap{Kind: "replica", Subject: analyzeReplica, Reason: reason} }
+	isLog := func(p string) bool { return strings.Contains(p, "/logs/") }
+	cases := []struct {
+		name    string
+		archive func(t *testing.T) []byte
+		want    int
+		gaps    []gap
+	}{
+		{name: "clean", want: 0, archive: func(t *testing.T) []byte { return conformance(t, "writer/clean") }},
+		{name: "empty proxy list", want: 0, archive: func(t *testing.T) []byte { return conformance(t, "writer/proxy-list-empty") }},
+		{name: "cut manifest", want: 2, gaps: []gap{{Kind: "manifest", Subject: "items", Reason: "cut", Count: 2}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(m map[string]any, _ map[string][]byte) { m["itemsOmitted"] = 2 })
+			}},
+		{name: "placeholder manifest", want: 2,
+			gaps: []gap{{Kind: "unlisted", Reason: "no record commits the member", Count: analyzeMembers},
+				{Kind: "manifest", Subject: "truncated", Reason: "minimal or placeholder manifest"},
+				{Kind: "check-report", Subject: analyzeCheck, Reason: "no record"}},
+			archive: func(t *testing.T) []byte {
+				// The writer's placeholder keeps the times, finalization and member limit only.
+				return repack(t, "writer/clean", func(m map[string]any, _ map[string][]byte) {
+					for k := range m {
+						switch k {
+						case "formatVersion", "start", "sealed", "end", "finalization", "memberLimit":
+						default:
+							delete(m, k)
+						}
+					}
+					m["truncated"] = true
+				})
+			}},
+		{name: "check report missing", want: 2, gaps: []gap{{Kind: "check-report", Subject: analyzeCheck, Reason: "no record"}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(m map[string]any, members map[string][]byte) {
+					dropItems(m, func(p string) bool { return p == analyzeCheck })
+					members[analyzeCheck] = nil
+				})
+			}},
+		{name: "check report incomplete", want: 2, gaps: []gap{{Kind: "check-report", Subject: analyzeCheck, Reason: "incomplete", Count: 1}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", withCheckReport(`{"kind":"Check","item":{"installs":[],"incomplete":[{"resource":"pods","state":"denied"}]}}`))
+			}},
+		// R21: an unknown severity makes the report unusable, never a finding.
+		{name: "check report with an unknown severity", want: 2,
+			gaps: []gap{{Kind: "unusable", Reason: "not evidence", Count: 1},
+				{Kind: "check-report", Subject: analyzeCheck, Reason: "payload does not have the required shape"}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", withCheckReport(`{"kind":"Check","item":{"installs":[{"findings":[{"severity":"fatal"}]}]}}`))
+			}},
+		{name: "replica with a denied dump", want: 2, gaps: []gap{recordsGap(1), partial("proxy-admin"), replicaGap("not committed")},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(m map[string]any, members map[string][]byte) {
+					setItem(t, m, analyzeDump, map[string]any{"status": "denied", "reason": "403 Forbidden (Forbidden)", "size": 0})
+					setCollector(t, m, "proxy-admin", "partial", "")
+					members[analyzeDump] = nil
+				})
+			}},
+		{name: "missing listener section", want: 2, gaps: []gap{replicaGap("no listeners section")},
+			archive: func(t *testing.T) []byte { return conformance(t, "writer/listener-section-missing") }},
+		{name: "undecodable listener section", want: 2, gaps: []gap{replicaGap("listeners section did not decode")},
+			archive: func(t *testing.T) []byte { return conformance(t, "writer/listener-section-undecodable") }},
+		{name: "failed proxy inventory", want: 2, gaps: []gap{recordsGap(1)},
+			archive: func(t *testing.T) []byte { return conformance(t, "writer/proxy-inventory-failed") }},
+		// Stats are not evaluated, but the conservative rule makes any non-ok record a gap.
+		{name: "failed stats with a usable dump", want: 2, gaps: []gap{recordsGap(1), partial("proxy-admin")},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(m map[string]any, members map[string][]byte) {
+					setItem(t, m, analyzeStats, map[string]any{"status": "failed", "reason": "connection reset", "size": 0})
+					setCollector(t, m, "proxy-admin", "partial", "")
+					members[analyzeStats] = nil
+				})
+			}},
+		{name: "omissions confined to logs", want: 2, gaps: []gap{recordsGap(2), partial("logs")},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(m map[string]any, members map[string][]byte) {
+					for _, it := range items(m) {
+						if item := it.(map[string]any); isLog(item["path"].(string)) {
+							item["status"], item["reason"], item["size"] = "dropped", "over the size budget", 0
+							members[item["path"].(string)] = nil
+						}
+					}
+					setCollector(t, m, "logs", "partial", "")
+				})
+			}},
+		{name: "skip logs", want: 2, gaps: []gap{{Kind: "collector", Subject: "logs", Reason: "skipped"}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(m map[string]any, members map[string][]byte) {
+					for _, it := range items(m) {
+						if p := it.(map[string]any)["path"].(string); isLog(p) {
+							members[p] = nil
+						}
+					}
+					dropItems(m, isLog)
+					setCollector(t, m, "logs", "skipped", "flag")
+				})
+			}},
+		{name: "info finding only", want: 0, archive: func(t *testing.T) []byte {
+			return repack(t, "writer/clean", withCheckReport(findingsReport(false)))
+		}},
+		{name: "recorded warning", want: 1, archive: func(t *testing.T) []byte {
+			return repack(t, "writer/clean", withCheckReport(findingsReport(true)))
+		}},
+		{name: "recorded warning and a gap", want: 1, gaps: []gap{{Kind: "manifest", Subject: "items", Reason: "cut", Count: 3}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", both(
+					withCheckReport(findingsReport(true)),
+					func(m map[string]any, _ map[string][]byte) { m["itemsOmitted"] = 3 }))
+			}},
+		{name: "rejected listener", want: 1, archive: func(t *testing.T) []byte { return conformance(t, "writer/rejected-listener") }},
+		{name: "active listener with error_state", want: 1,
+			archive: func(t *testing.T) []byte { return conformance(t, "writer/listener-error-state") }},
+		{name: "listener error beside a skipped entry", want: 1, gaps: []gap{replicaGap("listener entries skipped")},
+			archive: func(t *testing.T) []byte { return conformance(t, "writer/listener-malformed-and-error-state") }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := tc.archive(t)
+			for _, format := range []string{"text", "json", "yaml"} {
+				r := analyze(t, archive, false, "-o", format)
+				if r.code != tc.want {
+					t.Errorf("-o %s: exit %d, want %d\nstderr: %s", format, r.code, tc.want, r.stderr)
+				}
+				if r.stdout == "" {
+					t.Errorf("-o %s: empty stdout", format)
+				}
+			}
+			e := decodeAnalysis(t, analyze(t, archive, false, "-o", "json").stdout)
+			gaps := e.Item.Coverage.Gaps
+			if gaps == nil {
+				t.Fatal("no gaps list in the envelope")
+			}
+			want := tc.gaps
+			if want == nil {
+				want = []gap{}
+			}
+			if !reflect.DeepEqual(gaps, want) {
+				t.Errorf("gaps:\n got %+v\nwant %+v", gaps, want)
+			}
+			wantVerdict := "complete"
+			if len(want) > 0 {
+				wantVerdict = "incomplete"
+			}
+			if e.Item.Coverage.Verdict != wantVerdict {
+				t.Errorf("verdict = %q, want %q", e.Item.Coverage.Verdict, wantVerdict)
+			}
+		})
+	}
+}
+
+// TestBundleAnalyzeUnreadable pins R2 and R3: exit 2, empty stdout, the
+// reason on stderr, for every hostile fixture and output format.
+func TestBundleAnalyzeUnreadable(t *testing.T) {
+	dir := filepath.Join(conformanceDir(t), "hostile")
+	names, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil || len(names) == 0 {
+		t.Fatalf("hostile fixtures: %v", err)
+	}
+	for _, name := range names {
+		base := strings.TrimSuffix(filepath.Base(name), ".json")
+		t.Run(base, func(t *testing.T) {
+			var want struct {
+				Error    string `json:"error"`
+				MaxTotal int64  `json:"maxTotal"`
+			}
+			data, err := os.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(data, &want); err != nil {
+				t.Fatal(err)
+			}
+			archive := conformance(t, "hostile/"+base)
+			var args []string
+			if want.MaxTotal > 0 {
+				args = []string{"--max-size", strconv.FormatInt(want.MaxTotal, 10)}
+			}
+			for _, format := range []string{"text", "json", "yaml"} {
+				for _, stdin := range []bool{false, true} {
+					r := analyze(t, archive, stdin, append([]string{"-o", format}, args...)...)
+					if r.code != 2 || r.stdout != "" {
+						t.Errorf("-o %s stdin=%v: exit %d, stdout %q; want 2 and empty", format, stdin, r.code, r.stdout)
+					}
+					wantErr := want.Error
+					if wantErr == "bundle format too new" {
+						wantErr = "bundle format 2 is newer than this kgwctl supports"
+					}
+					if !strings.Contains(r.stderr, wantErr) {
+						t.Errorf("-o %s stdin=%v: stderr %q lacks %q", format, stdin, r.stderr, wantErr)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestBundleAnalyzeMaxSize applies --max-size to a readable archive too.
+func TestBundleAnalyzeMaxSize(t *testing.T) {
+	archive := conformance(t, "writer/clean")
+	r := analyze(t, archive, true, "--max-size", "64Ki")
+	if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "archive over the total size cap") {
+		t.Errorf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+	for _, bad := range []string{"0", "-1", "lots"} {
+		r := analyze(t, archive, false, "--max-size", bad)
+		if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "--max-size") {
+			t.Errorf("--max-size %s: exit %d, stdout %q, stderr %q", bad, r.code, r.stdout, r.stderr)
+		}
+	}
+}
+
+// TestBundleAnalyzeUsage covers argument and flag errors: exit 2, nothing on stdout.
+func TestBundleAnalyzeUsage(t *testing.T) {
+	for _, args := range [][]string{
+		{"bundle", "analyze"},
+		{"bundle", "analyze", "a", "b"},
+		{"bundle", "analyze", "x.tar.gz", "-o", "table"},
+		{"bundle", "analyze", filepath.Join(t.TempDir(), "missing.tar.gz")},
+	} {
+		var out, errb bytes.Buffer
+		root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+		if code := run(root, args...); code != 2 || out.Len() != 0 || errb.Len() == 0 {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out.String(), errb.String())
+		}
+	}
+}
+
+// TestBundleAnalyzeStdin reads the same archive from a path and from stdin.
+func TestBundleAnalyzeStdin(t *testing.T) {
+	for _, name := range []string{"writer/clean", "writer/rejected-listener", "writer/v0.1.1"} {
+		archive := conformance(t, name)
+		for _, format := range []string{"text", "json"} {
+			path, stdin := analyze(t, archive, false, "-o", format), analyze(t, archive, true, "-o", format)
+			if path != stdin {
+				t.Errorf("%s -o %s: path and stdin differ:\n%+v\n%+v", name, format, path, stdin)
+			}
+		}
+	}
+}
+
+// TestBundleAnalyzeNoKubeconfig runs with an unreadable KUBECONFIG: analyze
+// never loads it (design §3.1).
+func TestBundleAnalyzeNoKubeconfig(t *testing.T) {
+	kc := filepath.Join(t.TempDir(), "kubeconfig")
+	if err := os.WriteFile(kc, []byte("not: [a kubeconfig"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUBECONFIG", kc)
+	// The same environment fails a command that loads the kubeconfig.
+	var out, errb bytes.Buffer
+	if code := run(app.NewRoot(app.Config{Out: &out, Err: &errb}), "get", "gateways"); code == 0 {
+		t.Fatalf("get with an unreadable KUBECONFIG: exit 0, want an error")
+	}
+	r := analyze(t, conformance(t, "writer/clean"), true, "-o", "json")
+	if r.code != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	if e := decodeAnalysis(t, r.stdout); e.SchemaVersion != "kgwctl.kgateway.dev/v1alpha2" || e.Kind != "BundleAnalysis" {
+		t.Errorf("envelope %s %s", e.SchemaVersion, e.Kind)
+	}
+}
+
+// goldenFixtures are the conformance fixtures with goldens, by path below
+// testdata/conformance.
+func goldenFixtures(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, dir := range []string{"writer", "reader", "payload"} {
+		names, err := filepath.Glob(filepath.Join(conformanceDir(t), dir, "*.tar.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range names {
+			out = append(out, dir+"/"+strings.TrimSuffix(filepath.Base(n), ".tar.gz"))
+		}
+	}
+	return out
+}
+
+// bigFixtures are the fixtures whose JSON goldens would be megabytes, with
+// their count of coverage items (records that are not evidence).
+var bigFixtures = map[string]int{"bounded-manifest": 3621, "cut-manifest": 4096}
+
+// TestBundleAnalyzeGoldens pins text, JSON and YAML on the conformance
+// fixtures. Goldens are reviewed, not just regenerated.
+func TestBundleAnalyzeGoldens(t *testing.T) {
+	fixtures := goldenFixtures(t)
+	if len(fixtures) < 29 {
+		t.Fatalf("only %d conformance fixtures", len(fixtures))
+	}
+	for _, rel := range fixtures {
+		name := strings.ReplaceAll(strings.TrimPrefix(rel, "writer/"), "/", "-")
+		archive := conformance(t, rel)
+		t.Run(name, func(t *testing.T) {
+			formats := []string{"text", "json", "yaml"}
+			if items, big := bigFixtures[name]; big {
+				// Thousands of item rows: the text golden caps them, JSON is checked by count.
+				formats = formats[:1]
+				var e struct {
+					Item struct {
+						Coverage struct {
+							Items []json.RawMessage `json:"items"`
+						} `json:"coverage"`
+					} `json:"item"`
+				}
+				if err := json.Unmarshal([]byte(analyze(t, archive, false, "-o", "json").stdout), &e); err != nil {
+					t.Fatal(err)
+				}
+				if len(e.Item.Coverage.Items) != items {
+					t.Errorf("coverage items = %d, want %d", len(e.Item.Coverage.Items), items)
+				}
+			}
+			for _, format := range formats {
+				r := analyze(t, archive, false, "-o", format)
+				golden(t, "bundle-analyze", name+"."+format, r.stdout)
+			}
+		})
+	}
+	// A recorded report with findings: no fixture carries one.
+	recorded := repack(t, "writer/clean", withCheckReport(findingsReport(true)))
+	for _, format := range []string{"text", "json"} {
+		golden(t, "bundle-analyze", "recorded-findings."+format, analyze(t, recorded, false, "-o", format).stdout)
+	}
+}

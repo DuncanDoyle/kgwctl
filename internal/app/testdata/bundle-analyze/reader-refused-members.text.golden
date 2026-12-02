@@ -1,0 +1,39 @@
+BUNDLE
+  Format:                1
+  Written by:            unknown
+  Captured:              unknown to unknown UTC
+  Namespace:             all namespaces
+  Controllers:           the selected installs
+  Endpoints:             captured
+  Installs:              none
+  Workload namespaces:   all
+  Outside the -n bound:  none
+  Not recorded:          producer, capture.start, capture.end
+
+COVERAGE: incomplete, 4 gaps
+  Gaps:
+    records                        status not ok (2)
+    manifest items                 cut (1)
+    manifest memberLimit           refused (2)
+    check-report check/check.json  no record
+  Items not used as evidence: 2
+    x/a.txt  dropped  member limit
+    x/b.txt  dropped  member limit
+  Collectors: none recorded
+  Manifest cuts:          items 1
+  Member limit:           200000, 2 refused
+  Finalization:           complete
+  Format metadata:        manifest.json clipped, errors.txt ok, redactions.json ok, run.log ok
+  Exclusions (not gaps):  none
+
+FINDINGS RECORDED AT CAPTURE
+  The check report is not usable (no record); no recorded finding is shown.
+
+PROXIES (0)
+  No proxy replica in the inventory. Coverage shows whether the inventory is complete.
+
+NOT EVALUATED BY THIS VERSION
+  offline-checks, logs, stats, metrics, proxy-admin
+  Shown in coverage when not ok; never decides a finding.
+
+No findings; coverage incomplete (4 gaps).

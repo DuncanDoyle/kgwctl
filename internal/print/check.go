@@ -391,6 +391,9 @@ func clean(s string) string {
 	}, s)
 }
 
+// Clean makes text from a cluster or an archive safe for a terminal, as the renderers do.
+func Clean(s string) string { return clean(s) }
+
 // cleanLines splits s at newlines and cleans each line, so the renderer owns the indentation.
 func cleanLines(s string) []string {
 	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")

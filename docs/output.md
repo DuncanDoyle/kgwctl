@@ -1,6 +1,6 @@
 # Output schema
 
-`describe`, `version`, `check` and `proxy routes` print a versioned envelope with `-o json` or `-o yaml`. Tables and the default text layout are not a stable interface; the envelope is. `get -o yaml|json` is not wrapped: it prints a plain Kubernetes `v1` List of the matching objects.
+`describe`, `version`, `check`, `proxy routes` and `bundle analyze` print a versioned envelope with `-o json` or `-o yaml`. Tables and the default text layout are not a stable interface; the envelope is. `get -o yaml|json` is not wrapped: it prints a plain Kubernetes `v1` List of the matching objects.
 
 ## Envelope
 
@@ -11,8 +11,8 @@
 | Field | Type | Meaning |
 |---|---|---|
 | `schemaVersion` | string | Schema version, currently `kgwctl.kgateway.dev/v1alpha2`. |
-| `kind` | string | `Describe`, `Version`, `Check`, `ProxyRoutes` or `BundleManifest`. |
-| `item` | object | A `DescribeView`, a `VersionView`, a `Check`, a `ProxyRoutes` or a `BundleManifest`. |
+| `kind` | string | `Describe`, `Version`, `Check`, `ProxyRoutes`, `BundleManifest` or `BundleAnalysis`. |
+| `item` | object | A `DescribeView`, a `VersionView`, a `Check`, a `ProxyRoutes`, a `BundleManifest` or a `BundleAnalysis`. |
 
 ## Conventions
 
@@ -21,13 +21,13 @@
 - `install` is `namespace/name` of the owning install, as in `get`.
 - Optional fields are omitted when empty, not printed as null. Fields documented as always present are printed even when empty.
 - Data goes to stdout and errors to stderr. Warnings never appear in JSON or YAML output, except the `warnings` of `proxy routes`.
-- Exit codes: `get`, `describe` and `version` use `0` for success and `1` for any error. `check` uses `0` when no shown finding is an error or warning, `1` when one is (or on a usage error), and `2` when it could not check, as with no install found, or the report write returned an error. `proxy routes` uses `0` for success and `2` for any error, including a usage error. Exit codes are the same in every output format.
+- Exit codes: `get`, `describe` and `version` use `0` for success and `1` for any error. `check` uses `0` when no shown finding is an error or warning, `1` when one is (or on a usage error), and `2` when it could not check, as with no install found, or the report write returned an error. `proxy routes` uses `0` for success and `2` for any error, including a usage error. `bundle analyze` uses `0` for no finding and no gap, `1` for a finding, and `2` for a gap, an unreadable archive or a usage error (see [BundleAnalysis](#bundleanalysis)). Exit codes are the same in every output format.
 
 ## Stability
 
 Adding a field is not a breaking change, so readers must ignore unknown fields. Renaming or removing a field, or changing its meaning, bumps `schemaVersion`.
 
-`v1alpha2` replaces `v1alpha1` for every kind at once. Only `ProxyRoutes` changed shape; `Describe`, `Version`, `Check` and `BundleManifest` keep their fields, so their readers only change the version they accept.
+`v1alpha2` replaces `v1alpha1` for every kind at once. Only `ProxyRoutes` changed shape; `Describe`, `Version`, `Check` and `BundleManifest` keep their fields, so their readers only change the version they accept. `BundleAnalysis` is a kind added in `v1alpha2`, so no reader of another kind changes.
 
 ## Describe
 
@@ -1059,3 +1059,135 @@ ServedResource has `group` (`""` for the core group), `version`, `resource`, `ki
 | `crds` | CRD[] | Sorted by name. Empty when no Gateway API CRD is installed. |
 
 A CRD has `name`, `servedVersions` (string[], in the CRD's order), and `bundleVersion` and `channel` from the `gateway.networking.k8s.io/bundle-version` and `gateway.networking.k8s.io/channel` annotations, absent when unset or longer than 256 bytes. `clippedAnnotations` (string[], absent when empty) names each of the two annotations whose value was longer than 256 bytes, so its value is unknown rather than unset.
+
+## BundleAnalysis
+
+`bundle analyze -o json|yaml` prints one envelope with `kind: BundleAnalysis` for a readable archive, whatever the exit code. An archive it can't read (a newer format, or one that breaks the reader limits) prints nothing on stdout and exits `2`, with the reason on stderr.
+
+Exit codes, first match wins:
+
+1. `2`: the archive can't be read.
+2. `1`: a recorded finding of severity `warning` or `error`, or a listener with Envoy error details (`status: rejected`, or any status with `error`). Info findings don't count.
+3. `2`: `coverage.verdict` is `incomplete`.
+4. `0`: otherwise.
+
+### BundleAnalysis
+
+| Field | Type | Meaning |
+|---|---|---|
+| `bundle` | AnalysisHeader | What wrote the bundle, when and with which scope. Always present. |
+| `coverage` | Coverage | What the bundle holds and lacks, and the verdict. Always present. |
+| `recorded` | Recorded | The check report saved at capture. Always present. |
+| `proxies` | AnalysisProxy[] | The inventoried proxy replicas, in manifest order. Always present, `[]` when none. |
+| `notEvaluated` | string[] | Evidence this version shows but never decides from: `offline-checks`, `logs`, `stats`, `metrics`, `proxy-admin` (Envoy admin output outside the config dump's listeners section). |
+
+Recorded findings stay in `recorded.check`. They are never merged with findings this command derives.
+
+### AnalysisHeader
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | integer | Bundle format; `0` for kgwctl `v0.1.x` bundles. |
+| `producer` | object | `version`, `commit` and `date` of the kgwctl build that wrote the bundle. Absent when not recorded. |
+| `capture` | object | `start` and `end`, RFC3339. Each is absent when not recorded. |
+| `scope` | AnalysisScope | The resolved scope of the run. |
+| `unknown` | string[] | Header fields the manifest does not record: `producer`, `capture.start`, `capture.end`. |
+
+### AnalysisScope
+
+A field named in `unknown` is not recorded, so it reads as absent, not as its zero value. A minimal or placeholder manifest leaves most of them unknown.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `namespace` | string | The `-n` bound; absent means all namespaces. |
+| `allControllers` | boolean | `--all-controllers`. |
+| `noEndpoints` | boolean | `--no-endpoints`. Shown, not a gap. |
+| `installs` | object[] | `namespace`, `deployment`, `chosen` (`flag` or `detected`) and `discovery` (the discovery scope mode). |
+| `installsOmitted` | integer | Installs cut from the manifest. |
+| `workloadNamespaces` | string[] | Namespaces of workload collection; absent means all. |
+| `workloadNamespacesOmitted` | integer | Names cut from the manifest. |
+| `outsideBound` | string[] | Backend namespaces the `-n` bound leaves out. A scope exclusion, not a gap. |
+| `outsideBoundOmitted` | integer | Names cut from the manifest. |
+| `unknown` | string[] | Of `namespace`, `allControllers`, `noEndpoints`, `installs`, `workloadNamespaces`, `outsideBound`. |
+
+### Coverage
+
+| Field | Type | Meaning |
+|---|---|---|
+| `verdict` | string | `complete` when `gaps` is empty, else `incomplete`. |
+| `gaps` | Gap[] | Always present. |
+| `items` | ItemCoverage[] | Every record that is not evidence, in manifest order. Always present. |
+| `unlisted` | string[] | Payload members that no record commits. Never evidence. |
+| `collectors` | object[] | `name`, `status`, `reason`, `error` and `late` (results in flight at the seal) per collector. Always present. |
+| `omissions` | object | The manifest's cut counts: `items`, `replicas`, `collectors`, `installs`, `workloadNamespaces`, `outsideBound`, `discoverySelectors`, `discoveryUnwatched`, and `truncated` for a minimal or placeholder manifest. |
+| `memberLimit` | MemberLimit | Absent when the manifest records none. |
+| `finalization` | string | `complete`, or why the writer stopped early. |
+| `exclusions` | Exclusion[] | Objects left out on purpose. Shown, not gaps. |
+| `metadata` | object[] | `name`, `present`, `valid` and `clipped` for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`. |
+| `missing` | string[] | Inputs a format 0 bundle lacks. |
+
+### Gap
+
+The gap rule is conservative: it doesn't try to tell which evidence a failure affects.
+
+| `kind` | When |
+|---|---|
+| `records` | Records whose status is not `ok`, whatever produced them; `count` says how many. |
+| `unusable` | `ok` records that are not evidence: inconsistent, truncated, identity not verified, or a payload that failed its bounded decode. |
+| `unlisted` | Payload members that no record commits. |
+| `collector` | A collector that is not `ok` (`--skip` included), or had results in flight at the seal (`reason: late`). |
+| `manifest` | A cut list (`reason: cut`), a minimal or placeholder manifest, refused members, a format 1 manifest without `memberLimit`, or a finalization other than `complete`. |
+| `metadata` | A format metadata file that is missing, invalid or clipped. |
+| `check-report` | `check/check.json` missing, not usable or `incomplete`. A finding with an unknown severity makes it not usable. |
+| `missing-input` | An input a format 0 bundle lacks. |
+| `replica` | A proxy replica without a usable config dump, or whose listener evidence is incomplete. |
+
+Each gap has `kind`, and `subject`, `reason` and `count` when they apply.
+
+### ItemCoverage
+
+| Field | Type | Meaning |
+|---|---|---|
+| `path` | string | Item path below the root. |
+| `status` | string | The record's status. |
+| `reason` | string | The record's own reason, as the writer recorded it. |
+| `evidence` | string | Why an `ok` record is not evidence. |
+| `error` | string | The decode error behind `evidence`. |
+
+### Recorded
+
+| Field | Type | Meaning |
+|---|---|---|
+| `usable` | boolean | Whether the report is evidence. When false, no finding is shown. |
+| `reason` | string | Why it is not usable. |
+| `error` | string | The decode error behind `reason`. |
+| `producer` | Producer | kgwctl and Snellius versions that wrote the report. Absent for kgwctl `v0.1.x`. |
+| `generatedAt` | string | The check time, RFC3339. |
+| `incomplete` | boolean | The report's own flag: some of its inputs were not `ok`. |
+| `counts` | Counts | Findings per severity, summed over installs; per install the higher of the stored counts and the findings list. |
+| `check` | Check | The saved `Check` item, as written. Absent when not usable. |
+
+### AnalysisProxy
+
+| Field | Type | Meaning |
+|---|---|---|
+| `namespace`, `pod`, `uid`, `owner` | string | The replica's identity in the inventory. |
+| `usable` | boolean | The config dump is evidence by the replica evidence rule, and parses. |
+| `reason` | string | Why the dump is not usable, or why its listener evidence is incomplete. |
+| `error` | string | The decode or parse error behind `reason`. |
+| `sections` | object | For a usable dump: `used` and `last` listeners section (`-1` for none), `decoded`, `skipped` (entries that did not decode; `null` when a whole list was lost), `eligible` and `complete`. |
+| `listeners` | AnalysisListener[] | The valid entries of an eligible listeners section. Always present. |
+| `routes` | string | Always `unknown`: redaction can make different names match, so route joins are never decided from a bundle. |
+| `convergence` | string | Always `unknown`. |
+| `endpoints` | string | `captured`, or `unknown` with `--no-endpoints` or an unusable dump. Not evaluated. |
+
+### AnalysisListener
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | Ordinal ID in the dump, such as `L0`. A skipped entry leaves a hole. |
+| `name` | string | Listener name, as written. |
+| `status` | string | `active`, `warming`, `draining` or `rejected`. |
+| `updating`, `draining` | boolean | Envoy's state flags. Absent when false. |
+| `lastUpdated` | string | As Envoy wrote it. |
+| `error` | object | Envoy's `error_state`: `details` and `lastAttempt`. Also on an active listener that kept serving after a rejected update. |
