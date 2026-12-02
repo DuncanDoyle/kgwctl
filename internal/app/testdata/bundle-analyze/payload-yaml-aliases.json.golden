@@ -24,6 +24,56 @@
           "count": 1
         },
         {
+          "kind": "collector",
+          "subject": "resources",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "workloads",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "install",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "version",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "api",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "check",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "logs",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "controller-metrics",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "proxy-metrics",
+          "reason": "not recorded"
+        },
+        {
+          "kind": "collector",
+          "subject": "proxy-admin",
+          "reason": "not recorded"
+        },
+        {
           "kind": "manifest",
           "subject": "memberLimit",
           "reason": "not recorded"

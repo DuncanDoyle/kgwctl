@@ -2,6 +2,7 @@ package bundleview
 
 import (
 	"bytes"
+	"strings"
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/xdsview/pkg/envoy/model"
@@ -10,6 +11,10 @@ import (
 
 // Unknown is the value of evidence a bundle never decides (design §6.4).
 const Unknown = "unknown"
+
+// RoutesUnknownReason says why route joins are never decided from a bundle,
+// so a recapture leaves them unknown too (design §6.4, §10).
+const RoutesUnknownReason = "route joins are not decided from a bundle: redaction can make different names match"
 
 // Endpoint evidence states of a proxy replica.
 const (
@@ -38,8 +43,10 @@ type Proxy struct {
 	// empty when the section is not eligible.
 	Listeners []Listener `json:"listeners"`
 	// Routes and Convergence are always Unknown from a bundle.
-	Routes      string `json:"routes"`
-	Convergence string `json:"convergence"`
+	Routes string `json:"routes"`
+	// RoutesReason says why Routes is unknown (design §10).
+	RoutesReason string `json:"routesReason"`
+	Convergence  string `json:"convergence"`
 	// Endpoints is EndpointsCaptured, or Unknown when the dump has none.
 	Endpoints string `json:"endpoints"`
 }
@@ -129,7 +136,7 @@ func newProxies(b *kgwbundle.Bundle) ([]Proxy, []Gap) {
 // the replica through the module, and only its listeners section is parsed.
 func newProxy(b *kgwbundle.Bundle, r kgwbundle.Replica) Proxy {
 	p := Proxy{Namespace: r.Namespace, Pod: r.Pod, UID: r.UID, Owner: r.Owner, Listeners: []Listener{},
-		Routes: Unknown, Convergence: Unknown, Endpoints: Unknown}
+		Routes: Unknown, RoutesReason: RoutesUnknownReason, Convergence: Unknown, Endpoints: Unknown}
 	d, reason := kgwbundle.DumpEvidence(b, r)
 	if reason != "" {
 		p.Reason = string(reason)
@@ -170,11 +177,15 @@ func newProxy(b *kgwbundle.Bundle, r kgwbundle.Replica) Proxy {
 	return p
 }
 
+// listLostPrefix starts xdsview's warning for a listeners section or list
+// that did not decode; xdsview v0.9.0 has no field for it.
+const listLostPrefix = "skipped ListenersConfigDump"
+
 // listenerFacts derives the listener section facts from a listener-only
-// parse. Only the used section is decoded, so every listener-skipped warning
-// is from it, and its status is partial when anything in it was lost.
-// listLost means a whole listener list was lost, so the skipped count is
-// unknown; Skipped is then 1 only to make ListenerEvidence call it incomplete.
+// parse. Only the used section is decoded, so every listener warning is
+// from it. listLost means the section or a whole list was lost, so the
+// skipped count is unknown; Skipped is then at least 1 only so that
+// ListenerEvidence calls it incomplete.
 func listenerFacts(s *model.Snapshot) (f kgwbundle.ListenerSections, listLost bool) {
 	f = kgwbundle.ListenerSections{Used: s.Coverage.Listeners, Last: -1}
 	for i, sec := range s.Coverage.Sections {
@@ -188,17 +199,22 @@ func listenerFacts(s *model.Snapshot) (f kgwbundle.ListenerSections, listLost bo
 		return f, false
 	}
 	for _, w := range s.Warnings {
-		if w.Code == model.WarnListenerSkipped {
+		switch {
+		case w.Code == model.WarnListenerSkipped:
 			f.Skipped++
+		case w.Code == model.WarnSectionSkipped && strings.HasPrefix(w.Message, listLostPrefix):
+			listLost = true
 		}
 	}
-	if s.Coverage.Sections[f.Used].Status == model.CoveragePartial && f.Skipped == 0 {
-		// The section or a whole listener list did not decode.
-		if len(s.Listeners) == 0 {
-			f.Used = -1
-			return f, false
-		}
-		f.Skipped, listLost = 1, true
+	// A partial section with no warning we know of is treated as a lost list.
+	listLost = listLost || s.Coverage.Sections[f.Used].Status == model.CoveragePartial && f.Skipped == 0
+	if listLost && len(s.Listeners) == 0 {
+		// Nothing of the section decoded.
+		f.Used, f.Skipped = -1, 0
+		return f, true
+	}
+	if listLost {
+		f.Skipped = max(f.Skipped, 1)
 	}
 	f.Decoded = true
 	return f, listLost

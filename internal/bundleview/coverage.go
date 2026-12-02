@@ -2,6 +2,7 @@ package bundleview
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/DuncanDoyle/kgwbundle"
 )
@@ -60,7 +61,13 @@ const (
 	reasonClipped     = "clipped"
 	reasonIncomplete  = "incomplete"
 	reasonFormat0     = "format 0"
+	reasonPartial     = "partial"
 )
+
+// RequiredCollectors are the built-in collectors every format 1 writer
+// records, skipped ones included.
+var RequiredCollectors = []string{"resources", "workloads", "install", "version", "api", "check", "logs",
+	"controller-metrics", "proxy-metrics", "proxy-admin"}
 
 // Gap is one reason the coverage verdict is not complete.
 type Gap struct {
@@ -153,6 +160,8 @@ type Metadata struct {
 	Present bool   `json:"present"`
 	Valid   bool   `json:"valid"`
 	Clipped bool   `json:"clipped"`
+	// Partial means redactions.json lists some file only in part.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // newCoverage builds the coverage of b and applies the conservative gap rule
@@ -187,6 +196,15 @@ func newCoverage(b *kgwbundle.Bundle, replicaGaps []Gap) Coverage {
 			c.gap(true, Gap{Kind: GapCollector, Subject: e.Name, Reason: string(e.Status), Count: e.Late})
 		case e.Late > 0:
 			c.gap(true, Gap{Kind: GapCollector, Subject: e.Name, Reason: reasonLate, Count: e.Late})
+		}
+	}
+
+	// A cut or truncated manifest is already a gap, and may drop names.
+	if o := b.Omissions(); m.FormatVersion >= 1 && !o.Truncated && o.Collectors == 0 {
+		for _, name := range RequiredCollectors {
+			if !slices.ContainsFunc(c.Collectors, func(e Collector) bool { return e.Name == name }) {
+				c.gap(true, Gap{Kind: GapCollector, Subject: name, Reason: reasonNotRecorded})
+			}
 		}
 	}
 
@@ -260,7 +278,9 @@ func (c *Coverage) metadata(b *kgwbundle.Bundle) {
 	c.Metadata = make([]Metadata, 0, len(kgwbundle.MetadataFiles))
 	for _, name := range kgwbundle.MetadataFiles {
 		s := b.Metadata(name)
-		c.Metadata = append(c.Metadata, Metadata{Name: name, Present: s.Present, Valid: s.Valid, Clipped: s.Clipped})
+		md := Metadata{Name: name, Present: s.Present, Valid: s.Valid, Clipped: s.Clipped}
+		md.Partial = name == kgwbundle.RedactionsFile && s.Valid && b.RedactionsPartial()
+		c.Metadata = append(c.Metadata, md)
 		switch {
 		case !s.Present:
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonMissing})
@@ -268,6 +288,9 @@ func (c *Coverage) metadata(b *kgwbundle.Bundle) {
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonInvalid})
 		case s.Clipped && name != kgwbundle.ManifestFile:
 			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonClipped})
+		case md.Partial:
+			// R20: some file's redaction facts are cut; §5.5 still judges each file alone.
+			c.gap(true, Gap{Kind: GapMetadata, Subject: name, Reason: reasonPartial})
 		}
 	}
 }

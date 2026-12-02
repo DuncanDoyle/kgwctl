@@ -138,6 +138,7 @@
     },
     "recorded": {
       "usable": true,
+      "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
       "producer": {
         "kgwctl": "v0.1.0",
         "snellius": "v0.9.0"
@@ -323,6 +324,7 @@
         "error": "nesting too deep: JSON deeper than 128",
         "listeners": [],
         "routes": "unknown",
+        "routesReason": "route joins are not decided from a bundle: redaction can make different names match",
         "convergence": "unknown",
         "endpoints": "unknown"
       }

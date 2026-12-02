@@ -1207,10 +1207,17 @@ analyze_run() {
     >"$dir/$1.analyze.$3" 2>"$dir/$1.analyze.$3.stderr" || code=$?
 }
 
+# ANALYZE_EXIT is the jq program for the exit docs/output.md documents for a BundleAnalysis envelope:
+# 1 for a recorded warning or error or a listener with Envoy error details, else 2 for a gap, else 0.
+ANALYZE_EXIT='
+  (.item.recorded | .usable and (.counts.error + .counts.warning) > 0) as $recorded
+  | ([.item.proxies[].listeners[] | select(.status == "rejected" or .error != null)] | length > 0) as $listener
+  | if $recorded or $listener then 1 elif .item.coverage.verdict == "incomplete" then 2 else 0 end'
+
 # Captures a bundle as admin and as reader only, analyzes both offline, and checks the header,
-# the proxies section and the coverage verdict.
+# the proxies section, the coverage verdict and the exit code.
 bundle_analyze() {
-  local dir="$OUT/bundle-analyze" failed=0 code=0 want got j name kc s
+  local dir="$OUT/bundle-analyze" failed=0 code=0 want got j name kc s want_code path_code
   build
   mkdir -p "$dir"
   k apply -f "$ROOT/docs/rbac.yaml" >/dev/null
@@ -1243,19 +1250,22 @@ bundle_analyze() {
       # Port-forward is denied: no dump is usable and the verdict is incomplete (Review Focus 3).
       jq -e '.item.coverage.verdict == "incomplete" and all(.item.proxies[]; .usable | not)' "$j" >/dev/null ||
         { log "FAIL analyze reader: want an incomplete verdict and no usable dump"; failed=1; }
-      [ "$code" -ne 0 ] || { log "FAIL analyze reader: exit 0"; failed=1; }
     fi
-    # Exit 2 without a finding always comes with an incomplete verdict.
-    [ "$code" -ne 2 ] || [ "$(jq -r '.item.coverage.verdict' "$j")" = incomplete ] ||
-      { log "FAIL analyze $name: exit 2 with a complete verdict"; failed=1; }
+    # The exit follows the documented precedence, read back from the envelope.
+    want_code="$(jq -r "$ANALYZE_EXIT" "$j")"
+    [ "$code" = "$want_code" ] || { log "FAIL analyze $name: exit $code, the envelope says $want_code"; failed=1; }
+    path_code=$code
 
     analyze_run "$name" "$dir/$name.tar.gz" text
+    [ "$code" = "$path_code" ] || { log "FAIL analyze $name: -o text exit $code, -o json $path_code"; failed=1; }
     for s in BUNDLE COVERAGE "FINDINGS RECORDED AT CAPTURE" PROXIES "NOT EVALUATED BY THIS VERSION"; do
       grep -q "^$s" "$dir/$name.analyze.text" || { log "FAIL analyze $name: no $s section"; failed=1; }
     done
-    # stdin gives the same report as the path.
+    # stdin gives the same report and exit as the path.
+    code=0
     env KUBECONFIG=/nonexistent "$OUT/kgwctl" bundle analyze - -o json <"$dir/$name.tar.gz" \
-      >"$dir/$name.analyze.stdin.json" 2>/dev/null || true
+      >"$dir/$name.analyze.stdin.json" 2>/dev/null || code=$?
+    [ "$code" = "$path_code" ] || { log "FAIL analyze $name: stdin exit $code, path $path_code"; failed=1; }
     cmp -s "$j" "$dir/$name.analyze.stdin.json" || { log "FAIL analyze $name: stdin and path differ"; failed=1; }
   done
   [ "$failed" -eq 0 ] || { log "bundle-analyze failed; outputs in $dir"; exit 1; }

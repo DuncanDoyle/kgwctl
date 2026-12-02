@@ -36,7 +36,7 @@ COVERAGE: incomplete, 6 gaps
   Missing inputs (format 0):  namespaces, endpointslices, backend-services, served-kinds, gateway-api-crds, check-producer
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-11-30 10:44:07 UTC · producer not recorded
+  Check report: checked 2026-11-30 10:44:07 UTC · producer not recorded · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
@@ -48,7 +48,7 @@ PROXIES (1)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
 NOT EVALUATED BY THIS VERSION
-  offline-checks, logs, stats, metrics, proxy-admin
+  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
 No findings; coverage incomplete (6 gaps).

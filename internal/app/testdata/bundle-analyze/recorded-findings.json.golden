@@ -120,6 +120,7 @@
     },
     "recorded": {
       "usable": true,
+      "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
       "generatedAt": "2026-01-02T03:04:05Z",
       "incomplete": false,
       "counts": {
@@ -196,6 +197,7 @@
           }
         ],
         "routes": "unknown",
+        "routesReason": "route joins are not decided from a bundle: redaction can make different names match",
         "convergence": "unknown",
         "endpoints": "captured"
       }

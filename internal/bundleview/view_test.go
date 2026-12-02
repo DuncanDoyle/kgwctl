@@ -26,7 +26,7 @@ func TestExitCode(t *testing.T) {
 		})
 	}
 	// An info finding does not count.
-	info := `{"kind":"Check","item":{"installs":[{"counts":{"error":0,"warning":0,"info":1},"findings":[{"severity":"info"}]}]}}`
+	info := report(install(`{"error":0,"warning":0,"info":1}`, finding("info")))
 	if got := New(withCheck(t, info)).ExitCode(); got != 0 {
 		t.Errorf("info only: exit = %d, want 0", got)
 	}

@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 )
 
 // conformanceDir is the kgwbundle module's testdata/conformance.
@@ -182,6 +183,22 @@ const (
 		`"kind":"HTTPRoute","namespace":"default","name":"example"},"message":"A warning finding."},`
 )
 
+// checkEnvelope is a Check envelope of the current schema around item.
+func checkEnvelope(item string) string {
+	return `{"schemaVersion":"kgwctl.kgateway.dev/v1alpha2","kind":"Check","item":` + item + `}`
+}
+
+// unusableReport are the gaps of a recorded report that is not usable.
+var unusableReport = []gap{{Kind: "unusable", Reason: "not evidence", Count: 1},
+	{Kind: "check-report", Subject: analyzeCheck, Reason: "payload does not have the required shape"}}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
 // findingsReport is a recorded report with an info finding, and a warning when warning is set.
 func findingsReport(warning bool) string {
 	if warning {
@@ -310,14 +327,47 @@ func TestBundleAnalyzeExit(t *testing.T) {
 			}},
 		{name: "check report incomplete", want: 2, gaps: []gap{{Kind: "check-report", Subject: analyzeCheck, Reason: "incomplete", Count: 1}},
 			archive: func(t *testing.T) []byte {
-				return repack(t, "writer/clean", withCheckReport(`{"kind":"Check","item":{"installs":[],"incomplete":[{"resource":"pods","state":"denied"}]}}`))
+				return repack(t, "writer/clean", withCheckReport(checkEnvelope(`{"installs":[],"incomplete":[{"input":"pods","state":"denied"}]}`)))
 			}},
 		// R21: an unknown severity makes the report unusable, never a finding.
-		{name: "check report with an unknown severity", want: 2,
-			gaps: []gap{{Kind: "unusable", Reason: "not evidence", Count: 1},
-				{Kind: "check-report", Subject: analyzeCheck, Reason: "payload does not have the required shape"}},
+		{name: "check report with an unknown severity", want: 2, gaps: unusableReport,
 			archive: func(t *testing.T) []byte {
-				return repack(t, "writer/clean", withCheckReport(`{"kind":"Check","item":{"installs":[{"findings":[{"severity":"fatal"}]}]}}`))
+				return repack(t, "writer/clean", withCheckReport(checkEnvelope(`{"installs":[{"counts":{"error":0,"warning":0,"info":0},"findings":[{"severity":"fatal"}]}]}`)))
+			}},
+		// Stored counts that disagree with the findings never make or hide a finding.
+		{name: "stored warning without a finding entry", want: 2, gaps: unusableReport,
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", withCheckReport(checkEnvelope(`{"installs":[{"counts":{"error":0,"warning":1,"info":0},"findings":[]}]}`)))
+			}},
+		{name: "known field of the wrong type", want: 2, gaps: unusableReport,
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", withCheckReport(checkEnvelope(`{"installs":[{"counts":{"error":0,"warning":0,"info":0},"findings":[],"checks":7}]}`)))
+			}},
+		{name: "unknown check schema version", want: 2, gaps: unusableReport,
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", withCheckReport(strings.Replace(findingsReport(true), "v1alpha2", "v9", 1)))
+			}},
+		// R20: an entry listed in part, filesOmitted 0.
+		{name: "redactions entry listed in part", want: 2, gaps: []gap{{Kind: "metadata", Subject: "redactions.json", Reason: "partial"}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(_ map[string]any, members map[string][]byte) {
+					var r struct {
+						Files        []map[string]any `json:"files"`
+						FilesOmitted int              `json:"filesOmitted"`
+					}
+					if err := json.Unmarshal(members["redactions.json"], &r); err != nil || len(r.Files) == 0 {
+						t.Fatalf("redactions.json: %v", err)
+					}
+					r.Files[len(r.Files)-1]["findingsOmitted"] = 1
+					members["redactions.json"] = must(json.Marshal(r))
+				})
+			}},
+		{name: "collector not recorded", want: 2, gaps: []gap{{Kind: "collector", Subject: "proxy-admin", Reason: "not recorded"}},
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", func(m map[string]any, _ map[string][]byte) {
+					cs, _ := m["collectors"].([]any)
+					m["collectors"] = slices.DeleteFunc(cs, func(c any) bool { return c.(map[string]any)["name"] == "proxy-admin" })
+				})
 			}},
 		{name: "replica with a denied dump", want: 2, gaps: []gap{recordsGap(1), partial("proxy-admin"), replicaGap("not committed")},
 			archive: func(t *testing.T) []byte {
@@ -493,6 +543,41 @@ func TestBundleAnalyzeUsage(t *testing.T) {
 		if code := run(root, args...); code != 2 || out.Len() != 0 || errb.Len() == 0 {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out.String(), errb.String())
 		}
+	}
+
+	// The command reads no cluster, so a cluster flag is refused, not ignored, even on a readable archive.
+	ok := filepath.Join(t.TempDir(), "clean.tar.gz")
+	if err := os.WriteFile(ok, conformance(t, "writer/clean"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range [][]string{
+		{"-n", "default"}, {"--namespace", "default"}, {"--kubeconfig", "kc"}, {"--context", "c"}, {"-A"},
+		{"--request-timeout", "1s"}, {"--install", "a/b"}, {"--all-controllers"},
+	} {
+		for _, args := range [][]string{
+			append([]string{"bundle", "analyze", ok}, flag...),
+			append(slices.Clone(flag), "bundle", "analyze", ok),
+		} {
+			var out, errb bytes.Buffer
+			root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+			name := strings.TrimLeft(flag[0], "-")
+			if code := run(root, args...); code != 2 || out.Len() != 0 || !strings.Contains(errb.String(), "reads no cluster") {
+				t.Errorf("%v (%s): exit %d, stdout %d bytes, stderr %q", args, name, code, out.Len(), errb.String())
+			}
+		}
+	}
+}
+
+// TestRequiredCollectorsAreBuiltIn pins the collectors coverage requires to
+// the built-in ones bundle runs, so a format 1 bundle of this build has them all.
+func TestRequiredCollectorsAreBuiltIn(t *testing.T) {
+	var out, errb bytes.Buffer
+	root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+	if code := run(root, "bundle", "--list-collectors"); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if got := strings.Fields(out.String()); !slices.Equal(got, bundleview.RequiredCollectors) {
+		t.Errorf("built-in collectors %v, coverage requires %v", got, bundleview.RequiredCollectors)
 	}
 }
 

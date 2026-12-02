@@ -114,6 +114,8 @@ item:
     owner: kgateway-system/http
     pod: http-a
     routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
     sections:
       complete: true
       decoded: true
@@ -238,6 +240,7 @@ item:
       warning: 0
     generatedAt: "2026-11-30T10:44:07.636395Z"
     incomplete: false
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true
 kind: BundleAnalysis
 schemaVersion: kgwctl.kgateway.dev/v1alpha2

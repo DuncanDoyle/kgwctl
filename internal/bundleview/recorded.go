@@ -17,6 +17,8 @@ type Recorded struct {
 	Usable bool   `json:"usable"`
 	Reason string `json:"reason,omitempty"`
 	Error  string `json:"error,omitempty"`
+	// SchemaVersion is the report's own envelope version, as written.
+	SchemaVersion string `json:"schemaVersion,omitempty"`
 	// Producer names the kgwctl and Snellius versions that wrote the report;
 	// absent when the report records none (kgwctl v0.1.x).
 	Producer *kgwbundle.Producer `json:"producer,omitempty"`
@@ -92,40 +94,26 @@ func decodeRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
 		return unusable(reason, ev.Err)
 	}
 	var env struct {
-		Item json.RawMessage `json:"item"`
+		SchemaVersion string          `json:"schemaVersion"`
+		Item          json.RawMessage `json:"item"`
 	}
 	if ev, reason = kgwbundle.DecodeEvidence(b, kgwbundle.CheckPath, kgwbundle.ContentJSON, &env); reason != "" {
 		return unusable(reason, ev.Err)
 	}
-	var item struct {
-		GeneratedAt time.Time         `json:"generatedAt"`
-		Incomplete  []json.RawMessage `json:"incomplete"`
-		Installs    []struct {
-			Install struct {
-				Namespace string `json:"namespace"`
-				Name      string `json:"name"`
-			} `json:"install"`
-			State    string `json:"state"`
-			Counts   Counts `json:"counts"`
-			Findings []struct {
-				Severity string `json:"severity"`
-				Code     string `json:"code"`
-				Resource *struct {
-					Kind      string `json:"kind"`
-					Namespace string `json:"namespace"`
-					Name      string `json:"name"`
-				} `json:"resource"`
-				Message string `json:"message"`
-			} `json:"findings"`
-		} `json:"installs"`
+	invalid := func(format string, args ...any) (Recorded, kgwbundle.Reason, error) {
+		return unusable(kgwbundle.ReasonInvalidPayload, fmt.Errorf("%w: "+format, append([]any{kgwbundle.ErrInvalidPayload}, args...)...))
 	}
+	if !knownCheckSchemas[env.SchemaVersion] {
+		return invalid("unknown schema version %q", env.SchemaVersion)
+	}
+	var item checkShape
 	if err := json.Unmarshal(env.Item, &item); err != nil {
-		return unusable(kgwbundle.ReasonInvalidPayload, fmt.Errorf("%w: %v", kgwbundle.ErrInvalidPayload, err))
+		return invalid("%v", err)
 	}
-	r := Recorded{Usable: true, Producer: producer, GeneratedAt: item.GeneratedAt, Check: env.Item,
-		Incomplete: len(item.Incomplete) > 0, incomplete: len(item.Incomplete)}
+	r := Recorded{Usable: true, SchemaVersion: env.SchemaVersion, Producer: producer, GeneratedAt: item.GeneratedAt,
+		Check: env.Item, Incomplete: len(item.Incomplete) > 0, incomplete: len(item.Incomplete)}
 	for i, in := range item.Installs {
-		// A count that the findings list disagrees with counts at its higher value.
+		// The entries decide; stored counts must match them exactly.
 		var seen Counts
 		ri := RecordedInstall{Namespace: in.Install.Namespace, Name: in.Install.Name, State: in.State}
 		for _, f := range in.Findings {
@@ -142,16 +130,26 @@ func decodeRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
 			case severityInfo:
 				seen.Info++
 			default:
-				return unusable(kgwbundle.ReasonInvalidPayload,
-					fmt.Errorf("%w: install %d has a finding of severity %q", kgwbundle.ErrInvalidPayload, i, f.Severity))
+				return invalid("install %d has a finding of severity %q", i, f.Severity)
 			}
 		}
+		if in.Counts == nil || *in.Counts != seen {
+			return invalid("install %d: counts %+v do not match its findings %+v", i, in.Counts, seen)
+		}
 		r.Installs = append(r.Installs, ri)
-		r.Counts.Error += max(seen.Error, in.Counts.Error)
-		r.Counts.Warning += max(seen.Warning, in.Counts.Warning)
-		r.Counts.Info += max(seen.Info, in.Counts.Info)
+		// Sums of entry counts, which the report's size bounds.
+		r.Counts.Error += seen.Error
+		r.Counts.Warning += seen.Warning
+		r.Counts.Info += seen.Info
 	}
 	return r, "", nil
+}
+
+// knownCheckSchemas are the Check envelope versions this reader interprets;
+// v1alpha1 and v1alpha2 share the Check shape.
+var knownCheckSchemas = map[string]bool{
+	"kgwctl.kgateway.dev/v1alpha1": true,
+	"kgwctl.kgateway.dev/v1alpha2": true,
 }
 
 func unusable(reason kgwbundle.Reason, err error) (Recorded, kgwbundle.Reason, error) {

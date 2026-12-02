@@ -17,6 +17,10 @@ import (
 // defaultAnalyzeMaxSize caps the uncompressed archive bundle analyze reads (design §3.1).
 const defaultAnalyzeMaxSize = "1Gi"
 
+// clusterFlags are the global flags that select or reach a cluster.
+var clusterFlags = []string{flagKubeconfig, flagContext, flagNamespace, flagAllNamespaces, flagRequestTimeout,
+	flagInstall, flagAllControllers}
+
 // newBundleAnalyzeCmd builds bundle analyze (phase 4c design §3, §6). It reads
 // the archive offline: no kubeconfig and no Kubernetes API request.
 func newBundleAnalyzeCmd() *cobra.Command {
@@ -31,6 +35,11 @@ func newBundleAnalyzeCmd() *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			for _, name := range clusterFlags {
+				if cmd.Flags().Changed(name) {
+					return usageErr(fmt.Errorf("--%s is not allowed: bundle analyze reads no cluster", name))
+				}
+			}
 			if output != print.FormatText && output != print.FormatJSON && output != print.FormatYAML {
 				return usageErr(fmt.Errorf("invalid --output %q: want text, json or yaml", output))
 			}

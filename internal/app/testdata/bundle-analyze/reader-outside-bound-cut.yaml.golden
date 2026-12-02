@@ -17,6 +17,36 @@ item:
     collectors: []
     finalization: complete
     gaps:
+    - kind: collector
+      reason: not recorded
+      subject: resources
+    - kind: collector
+      reason: not recorded
+      subject: workloads
+    - kind: collector
+      reason: not recorded
+      subject: install
+    - kind: collector
+      reason: not recorded
+      subject: version
+    - kind: collector
+      reason: not recorded
+      subject: api
+    - kind: collector
+      reason: not recorded
+      subject: check
+    - kind: collector
+      reason: not recorded
+      subject: logs
+    - kind: collector
+      reason: not recorded
+      subject: controller-metrics
+    - kind: collector
+      reason: not recorded
+      subject: proxy-metrics
+    - kind: collector
+      reason: not recorded
+      subject: proxy-admin
     - count: 3
       kind: manifest
       reason: cut

@@ -125,6 +125,8 @@ item:
     pod: http-a
     reason: not committed
     routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
     uid: 099c41b0-799c-4308-a508-c05469fb6b53
     usable: false
   recorded:
@@ -248,6 +250,7 @@ item:
     producer:
       kgwctl: v0.1.0
       snellius: v0.9.0
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true
 kind: BundleAnalysis
 schemaVersion: kgwctl.kgateway.dev/v1alpha2

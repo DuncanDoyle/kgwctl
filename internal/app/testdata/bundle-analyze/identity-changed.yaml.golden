@@ -107,6 +107,8 @@ item:
     pod: http-replaced
     reason: identity not verified
     routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
     uid: f749a60f-85e7-4de7-9dfd-19192aa36a67
     usable: false
   recorded:
@@ -230,6 +232,7 @@ item:
     producer:
       kgwctl: v0.1.0
       snellius: v0.9.0
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true
 kind: BundleAnalysis
 schemaVersion: kgwctl.kgateway.dev/v1alpha2

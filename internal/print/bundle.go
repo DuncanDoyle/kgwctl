@@ -12,8 +12,10 @@ import (
 // maxListed caps the rows of one coverage list in text; JSON lists all.
 const maxListed = 20
 
-// routesUnknown says why route joins are never decided from a bundle (design §6.4).
-const routesUnknown = "route joins are not decided from a bundle: redaction can make different names match"
+// notEvaluatedNotes qualifies a not-evaluated name in text, as docs/output.md does.
+var notEvaluatedNotes = map[string]string{
+	"proxy-admin": "proxy-admin (Envoy admin output outside the config dump's listeners section)",
+}
 
 // BundleAnalysisText writes the text view of a bundle analysis (design §6.2):
 // Bundle, Coverage, Findings recorded at capture, Proxies and Not evaluated,
@@ -28,7 +30,11 @@ func BundleAnalysisText(w io.Writer, a bundleview.Analysis) error {
 	if len(a.NotEvaluated) == 0 {
 		b.WriteString("  Nothing.\n")
 	} else {
-		b.WriteString("  " + cleanJoin(a.NotEvaluated) + "\n")
+		names := make([]string, len(a.NotEvaluated))
+		for i, n := range a.NotEvaluated {
+			names[i] = firstNonEmpty(notEvaluatedNotes[n], clean(n))
+		}
+		b.WriteString("  " + strings.Join(names, ", ") + "\n")
 		b.WriteString("  Shown in coverage when not ok; never decides a finding.\n")
 	}
 	b.WriteString("\n" + analysisSummary(a) + "\n")
@@ -251,6 +257,8 @@ func writeCoverage(b *strings.Builder, c bundleview.Coverage) {
 			state = "invalid"
 		case m.Clipped:
 			state = "clipped"
+		case m.Partial:
+			state = "partial"
 		}
 		meta = append(meta, clean(m.Name)+" "+state)
 	}
@@ -305,6 +313,7 @@ func writeRecorded(b *strings.Builder, r bundleview.Recorded) {
 	if r.Incomplete {
 		head = append(head, "incomplete inputs")
 	}
+	head = append(head, "schema "+clean(r.SchemaVersion))
 	b.WriteString("  Check report: " + strings.Join(head, " · ") + "\n")
 	fmt.Fprintf(b, "  %d %s, %d %s, %d info\n", r.Counts.Error, plural(r.Counts.Error, "error", "errors"),
 		r.Counts.Warning, plural(r.Counts.Warning, "warning", "warnings"), r.Counts.Info)
@@ -402,7 +411,11 @@ func writeProxies(b *strings.Builder, ps []bundleview.Proxy) {
 				}
 			}
 		}
-		fmt.Fprintf(b, "    Routes: %s (%s) · Convergence: %s\n", clean(p.Routes), routesUnknown, clean(p.Convergence))
+		routes := clean(p.Routes)
+		if p.RoutesReason != "" {
+			routes += " (" + clean(p.RoutesReason) + ")"
+		}
+		fmt.Fprintf(b, "    Routes: %s · Convergence: %s\n", routes, clean(p.Convergence))
 	}
 }
 

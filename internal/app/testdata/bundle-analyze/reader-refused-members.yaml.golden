@@ -16,6 +16,36 @@ item:
     - count: 2
       kind: records
       reason: status not ok
+    - kind: collector
+      reason: not recorded
+      subject: resources
+    - kind: collector
+      reason: not recorded
+      subject: workloads
+    - kind: collector
+      reason: not recorded
+      subject: install
+    - kind: collector
+      reason: not recorded
+      subject: version
+    - kind: collector
+      reason: not recorded
+      subject: api
+    - kind: collector
+      reason: not recorded
+      subject: check
+    - kind: collector
+      reason: not recorded
+      subject: logs
+    - kind: collector
+      reason: not recorded
+      subject: controller-metrics
+    - kind: collector
+      reason: not recorded
+      subject: proxy-metrics
+    - kind: collector
+      reason: not recorded
+      subject: proxy-admin
     - count: 1
       kind: manifest
       reason: cut

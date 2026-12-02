@@ -100,6 +100,8 @@ item:
     pod: http-a
     reason: payload did not decode within the limits
     routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
     uid: 8437867b-4548-4d28-b2b1-4affee604a6f
     usable: false
   recorded:
@@ -223,6 +225,7 @@ item:
     producer:
       kgwctl: v0.1.0
       snellius: v0.9.0
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true
 kind: BundleAnalysis
 schemaVersion: kgwctl.kgateway.dev/v1alpha2

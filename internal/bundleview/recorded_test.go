@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,11 @@ func withCheck(t *testing.T, report string) *kgwbundle.Bundle {
 	m := baseManifest()
 	m["items"] = []map[string]any{checkItem(len(report))}
 	return readArchive(t, m, map[string][]byte{kgwbundle.CheckPath: []byte(report)})
+}
+
+// checkEnv is a Check envelope of the current schema around item.
+func checkEnv(item string) string {
+	return `{"schemaVersion":"kgwctl.kgateway.dev/v1alpha2","kind":"Check","item":` + item + `}`
 }
 
 func TestRecordedFixtures(t *testing.T) {
@@ -36,34 +42,37 @@ func TestRecordedFixtures(t *testing.T) {
 			if (r.Producer != nil) != tc.producer {
 				t.Errorf("producer = %+v, want present %v", r.Producer, tc.producer)
 			}
-			if r.GeneratedAt.IsZero() {
-				t.Error("generatedAt is zero")
+			if r.GeneratedAt.IsZero() || r.SchemaVersion != "kgwctl.kgateway.dev/v1alpha2" {
+				t.Errorf("generatedAt %v, schemaVersion %q", r.GeneratedAt, r.SchemaVersion)
 			}
 		})
 	}
 }
 
+// report is a Check envelope with installs, generated at a fixed time.
+func report(installs string) string {
+	return checkEnv(`{"generatedAt":"2026-01-02T03:04:05Z","installs":[` + installs + `]}`)
+}
+
+func install(counts, findings string) string {
+	return `{"counts":` + counts + `,"findings":[` + findings + `]}`
+}
+
+func finding(sev string) string { return `{"id":"f","severity":"` + sev + `"}` }
+
+const zeroCounts = `{"error":0,"warning":0,"info":0}`
+
 func TestRecordedFindings(t *testing.T) {
-	report := func(installs string) string {
-		return `{"kind":"Check","item":{"generatedAt":"2026-01-02T03:04:05Z","installs":[` + installs + `]}}`
-	}
-	install := func(counts, severities string) string {
-		return `{"counts":` + counts + `,"findings":[` + severities + `]}`
-	}
-	finding := func(sev string) string { return `{"id":"f","severity":"` + sev + `"}` }
-	zero := `{"error":0,"warning":0,"info":0}`
 	for _, tc := range []struct {
 		name    string
 		report  string
 		counts  Counts
 		finding bool
 	}{
-		{"none", report(install(zero, "")), Counts{}, false},
+		{"none", report(install(zeroCounts, "")), Counts{}, false},
 		{"info only", report(install(`{"error":0,"warning":0,"info":1}`, finding("info"))), Counts{Info: 1}, false},
 		{"warning", report(install(`{"error":0,"warning":1,"info":1}`, finding("warning")+","+finding("info"))), Counts{Warning: 1, Info: 1}, true},
-		{"error in second install", report(install(zero, "") + "," + install(`{"error":1,"warning":0,"info":0}`, finding("error"))), Counts{Error: 1}, true},
-		// The findings decide even when the counts disagree.
-		{"counts understate", report(install(zero, finding("warning"))), Counts{Warning: 1}, true},
+		{"error in second install", report(install(zeroCounts, "") + "," + install(`{"error":1,"warning":0,"info":0}`, finding("error"))), Counts{Error: 1}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newRecorded(withCheck(t, tc.report))
@@ -83,11 +92,11 @@ func TestRecordedFindings(t *testing.T) {
 // TestRecordedInstalls lists the recorded findings per install for the text
 // view, in report order and as written; JSON keeps only the raw item.
 func TestRecordedInstalls(t *testing.T) {
-	report := `{"kind":"Check","item":{"installs":[{"install":{"id":"ns.kgw","namespace":"ns","name":"kgw"},"state":"degraded",` +
+	rep := checkEnv(`{"installs":[{"install":{"id":"ns.kgw","namespace":"ns","name":"kgw"},"state":"degraded",` +
 		`"counts":{"error":1,"warning":0,"info":1},"findings":[` +
 		`{"id":"a","code":"KGWUI-001","severity":"error","resource":{"group":"gateway.networking.k8s.io","kind":"HTTPRoute","namespace":"default","name":"r"},"message":"m1"},` +
-		`{"id":"b","code":"KGWUI-002","severity":"info","message":"m2"}]}]}}`
-	r := newRecorded(withCheck(t, report))
+		`{"id":"b","code":"KGWUI-002","severity":"info","message":"m2"}]}]}`)
+	r := newRecorded(withCheck(t, rep))
 	want := []RecordedInstall{{Namespace: "ns", Name: "kgw", State: "degraded", Findings: []RecordedFinding{
 		{Severity: "error", Code: "KGWUI-001", Resource: &RecordedRef{Kind: "HTTPRoute", Namespace: "default", Name: "r"}, Message: "m1"},
 		{Severity: "info", Code: "KGWUI-002", Message: "m2"},
@@ -104,9 +113,12 @@ func TestRecordedInstalls(t *testing.T) {
 	}
 }
 
+// TestRecordedAsWritten keeps the item byte for byte, unknown additive
+// fields included, and the capture-time schema version.
 func TestRecordedAsWritten(t *testing.T) {
-	item := `{"installs":[],"incomplete":[{"name":"logs"}],"producer":{"kgwctl":"v0.2.0","snellius":"v0.9.0"},"extra":1}`
-	r := newRecorded(withCheck(t, `{"kind":"Check","item":`+item+`}`))
+	item := `{"installs":[{"counts":` + zeroCounts + `,"findings":[],"future":{"x":1}}],"incomplete":[{"input":"logs","state":"denied"}],` +
+		`"producer":{"kgwctl":"v0.2.0","snellius":"v0.9.0"},"extra":1}`
+	r := newRecorded(withCheck(t, checkEnv(item)))
 	if !r.Usable || !r.Incomplete || r.Producer == nil || r.Producer.Kgwctl != "v0.2.0" {
 		t.Fatalf("recorded = %+v", r)
 	}
@@ -121,47 +133,77 @@ func TestRecordedAsWritten(t *testing.T) {
 	if err := json.Unmarshal(out, &fields); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"usable", "producer", "incomplete", "counts", "check"} {
+	for _, k := range []string{"usable", "schemaVersion", "producer", "incomplete", "counts", "check"} {
 		if _, ok := fields[k]; !ok {
 			t.Errorf("JSON lacks %q: %s", k, out)
 		}
 	}
+	if string(fields["schemaVersion"]) != `"kgwctl.kgateway.dev/v1alpha2"` {
+		t.Errorf("schemaVersion = %s", fields["schemaVersion"])
+	}
 }
 
 func TestRecordedUnusable(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		b      func(t *testing.T) *kgwbundle.Bundle
-		reason kgwbundle.Reason
-	}{
-		{"not a Check", func(t *testing.T) *kgwbundle.Bundle { return withCheck(t, `{"kind":"Other","item":{"installs":[]}}`) }, kgwbundle.ReasonInvalidPayload},
-		{"counts not numbers", func(t *testing.T) *kgwbundle.Bundle {
-			return withCheck(t, `{"kind":"Check","item":{"installs":[{"counts":{"error":"x"}}]}}`)
-		}, kgwbundle.ReasonInvalidPayload},
-		{"unknown severity", func(t *testing.T) *kgwbundle.Bundle {
-			return withCheck(t, `{"kind":"Check","item":{"installs":[{"findings":[{"severity":"fatal"}]}]}}`)
-		}, kgwbundle.ReasonInvalidPayload},
-		{"missing", func(t *testing.T) *kgwbundle.Bundle {
-			m := baseManifest()
-			m["items"] = []map[string]any{}
-			return readArchive(t, m, map[string][]byte{kgwbundle.CheckPath: nil})
-		}, kgwbundle.ReasonNoRecord},
+	inst := func(fields string) string {
+		return report(`{"counts":` + zeroCounts + `,"findings":[],` + fields + `}`)
+	}
+	item := func(fields string) string { return checkEnv(`{"installs":[],` + fields + `}`) }
+	// checkUnusable checks r and that coverage reads the same verdict.
+	checkUnusable := func(t *testing.T, b *kgwbundle.Bundle, reason kgwbundle.Reason, errText string) {
+		t.Helper()
+		r := newRecorded(b)
+		if r.Usable || r.Reason != string(reason) || r.Check != nil || r.HasFinding() || !strings.Contains(r.Error, errText) {
+			t.Errorf("recorded = %+v, want unusable with %q and %q", r, reason, errText)
+		}
+		want := Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(reason)}
+		found := false
+		for _, g := range newCoverage(b, nil).Gaps {
+			found = found || g == want
+		}
+		if !found {
+			t.Errorf("coverage lacks %+v", want)
+		}
+	}
+	t.Run("not a Check", func(t *testing.T) {
+		b := withCheck(t, `{"schemaVersion":"kgwctl.kgateway.dev/v1alpha2","kind":"Other","item":{"installs":[]}}`)
+		checkUnusable(t, b, kgwbundle.ReasonInvalidPayload, "")
+	})
+	t.Run("missing", func(t *testing.T) {
+		m := baseManifest()
+		m["items"] = []map[string]any{}
+		checkUnusable(t, readArchive(t, m, map[string][]byte{kgwbundle.CheckPath: nil}), kgwbundle.ReasonNoRecord, "")
+	})
+
+	// R21 and the count rule: each makes the report unusable, never a finding or clean.
+	for _, tc := range []struct{ name, report, err string }{
+		{"unknown severity", report(install(zeroCounts, finding("fatal"))), `severity "fatal"`},
+		{"empty severity", report(install(zeroCounts, finding(""))), `severity ""`},
+		{"counts not numbers", report(`{"counts":{"error":"x"},"findings":[]}`), "counts"},
+		{"stored warning without an entry", report(install(`{"error":0,"warning":1,"info":0}`, "")), "counts"},
+		{"entry beyond the stored counts", report(install(zeroCounts, finding("warning"))), "counts"},
+		{"info count off", report(install(`{"error":0,"warning":0,"info":2}`, finding("info"))), "counts"},
+		{"counts missing", report(`{"findings":[` + finding("error") + `]}`), "counts"},
+		{"checks not a list", inst(`"checks":7`), "checks"},
+		{"check ok not a bool", inst(`"checks":[{"name":"x","ok":"yes"}]`), "ok"},
+		{"hold until not a time", inst(`"checks":[{"name":"x","hold":{"until":"soon"}}]`), `parsing time "soon"`},
+		{"groups not a list", inst(`"groups":{}`), "groups"},
+		{"group cause not an object", inst(`"groups":[{"id":"g","cause":"x"}]`), "cause"},
+		{"state not a string", inst(`"state":1`), "state"},
+		{"install ref not an object", inst(`"install":"x"`), "install"},
+		{"finding detail not a string", report(install(`{"error":1,"warning":0,"info":0}`, `{"id":"f","severity":"error","detail":3}`)), "detail"},
+		{"finding since not a time", report(install(`{"error":1,"warning":0,"info":0}`, `{"id":"f","severity":"error","since":"x"}`)), `parsing time "x"`},
+		{"next step not an object", report(install(`{"error":1,"warning":0,"info":0}`, `{"id":"f","severity":"error","nextSteps":[1]}`)), "nextSteps"},
+		{"fix target not an object", report(install(`{"error":1,"warning":0,"info":0}`, `{"id":"f","severity":"error","fix":{"target":1}}`)), "target"},
+		{"context not a string", item(`"context":5`), "context"},
+		{"generatedAt not a time", item(`"generatedAt":"yesterday"`), `parsing time "yesterday"`},
+		{"incomplete entry not an object", item(`"incomplete":[7]`), "incomplete"},
+		{"observation not an object", item(`"observation":[]`), "observation"},
+		{"observed severities not a list", item(`"observation":{"observed":[{"severities":1}]}`), "severities"},
+		{"unknown schema version", strings.Replace(report(""), "v1alpha2", "v9", 1), "schema version"},
+		{"no schema version", `{"kind":"Check","item":{"installs":[]}}`, "schema version"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			b := tc.b(t)
-			r := newRecorded(b)
-			if r.Usable || r.Reason != string(tc.reason) || r.Check != nil || r.HasFinding() {
-				t.Errorf("recorded = %+v, want unusable with %q", r, tc.reason)
-			}
-			// Coverage reads the same verdict, so the two never disagree.
-			want := Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(tc.reason)}
-			found := false
-			for _, g := range newCoverage(b, nil).Gaps {
-				found = found || g == want
-			}
-			if !found {
-				t.Errorf("coverage lacks %+v", want)
-			}
+			checkUnusable(t, withCheck(t, tc.report), kgwbundle.ReasonInvalidPayload, tc.err)
 		})
 	}
 }

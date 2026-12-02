@@ -64,17 +64,19 @@ func TestProxiesListenerFacts(t *testing.T) {
 			if want == nil {
 				t.Fatal("summary has no listener facts")
 			}
-			if name == "listener-last-section-fails" {
-				// kgwbundle v0.2.0's summary assumes a fallback; xdsview reports the
-				// last section undecoded. Goes with the next kgwbundle patch.
-				want = &listenerSummary{Used: -1, Last: 1, Reason: string(kgwbundle.ReasonListenersUndecodable)}
-			}
 			p, gaps := onlyProxy(t, readFixture(t, name))
 			got := p.Sections
-			if !p.Usable || got == nil || got.Skipped == nil {
-				t.Fatalf("proxy = %+v, want a usable dump with sections and a skipped count", p)
+			if !p.Usable || got == nil {
+				t.Fatalf("proxy = %+v, want a usable dump with sections", p)
 			}
-			gotSummary := listenerSummary{Used: got.Used, Last: got.Last, Decoded: got.Decoded, Skipped: *got.Skipped,
+			// A failed section is a lost list: its skipped count is unknown, and the summary's 0.
+			skipped := 0
+			if got.Skipped != nil {
+				skipped = *got.Skipped
+			} else if want.Decoded {
+				t.Errorf("skipped unknown for a decoded section")
+			}
+			gotSummary := listenerSummary{Used: got.Used, Last: got.Last, Decoded: got.Decoded, Skipped: skipped,
 				Eligible: got.Eligible, Complete: got.Complete, Reason: p.Reason}
 			if gotSummary != *want {
 				t.Errorf("facts:\n got %+v\nwant %+v", gotSummary, *want)
@@ -91,6 +93,10 @@ func TestProxiesListenerFacts(t *testing.T) {
 			}
 			if p.Routes != Unknown || p.Convergence != Unknown {
 				t.Errorf("routes %q, convergence %q, want unknown", p.Routes, p.Convergence)
+			}
+			// Design §10: the envelope says why routes stay unknown.
+			if !strings.Contains(p.RoutesReason, "redaction") {
+				t.Errorf("routesReason = %q", p.RoutesReason)
 			}
 		})
 	}
@@ -181,21 +187,37 @@ func dumpArchive(t *testing.T, dump string) *kgwbundle.Bundle {
 const listenersSection = `{"@type":"type.googleapis.com/envoy.admin.v3.ListenersConfigDump","dynamic_listeners":[{"name":"l","active_state":{"listener":{"name":"l"}}}]}`
 
 func TestProxiesParse(t *testing.T) {
+	section := func(lists string) string {
+		return `{"configs":[{"@type":"type.googleapis.com/envoy.admin.v3.ListenersConfigDump",` + lists + `}]}`
+	}
+	const errorEntry = `{"name":"l","error_state":{"details":"bad"}}`
 	for _, tc := range []struct {
 		name, dump, reason string
 		eligible           bool
+		// lost means a whole listener list was lost, so the skipped count is unknown.
+		lost bool
 	}{
-		{"whole", `{"configs":[` + listenersSection + `]}`, "", true},
-		{"configs not a list", `{"configs":7}`, reasonDumpUnparsed, false},
+		{name: "whole", dump: `{"configs":[` + listenersSection + `]}`, eligible: true},
+		{name: "configs not a list", dump: `{"configs":7}`, reason: reasonDumpUnparsed},
 		// A later section without a readable @type may be the last listeners section.
-		{"unreadable later section", `{"configs":[` + listenersSection + `,7]}`, string(kgwbundle.ReasonListenersFallback), false},
-		{"untyped later section", `{"configs":[` + listenersSection + `,{}]}`, string(kgwbundle.ReasonListenersFallback), false},
-		{"unreadable earlier section", `{"configs":[7,` + listenersSection + `]}`, "", true},
-		{"no list decodes", `{"configs":[{"@type":"type.googleapis.com/envoy.admin.v3.ListenersConfigDump","dynamic_listeners":[],"static_listeners":"x"}]}`,
-			string(kgwbundle.ReasonListenersUndecodable), false},
+		{name: "unreadable later section", dump: `{"configs":[` + listenersSection + `,7]}`, reason: string(kgwbundle.ReasonListenersFallback)},
+		{name: "untyped later section", dump: `{"configs":[` + listenersSection + `,{}]}`, reason: string(kgwbundle.ReasonListenersFallback)},
+		{name: "unreadable earlier section", dump: `{"configs":[7,` + listenersSection + `]}`, eligible: true},
+		{name: "section not an object", dump: `{"configs":[{"@type":"type.googleapis.com/envoy.admin.v3.ListenersConfigDump","dynamic_listeners":7}]}`,
+			reason: string(kgwbundle.ReasonListenersUndecodable), lost: true},
+		{name: "no list decodes", dump: section(`"dynamic_listeners":[],"static_listeners":"x"`),
+			reason: string(kgwbundle.ReasonListenersUndecodable), lost: true},
 		// The static list is lost, the dynamic entry still counts.
-		{"one list lost", `{"configs":[{"@type":"type.googleapis.com/envoy.admin.v3.ListenersConfigDump","dynamic_listeners":[{"name":"l","error_state":{"details":"bad"}}],"static_listeners":"x"}]}`,
-			string(kgwbundle.ReasonListenersSkipped), true},
+		{name: "one list lost", dump: section(`"dynamic_listeners":[` + errorEntry + `],"static_listeners":"x"`),
+			reason: string(kgwbundle.ReasonListenersSkipped), eligible: true, lost: true},
+		// A lost list beside a skipped entry: the count is still unknown, the error still counts.
+		{name: "list lost beside a skipped entry", dump: section(`"dynamic_listeners":[null,` + errorEntry + `],"static_listeners":"x"`),
+			reason: string(kgwbundle.ReasonListenersSkipped), eligible: true, lost: true},
+		// A lost list and no surviving entry: nothing decoded, the count unknown.
+		{name: "list lost, no entry left", dump: section(`"dynamic_listeners":[null],"static_listeners":"x"`),
+			reason: string(kgwbundle.ReasonListenersUndecodable), lost: true},
+		{name: "entry skipped, no list lost", dump: section(`"dynamic_listeners":[null,` + errorEntry + `]`),
+			reason: string(kgwbundle.ReasonListenersSkipped), eligible: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, gaps := onlyProxy(t, dumpArchive(t, tc.dump))
@@ -208,8 +230,11 @@ func TestProxiesParse(t *testing.T) {
 				t.Errorf("unparsed dump = %+v, want its error and no sections", p)
 			}
 			// A lost list leaves the skipped count unknown, never a guess.
-			if p.Sections != nil && (p.Sections.Skipped == nil) != (tc.name == "one list lost") {
-				t.Errorf("skipped = %v", p.Sections.Skipped)
+			if !unparsed && p.Sections == nil {
+				t.Fatalf("no sections: %+v", p)
+			}
+			if p.Sections != nil && (p.Sections.Skipped == nil) != tc.lost {
+				t.Errorf("skipped = %v, want unknown %v", p.Sections.Skipped, tc.lost)
 			}
 			if (len(p.Listeners) > 0) != tc.eligible {
 				t.Errorf("listeners = %+v, want eligible %v", p.Listeners, tc.eligible)

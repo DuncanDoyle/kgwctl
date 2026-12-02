@@ -92,6 +92,8 @@ item:
     pod: http-a
     reason: no listeners section
     routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
     sections:
       complete: false
       decoded: false
@@ -222,6 +224,7 @@ item:
     producer:
       kgwctl: v0.1.0
       snellius: v0.9.0
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true
 kind: BundleAnalysis
 schemaVersion: kgwctl.kgateway.dev/v1alpha2

@@ -35,6 +35,9 @@ func readConformance(t *testing.T, rel string) *kgwbundle.Bundle {
 // checkReport is a usable recorded check report without findings.
 const checkReport = `{"schemaVersion":"kgwctl.kgateway.dev/v1alpha2","kind":"Check","item":{"installs":[]}}`
 
+// incompleteReport is a usable report with one input that was not ok.
+const incompleteReport = `{"schemaVersion":"kgwctl.kgateway.dev/v1alpha2","kind":"Check","item":{"installs":[],"incomplete":[{"input":"pods","state":"denied"}]}}`
+
 // baseManifest is a whole format 1 manifest whose only item is checkReport,
 // so readArchive(baseManifest(), nil) has no gap.
 func baseManifest() map[string]any {
@@ -42,9 +45,34 @@ func baseManifest() map[string]any {
 		"formatVersion": 1,
 		"finalization":  "complete",
 		"memberLimit":   map[string]any{"limit": kgwbundle.MaxMembers, "refused": 0},
-		"collectors":    []map[string]any{{"name": "check", "status": "ok"}},
+		"collectors":    collectors(nil),
 		"items":         []map[string]any{checkItem(len(checkReport))},
 	}
+}
+
+// noCollectors are the gaps of a format 1 manifest that records no collector.
+func noCollectors() []Gap {
+	var g []Gap
+	for _, n := range RequiredCollectors {
+		g = append(g, Gap{Kind: GapCollector, Subject: n, Reason: reasonNotRecorded})
+	}
+	return g
+}
+
+// collectors records every required collector ok, except those in set,
+// which replace the entry of their name; a nil entry leaves the name out.
+func collectors(set map[string]map[string]any) []map[string]any {
+	var out []map[string]any
+	for _, name := range RequiredCollectors {
+		e, ok := set[name]
+		switch {
+		case !ok:
+			out = append(out, map[string]any{"name": name, "status": "ok"})
+		case e != nil:
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func checkItem(size int) map[string]any {
@@ -157,9 +185,10 @@ func TestCoverageFixtures(t *testing.T) {
 		{"writer/cut-manifest", []Gap{recordsGap(4096), partialGap("error-items"), cutGap("items", 4)}},
 		{"writer/bounded-manifest", []Gap{recordsGap(3621), partialGap("long-a"), partialGap("long-b"), cutGap("items", 3379),
 			{Kind: GapMetadata, Subject: kgwbundle.ErrorsFile, Reason: reasonClipped}}},
-		{"reader/refused-members", []Gap{recordsGap(2), cutGap("items", 1),
-			{Kind: GapManifest, Subject: "memberLimit", Reason: reasonRefused, Count: 2}, noCheckGap}},
-		{"reader/outside-bound-cut", []Gap{cutGap("outsideBound", 3), noCheckGap}},
+		// The reader fixtures are synthetic and record no collector.
+		{"reader/refused-members", slices.Concat([]Gap{recordsGap(2)}, noCollectors(), []Gap{cutGap("items", 1),
+			{Kind: GapManifest, Subject: "memberLimit", Reason: reasonRefused, Count: 2}, noCheckGap})},
+		{"reader/outside-bound-cut", slices.Concat(noCollectors(), []Gap{cutGap("outsideBound", 3), noCheckGap})},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -257,11 +286,9 @@ func TestCoverageRule(t *testing.T) {
 			edit: func(m map[string]any) { delete(m, "memberLimit") },
 			want: []Gap{{Kind: GapManifest, Subject: "memberLimit", Reason: reasonNotRecorded}}},
 		{name: "check report incomplete",
-			members: map[string][]byte{kgwbundle.CheckPath: []byte(`{"kind":"Check","item":{"installs":[],"incomplete":[{"input":"pods","state":"denied"}]}}`)},
-			edit: func(m map[string]any) {
-				m["items"] = []map[string]any{checkItem(len(`{"kind":"Check","item":{"installs":[],"incomplete":[{"input":"pods","state":"denied"}]}}`))}
-			},
-			want: []Gap{{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: reasonIncomplete, Count: 1}}},
+			members: map[string][]byte{kgwbundle.CheckPath: []byte(incompleteReport)},
+			edit:    func(m map[string]any) { m["items"] = []map[string]any{checkItem(len(incompleteReport))} },
+			want:    []Gap{{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: reasonIncomplete, Count: 1}}},
 		{name: "check report not a Check",
 			members: map[string][]byte{kgwbundle.CheckPath: []byte(`{"kind":"Other","item":{}}`)},
 			edit:    func(m map[string]any) { m["items"] = []map[string]any{checkItem(len(`{"kind":"Other","item":{}}`))} },
@@ -274,13 +301,13 @@ func TestCoverageRule(t *testing.T) {
 		{name: "check skipped",
 			members: map[string][]byte{kgwbundle.CheckPath: nil},
 			edit: func(m map[string]any) {
-				m["collectors"] = []map[string]any{{"name": "check", "status": "skipped", "reason": "flag"}}
+				m["collectors"] = collectors(map[string]map[string]any{"check": {"name": "check", "status": "skipped", "reason": "flag"}})
 				delete(m, "items")
 			},
 			want: []Gap{{Kind: GapCollector, Subject: "check", Reason: "skipped"}, noCheckGap}},
 		{name: "late results",
 			edit: func(m map[string]any) {
-				m["collectors"] = []map[string]any{{"name": "check", "status": "ok", "late": 2}}
+				m["collectors"] = collectors(map[string]map[string]any{"check": {"name": "check", "status": "ok", "late": 2}})
 			},
 			want: []Gap{{Kind: GapCollector, Subject: "check", Reason: reasonLate, Count: 2}}},
 		{name: "not finalized",
@@ -320,6 +347,23 @@ func TestCoverageRule(t *testing.T) {
 		{name: "redactions invalid",
 			members: map[string][]byte{kgwbundle.RedactionsFile: []byte(`{`)},
 			want:    []Gap{{Kind: GapMetadata, Subject: kgwbundle.RedactionsFile, Reason: reasonInvalid}}},
+		// R20: a footer entry listed in part loses redaction facts, as a clipped footer does.
+		{name: "redactions entry partial",
+			members: map[string][]byte{kgwbundle.RedactionsFile: []byte(`{"files":[{"path":"check/check.json","findings":[` +
+				`{"rule":"key-name","location":"x","count":1}],"findingsOmitted":2}],"filesOmitted":0}`)},
+			want: []Gap{{Kind: GapMetadata, Subject: kgwbundle.RedactionsFile, Reason: reasonPartial}}},
+		{name: "redactions entry malformed",
+			members: map[string][]byte{kgwbundle.RedactionsFile: []byte(`{"files":[{"path":"check/check.json","findings":[7]}],"filesOmitted":0}`)},
+			want:    []Gap{{Kind: GapMetadata, Subject: kgwbundle.RedactionsFile, Reason: reasonPartial}}},
+		// A format 1 writer records every built-in collector, skipped ones included.
+		{name: "collector not recorded",
+			edit: func(m map[string]any) { m["collectors"] = collectors(map[string]map[string]any{"proxy-admin": nil}) },
+			want: []Gap{{Kind: GapCollector, Subject: "proxy-admin", Reason: reasonNotRecorded}}},
+		{name: "no collectors", edit: func(m map[string]any) { delete(m, "collectors") }, want: noCollectors()},
+		// A cut collectors list is a manifest gap; the cut names are not guessed.
+		{name: "collectors cut",
+			edit: func(m map[string]any) { delete(m, "collectors"); m["collectorsOmitted"] = 10 },
+			want: []Gap{cutGap("collectors", 10)}},
 		{name: "run log clipped",
 			members: map[string][]byte{kgwbundle.RunLogFile: []byte("x\n" + kgwbundle.TruncationPrefix + "cap]\n")},
 			want:    []Gap{{Kind: GapMetadata, Subject: kgwbundle.RunLogFile, Reason: reasonClipped}}},

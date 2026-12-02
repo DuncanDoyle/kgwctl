@@ -1123,7 +1123,7 @@ A field named in `unknown` is not recorded, so it reads as absent, not as its ze
 | `memberLimit` | MemberLimit | Absent when the manifest records none. |
 | `finalization` | string | `complete`, or why the writer stopped early. |
 | `exclusions` | Exclusion[] | Objects left out on purpose. Shown, not gaps. |
-| `metadata` | object[] | `name`, `present`, `valid` and `clipped` for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`. |
+| `metadata` | object[] | `name`, `present`, `valid` and `clipped` for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`. `redactions.json` also has `partial` when an entry lists its file only in part. |
 | `missing` | string[] | Inputs a format 0 bundle lacks. |
 
 ### Gap
@@ -1135,10 +1135,10 @@ The gap rule is conservative: it doesn't try to tell which evidence a failure af
 | `records` | Records whose status is not `ok`, whatever produced them; `count` says how many. |
 | `unusable` | `ok` records that are not evidence: inconsistent, truncated, identity not verified, or a payload that failed its bounded decode. |
 | `unlisted` | Payload members that no record commits. |
-| `collector` | A collector that is not `ok` (`--skip` included), or had results in flight at the seal (`reason: late`). |
+| `collector` | A collector that is not `ok` (`--skip` included), had results in flight at the seal (`reason: late`), or is a built-in collector that a whole format 1 manifest does not record (`reason: not recorded`). |
 | `manifest` | A cut list (`reason: cut`), a minimal or placeholder manifest, refused members, a format 1 manifest without `memberLimit`, or a finalization other than `complete`. |
-| `metadata` | A format metadata file that is missing, invalid or clipped. |
-| `check-report` | `check/check.json` missing, not usable or `incomplete`. A finding with an unknown severity makes it not usable. |
+| `metadata` | A format metadata file that is missing, invalid or clipped. Also `redactions.json` with `reason: partial`: an entry with `findingsOmitted` above zero, or a malformed or repeated entry. That file's messages stay unreliable on their own; the other files keep theirs. |
+| `check-report` | `check/check.json` missing, not usable or `incomplete`. |
 | `missing-input` | An input a format 0 bundle lacks. |
 | `replica` | A proxy replica without a usable config dump, or whose listener evidence is incomplete. |
 
@@ -1161,11 +1161,19 @@ Each gap has `kind`, and `subject`, `reason` and `count` when they apply.
 | `usable` | boolean | Whether the report is evidence. When false, no finding is shown. |
 | `reason` | string | Why it is not usable. |
 | `error` | string | The decode error behind `reason`. |
+| `schemaVersion` | string | The report's own envelope version, as written at capture. Absent when not usable. |
 | `producer` | Producer | kgwctl and Snellius versions that wrote the report. Absent for kgwctl `v0.1.x`. |
 | `generatedAt` | string | The check time, RFC3339. |
 | `incomplete` | boolean | The report's own flag: some of its inputs were not `ok`. |
-| `counts` | Counts | Findings per severity, summed over installs; per install the higher of the stored counts and the findings list. |
-| `check` | Check | The saved `Check` item, as written. Absent when not usable. |
+| `counts` | Counts | Findings per severity, counted from the findings entries and summed over installs. |
+| `check` | Check | The saved `Check` item, as written, unknown fields included. Absent when not usable. Read it with `schemaVersion`. |
+
+The report is not usable, and so a `check-report` gap, when any of these hold:
+
+- its `schemaVersion` is not `kgwctl.kgateway.dev/v1alpha1` or `v1alpha2`, which share the `Check` shape;
+- a field of [Check](#check) has a value of the wrong type, at any depth; unknown fields are allowed;
+- a finding has a severity other than `error`, `warning` or `info`;
+- an install's `counts` are missing or differ from its findings entries.
 
 ### AnalysisProxy
 
@@ -1175,9 +1183,10 @@ Each gap has `kind`, and `subject`, `reason` and `count` when they apply.
 | `usable` | boolean | The config dump is evidence by the replica evidence rule, and parses. |
 | `reason` | string | Why the dump is not usable, or why its listener evidence is incomplete. |
 | `error` | string | The decode or parse error behind `reason`. |
-| `sections` | object | For a usable dump: `used` and `last` listeners section (`-1` for none), `decoded`, `skipped` (entries that did not decode; `null` when a whole list was lost), `eligible` and `complete`. |
+| `sections` | object | For a usable dump: `used` and `last` listeners section (`-1` for none), `decoded`, `skipped` (entries that did not decode; `null` when the section or a whole list was lost, so the count is unknown), `eligible` and `complete`. |
 | `listeners` | AnalysisListener[] | The valid entries of an eligible listeners section. Always present. |
-| `routes` | string | Always `unknown`: redaction can make different names match, so route joins are never decided from a bundle. |
+| `routes` | string | Always `unknown`. |
+| `routesReason` | string | Why `routes` is unknown: redaction can make different names match, so route joins are never decided from a bundle, and a recapture does not change that. Always present. |
 | `convergence` | string | Always `unknown`. |
 | `endpoints` | string | `captured`, or `unknown` with `--no-endpoints` or an unusable dump. Not evaluated. |
 

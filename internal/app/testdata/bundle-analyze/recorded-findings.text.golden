@@ -30,7 +30,7 @@ COVERAGE: complete
   Exclusions (not gaps):  none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-01-02 03:04:05 UTC · producer not recorded
+  Check report: checked 2026-01-02 03:04:05 UTC · producer not recorded · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 1 warning, 1 info
   Install kgateway-system/kgateway · state: degraded
     warning  KGWUI-013  HTTPRoute default/example     A warning finding.
@@ -44,7 +44,7 @@ PROXIES (1)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
 NOT EVALUATED BY THIS VERSION
-  offline-checks, logs, stats, metrics, proxy-admin
+  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
 1 recorded finding; coverage complete.

@@ -92,12 +92,14 @@ item:
     pod: http-a
     reason: listeners section did not decode
     routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
     sections:
       complete: false
       decoded: false
       eligible: false
       last: 0
-      skipped: 0
+      skipped: null
       used: -1
     uid: 96c3e9da-d0a1-4c07-bccf-f816d34f9613
     usable: true
@@ -222,6 +224,7 @@ item:
     producer:
       kgwctl: v0.1.0
       snellius: v0.9.0
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true
 kind: BundleAnalysis
 schemaVersion: kgwctl.kgateway.dev/v1alpha2
