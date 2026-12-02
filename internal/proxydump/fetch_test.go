@@ -25,13 +25,14 @@ var testPod = types.NamespacedName{Namespace: "gw-ns", Name: "gw-abc"}
 // fakeTunnel stands in for a port-forward: a loopback listener in front of a
 // handler. Closure is observed server-side.
 type fakeTunnel struct {
-	ln      net.Listener
-	srv     *http.Server
-	stops   atomic.Int32
-	mu      sync.Mutex
-	reqs    []*http.Request
-	closed  chan struct{} // receives one value per connection reaching StateClosed
-	stopped chan struct{} // closed by the first stop
+	ln       net.Listener
+	srv      *http.Server
+	stops    atomic.Int32
+	mu       sync.Mutex
+	reqs     []*http.Request
+	accepted chan struct{} // receives one value per connection reaching StateNew
+	closed   chan struct{} // receives one value per connection reaching StateClosed
+	stopped  chan struct{} // closed by the first stop
 }
 
 func newFakeTunnel(t *testing.T, h http.HandlerFunc) *fakeTunnel {
@@ -40,7 +41,7 @@ func newFakeTunnel(t *testing.T, h http.HandlerFunc) *fakeTunnel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ft := &fakeTunnel{ln: ln, closed: make(chan struct{}, 16), stopped: make(chan struct{})}
+	ft := &fakeTunnel{ln: ln, accepted: make(chan struct{}, 16), closed: make(chan struct{}, 16), stopped: make(chan struct{})}
 	ft.srv = &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ft.mu.Lock()
@@ -49,7 +50,10 @@ func newFakeTunnel(t *testing.T, h http.HandlerFunc) *fakeTunnel {
 			h(w, r)
 		}),
 		ConnState: func(_ net.Conn, s http.ConnState) {
-			if s == http.StateClosed {
+			switch s {
+			case http.StateNew:
+				ft.accepted <- struct{}{}
+			case http.StateClosed:
 				ft.closed <- struct{}{}
 			}
 		},
@@ -59,7 +63,8 @@ func newFakeTunnel(t *testing.T, h http.HandlerFunc) *fakeTunnel {
 	return ft
 }
 
-// Dial implements Dialer with a connection to the handler.
+// Dial implements Dialer with a connection to the handler. It returns once the
+// server accepted it, so stop's listener close cannot drop it from the backlog.
 func (ft *fakeTunnel) Dial(_ context.Context, _ types.NamespacedName, port int) (io.ReadWriteCloser, func(), error) {
 	if port != AdminPort {
 		return nil, nil, errors.New("unexpected port")
@@ -67,6 +72,12 @@ func (ft *fakeTunnel) Dial(_ context.Context, _ types.NamespacedName, port int) 
 	c, err := net.Dial("tcp", ft.ln.Addr().String())
 	if err != nil {
 		return nil, nil, err
+	}
+	select {
+	case <-ft.accepted:
+	case <-time.After(waitBound):
+		_ = c.Close()
+		return nil, nil, errors.New("server never accepted the connection")
 	}
 	return c, func() {
 		_ = ft.ln.Close()
@@ -294,15 +305,16 @@ func TestAwaitDoneWins(t *testing.T) {
 // lateStream answers the GET with a full 200 once held closes. Its Close does
 // not interrupt that read, like a stream that ignores ctx.
 type lateStream struct {
-	held   <-chan struct{}
-	r      io.Reader
-	closes atomic.Int32
-	stops  atomic.Int32
-	built  chan struct{} // closed when Fetch stamps the late Capture
+	held    <-chan struct{}
+	r       io.Reader
+	closes  atomic.Int32
+	stops   atomic.Int32
+	built   chan struct{} // closed when Fetch stamps the late Capture
+	stopped chan struct{} // closed by the first stop
 }
 
 func newLateStream(held <-chan struct{}) *lateStream {
-	return &lateStream{held: held, built: make(chan struct{}),
+	return &lateStream{held: held, built: make(chan struct{}), stopped: make(chan struct{}),
 		r: strings.NewReader("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")}
 }
 
@@ -316,7 +328,11 @@ func (s *lateStream) Close() error                { s.closes.Add(1); return nil 
 
 func (s *lateStream) dialer() Dialer {
 	return dialerFunc(func(context.Context, types.NamespacedName, int) (io.ReadWriteCloser, func(), error) {
-		return s, func() { s.stops.Add(1) }, nil
+		return s, func() {
+			if s.stops.Add(1) == 1 {
+				close(s.stopped)
+			}
+		}, nil
 	})
 }
 
@@ -325,14 +341,19 @@ func (s *lateStream) now() time.Time {
 	return time.Now()
 }
 
-// requireReleased waits for the late Capture and checks its stream is closed
-// and its tunnel stopped once.
+// requireReleased waits for the late Capture and its release, which runs on
+// another goroutine, then checks the stream is closed and the tunnel stopped once.
 func (s *lateStream) requireReleased(t *testing.T) {
 	t.Helper()
 	select {
 	case <-s.built:
 	case <-time.After(waitBound):
 		t.Fatal("the late Capture was never built")
+	}
+	select {
+	case <-s.stopped:
+	case <-time.After(waitBound):
+		t.Fatal("the late Capture's tunnel was never stopped")
 	}
 	if c, st := s.closes.Load(), s.stops.Load(); c < 1 || st != 1 {
 		t.Fatalf("stream closed %d times, tunnel stopped %d times; want closed, stopped once", c, st)
