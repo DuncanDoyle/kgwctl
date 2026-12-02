@@ -1184,7 +1184,8 @@ Each gap has `kind`, and `subject`, `reason` and `count` when they apply.
 The report is not usable, and so a `check-report` gap, when any of these hold:
 
 - its `schemaVersion` is not `kgwctl.kgateway.dev/v1alpha1` or `v1alpha2`, which share the `Check` shape;
-- a field of [Check](#check) has a value of the wrong type, at any depth, or is named twice, also in another case, since a JSON decoder lets the last one win; unknown fields are allowed and kept, whatever their case;
+- a field of [Check](#check) has a value of the wrong type, at any depth, or is named twice, also in another case, since a JSON decoder lets the last one win;
+- a name, known or unknown, appears twice exactly in one object of the Check, since JSON output would keep both and YAML one; distinct unknown fields are allowed and kept, whatever their case;
 - a finding has a severity other than `error`, `warning` or `info`;
 - an install's `counts` are missing or differ from its findings entries.
 

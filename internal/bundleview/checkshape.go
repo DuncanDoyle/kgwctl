@@ -101,7 +101,8 @@ func foldKey(s string) string { return strings.ToLower(strings.ToUpper(s)) }
 // validateShape checks data against s as a token stream, so it builds no
 // decoded tree: a known field has its JSON type, null only where Go writes a
 // pointer, and is not named twice in any case, since encoding/json lets the
-// last one win. Unknown fields are skipped, whatever their case.
+// last one win. No name repeats exactly, known or not, so JSON and YAML keep
+// the same item. Distinct unknown names are skipped, whatever their case.
 func validateShape(data []byte, s *shape) error {
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
@@ -119,19 +120,20 @@ func validateValue(d *json.Decoder, tok json.Token, s *shape, path string) error
 		if tok != json.Delim('{') {
 			return wrong("an object")
 		}
-		seen := map[string]bool{}
+		// exact holds every name; bound holds the known fields names bind to, in any case.
+		exact, bound := map[string]bool{}, map[string]bool{}
 		for d.More() {
 			kt, err := d.Token()
 			if err != nil {
 				return err
 			}
-			key := foldKey(kt.(string))
+			name := kt.(string)
+			key := foldKey(name)
 			f, known := s.fields[key]
-			// Only names that bind to the same known field can override each other.
-			if known && seen[key] {
-				return fmt.Errorf("%s: field %q repeats", path, kt)
+			if exact[name] || known && bound[key] {
+				return fmt.Errorf("%s: field %q repeats", path, name)
 			}
-			seen[key] = known
+			exact[name], bound[key] = true, known
 			vt, err := d.Token()
 			if err != nil {
 				return err

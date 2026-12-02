@@ -239,6 +239,12 @@ func TestRecordedUnusable(t *testing.T) {
 		// encoding/json lets the last of two case variants win, which could hide a finding.
 		{"findings repeated in another case", report(`{"counts":{"error":0,"warning":1,"info":0},"findings":[` + finding("warning") +
 			`],"Findings":[],"COUNTS":` + zeroCounts + `}`), "repeats"},
+		// An exact repeat, known or not, makes the saved item ambiguous: JSON keeps both, YAML one.
+		{"unknown field repeated in the item", item(`"extra":1,"extra":2`), `"extra" repeats`},
+		{"unknown field repeated in a finding", report(install(`{"error":1,"warning":0,"info":0}`,
+			`{"id":"f","severity":"error","future":1,"future":2}`)), `"future" repeats`},
+		{"unknown field repeated in an install", inst(`"x":1,"x":1`), `"x" repeats`},
+		{"known field repeated exactly", inst(`"state":"a","state":"b"`), `"state" repeats`},
 		{"unknown schema version", strings.Replace(report(""), "v1alpha2", "v9", 1), "schema version"},
 		{"no schema version", `{"kind":"Check","item":{"installs":[]}}`, "schema version"},
 	} {

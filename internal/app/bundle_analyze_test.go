@@ -302,9 +302,20 @@ func TestBundleAnalyzeExit(t *testing.T) {
 		archive func(t *testing.T) []byte
 		want    int
 		gaps    []gap
-		// unreadable means R3: no envelope, the reason on stderr.
+		// unreadable means R3: no envelope, and stderr holds reason.
 		unreadable bool
+		reason     string
 	}{
+		// An exact repeat in the saved item: JSON would keep both, YAML one.
+		{name: "check report with a repeated unknown field", want: 2, gaps: unusableReport,
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", withCheckReport(checkEnvelope(`{"installs":[],"extra":1,"extra":2}`)))
+			}},
+		{name: "check report with a repeated unknown field in a finding", want: 2, gaps: unusableReport,
+			archive: func(t *testing.T) []byte {
+				return repack(t, "writer/clean", withCheckReport(checkEnvelope(`{"installs":[{"counts":{"error":0,"warning":0,"info":1},`+
+					`"findings":[{"id":"i","severity":"info","future":1,"future":2}]}]}`)))
+			}},
 		{name: "clean", want: 0, archive: func(t *testing.T) []byte { return conformance(t, "writer/clean") }},
 		{name: "empty proxy list", want: 0, archive: func(t *testing.T) []byte { return conformance(t, "writer/proxy-list-empty") }},
 		{name: "cut manifest", want: 2, gaps: []gap{{Kind: "manifest", Subject: "items", Reason: "cut", Count: 2}},
@@ -389,7 +400,7 @@ func TestBundleAnalyzeExit(t *testing.T) {
 		{name: "proxy list empty, count negative", want: 2, gaps: []gap{invalidInventory},
 			archive: func(t *testing.T) []byte { return emptyListWith(t, map[string]any{"status": "ok", "replicas": -1}) }},
 		// N2: a negative counter can't skip the count check; the manifest is unreadable.
-		{name: "proxy list empty, count 1, replicas omitted -1", want: 2, unreadable: true,
+		{name: "proxy list empty, count 1, replicas omitted -1", want: 2, unreadable: true, reason: "replicasOmitted is -1",
 			archive: func(t *testing.T) []byte {
 				return repack(t, "writer/proxy-list-empty", func(m map[string]any, _ map[string][]byte) {
 					m["proxyInventory"] = map[string]any{"status": "ok", "replicas": 1}
@@ -481,6 +492,10 @@ func TestBundleAnalyzeExit(t *testing.T) {
 				}
 				if (r.stdout == "") != tc.unreadable {
 					t.Errorf("-o %s: stdout %d bytes, unreadable %v", format, len(r.stdout), tc.unreadable)
+				}
+				// R3: the reason is on stderr.
+				if tc.unreadable && !strings.Contains(r.stderr, tc.reason) {
+					t.Errorf("-o %s: stderr %q lacks %q", format, r.stderr, tc.reason)
 				}
 			}
 			if tc.unreadable {
