@@ -3,6 +3,7 @@ package bundleview
 import (
 	"encoding/json"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/DuncanDoyle/kgwbundle"
@@ -81,14 +82,27 @@ const (
 )
 
 // newRecorded reads the recorded check report of b.
-func newRecorded(b *kgwbundle.Bundle) Recorded {
-	r, _, _ := decodeRecorded(b)
-	return r
+func newRecorded(b *kgwbundle.Bundle) Recorded { return decodeRecorded(b).r }
+
+// recordedResult is the recorded report and why it is not evidence.
+type recordedResult struct {
+	r      Recorded
+	reason kgwbundle.Reason
+	err    error
 }
 
-// decodeRecorded reads the recorded check report and returns why it is not
-// evidence. Coverage uses it too, so the two never disagree.
-func decodeRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
+// recordedDecodes counts decodeRecorded calls, so a test can pin one per analysis.
+var recordedDecodes atomic.Int64
+
+// decodeRecorded reads the recorded check report and why it is not
+// evidence. Coverage uses the same result, so the two never disagree.
+func decodeRecorded(b *kgwbundle.Bundle) recordedResult {
+	recordedDecodes.Add(1)
+	r, reason, err := readRecorded(b)
+	return recordedResult{r, reason, err}
+}
+
+func readRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
 	producer, ev, reason := kgwbundle.DecodeCheckProducer(b)
 	if reason != "" {
 		return unusable(reason, ev.Err)
@@ -106,7 +120,32 @@ func decodeRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
 	if !knownCheckSchemas[env.SchemaVersion] {
 		return invalid("unknown schema version %q", env.SchemaVersion)
 	}
-	var item checkShape
+	if err := validateShape(env.Item, checkShape); err != nil {
+		return invalid("%v", err)
+	}
+	// Only what the view shows is decoded; the rest, observation included, stays raw in Check.
+	var item struct {
+		GeneratedAt time.Time  `json:"generatedAt"`
+		Incomplete  []struct{} `json:"incomplete"`
+		Installs    []struct {
+			Install struct {
+				Namespace string `json:"namespace"`
+				Name      string `json:"name"`
+			} `json:"install"`
+			State    string  `json:"state"`
+			Counts   *Counts `json:"counts"`
+			Findings []struct {
+				Severity string `json:"severity"`
+				Code     string `json:"code"`
+				Resource *struct {
+					Kind      string `json:"kind"`
+					Namespace string `json:"namespace"`
+					Name      string `json:"name"`
+				} `json:"resource"`
+				Message string `json:"message"`
+			} `json:"findings"`
+		} `json:"installs"`
+	}
 	if err := json.Unmarshal(env.Item, &item); err != nil {
 		return invalid("%v", err)
 	}

@@ -168,6 +168,12 @@ type Metadata struct {
 // of design §3.3. replicaGaps are the replica listener evidence gaps, which
 // the proxies section decides; they are appended last.
 func newCoverage(b *kgwbundle.Bundle, replicaGaps []Gap) Coverage {
+	return newCoverageFrom(b, replicaGaps, decodeRecorded(b))
+}
+
+// newCoverageFrom is newCoverage with the recorded report already decoded,
+// so an analysis decodes it once.
+func newCoverageFrom(b *kgwbundle.Bundle, replicaGaps []Gap, rec recordedResult) Coverage {
 	m := b.Manifest()
 	c := Coverage{
 		Gaps:         []Gap{},
@@ -176,7 +182,7 @@ func newCoverage(b *kgwbundle.Bundle, replicaGaps []Gap) Coverage {
 		Unlisted:     b.Unlisted(),
 		Missing:      b.Missing(),
 	}
-	c.Items = itemCoverage(b, m)
+	c.Items = itemCoverage(b, m, rec)
 	notOK, unusable := 0, 0
 	for _, it := range c.Items {
 		if it.Status != string(kgwbundle.ItemOK) {
@@ -210,7 +216,7 @@ func newCoverage(b *kgwbundle.Bundle, replicaGaps []Gap) Coverage {
 
 	c.manifest(b, m)
 	c.metadata(b)
-	c.check(b)
+	c.check(rec)
 	for _, in := range c.Missing {
 		c.gap(true, Gap{Kind: GapMissingInput, Subject: in, Reason: reasonFormat0})
 	}
@@ -297,18 +303,17 @@ func (c *Coverage) metadata(b *kgwbundle.Bundle) {
 
 // check makes the recorded check report a gap when it is missing, not
 // usable, or lists incomplete inputs.
-func (c *Coverage) check(b *kgwbundle.Bundle) {
-	r, reason, _ := decodeRecorded(b)
-	if reason != "" {
-		c.gap(true, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(reason)})
+func (c *Coverage) check(rec recordedResult) {
+	if rec.reason != "" {
+		c.gap(true, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: string(rec.reason)})
 		return
 	}
-	c.gap(r.incomplete > 0, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: reasonIncomplete, Count: r.incomplete})
+	c.gap(rec.r.incomplete > 0, Gap{Kind: GapCheckReport, Subject: kgwbundle.CheckPath, Reason: reasonIncomplete, Count: rec.r.incomplete})
 }
 
 // itemCoverage lists, in manifest order, every record that is not ok and
 // every ok record that is not evidence (R7).
-func itemCoverage(b *kgwbundle.Bundle, m kgwbundle.Manifest) []ItemCoverage {
+func itemCoverage(b *kgwbundle.Bundle, m kgwbundle.Manifest, rec recordedResult) []ItemCoverage {
 	items := []ItemCoverage{}
 	seen := map[string]bool{}
 	for _, it := range m.Items {
@@ -323,7 +328,7 @@ func itemCoverage(b *kgwbundle.Bundle, m kgwbundle.Manifest) []ItemCoverage {
 			case !r.Committed:
 				ic.Evidence = string(kgwbundle.ReasonInconsistent)
 			default:
-				reason, err := evidence(b, r)
+				reason, err := evidence(b, r, rec)
 				if reason == "" {
 					continue
 				}
@@ -340,7 +345,7 @@ func itemCoverage(b *kgwbundle.Bundle, m kgwbundle.Manifest) []ItemCoverage {
 
 // evidence applies the module's evidence rule and shared decode to the
 // committed record r, and returns why it is not evidence.
-func evidence(b *kgwbundle.Bundle, r kgwbundle.Record) (kgwbundle.Reason, error) {
+func evidence(b *kgwbundle.Bundle, r kgwbundle.Record, rec recordedResult) (kgwbundle.Reason, error) {
 	var ev kgwbundle.Evidence
 	var reason kgwbundle.Reason
 	switch r.Path {
@@ -349,8 +354,7 @@ func evidence(b *kgwbundle.Bundle, r kgwbundle.Record) (kgwbundle.Reason, error)
 	case kgwbundle.CRDsPath:
 		_, ev, reason = kgwbundle.DecodeCRDs(b)
 	case kgwbundle.CheckPath:
-		_, reason, err := decodeRecorded(b)
-		return reason, err
+		return rec.reason, rec.err
 	default:
 		switch r.ContentType {
 		case kgwbundle.ContentObject:

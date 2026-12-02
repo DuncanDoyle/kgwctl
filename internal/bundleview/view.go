@@ -27,10 +27,11 @@ type Analysis struct {
 func New(b *kgwbundle.Bundle) Analysis {
 	// Proxies come first: their listener evidence gaps are coverage gaps.
 	proxies, replicaGaps := newProxies(b)
+	rec := decodeRecorded(b)
 	return Analysis{
 		Bundle:       newHeader(b.Manifest()),
-		Coverage:     newCoverage(b, replicaGaps),
-		Recorded:     newRecorded(b),
+		Coverage:     newCoverageFrom(b, replicaGaps, rec),
+		Recorded:     rec.r,
 		Proxies:      proxies,
 		NotEvaluated: notEvaluated(),
 	}

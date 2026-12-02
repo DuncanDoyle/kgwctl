@@ -178,7 +178,7 @@ func newProxy(b *kgwbundle.Bundle, r kgwbundle.Replica) Proxy {
 }
 
 // listLostPrefix starts xdsview's warning for a listeners section or list
-// that did not decode; xdsview v0.9.0 has no field for it.
+// that did not decode; xdsview v0.9.0 has no field for it (xdsview#35).
 const listLostPrefix = "skipped ListenersConfigDump"
 
 // listenerFacts derives the listener section facts from a listener-only

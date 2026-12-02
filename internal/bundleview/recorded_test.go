@@ -113,6 +113,22 @@ func TestRecordedInstalls(t *testing.T) {
 	}
 }
 
+// TestRecordedNullable accepts null only where kgwctl writes a pointer, and
+// any object as evidence.
+func TestRecordedNullable(t *testing.T) {
+	one := `{"error":1,"warning":0,"info":0}`
+	for _, rep := range []string{
+		report(install(one, `{"id":"f","severity":"error","resource":null,"since":null,"fix":null}`)),
+		report(install(one, `{"id":"f","severity":"error","evidence":{"kind":"x","nested":[1,{"a":null}]}}`)),
+		report(`{"counts":` + zeroCounts + `,"findings":[],"checks":[{"name":"x","ok":true,"hold":null}],"groups":[{"id":"g","cause":null,"findings":[]}]}`),
+		checkEnv(`{"installs":[],"observation":null,"producer":null}`),
+	} {
+		if r := newRecorded(withCheck(t, rep)); !r.Usable {
+			t.Errorf("%s: unusable: %s", rep, r.Error)
+		}
+	}
+}
+
 // TestRecordedAsWritten keeps the item byte for byte, unknown additive
 // fields included, and the capture-time schema version.
 func TestRecordedAsWritten(t *testing.T) {
@@ -199,6 +215,27 @@ func TestRecordedUnusable(t *testing.T) {
 		{"incomplete entry not an object", item(`"incomplete":[7]`), "incomplete"},
 		{"observation not an object", item(`"observation":[]`), "observation"},
 		{"observed severities not a list", item(`"observation":{"observed":[{"severities":1}]}`), "severities"},
+		// null is the wrong type for a list, a boolean, a string or a required object.
+		{"checks null", inst(`"checks":null`), "checks"},
+		{"check ok null", inst(`"checks":[{"name":"x","ok":null}]`), "ok"},
+		{"check entry null", inst(`"checks":[null]`), "checks[0]"},
+		{"findings null", report(`{"counts":` + zeroCounts + `,"findings":null}`), "findings"},
+		{"groups null", inst(`"groups":null`), "groups"},
+		{"install ref null", inst(`"install":null`), "install"},
+		{"counts null", report(`{"counts":null,"findings":[]}`), "counts"},
+		{"state null", inst(`"state":null`), "state"},
+		{"installs entry null", report(`null`), "installs[0]"},
+		{"incomplete null", item(`"incomplete":null`), "incomplete"},
+		{"observed null", item(`"observation":{"observed":null}`), "observed"},
+		{"next steps null", report(install(`{"error":1,"warning":0,"info":0}`, `{"id":"f","severity":"error","nextSteps":null}`)), "nextSteps"},
+		// Evidence is an object, whatever its content.
+		{"evidence a string", report(install(`{"error":1,"warning":0,"info":0}`, `{"id":"f","severity":"error","evidence":"x"}`)), "evidence"},
+		{"evidence a list", report(install(`{"error":1,"warning":0,"info":0}`, `{"id":"f","severity":"error","evidence":[]}`)), "evidence"},
+		{"evidence null", report(install(`{"error":1,"warning":0,"info":0}`, `{"id":"f","severity":"error","evidence":null}`)), "evidence"},
+		{"observed evidence a number", item(`"observation":{"observed":[{"evidence":1}]}`), "evidence"},
+		// encoding/json lets the last of two case variants win, which could hide a finding.
+		{"findings repeated in another case", report(`{"counts":{"error":0,"warning":1,"info":0},"findings":[` + finding("warning") +
+			`],"Findings":[],"COUNTS":` + zeroCounts + `}`), "repeats"},
 		{"unknown schema version", strings.Replace(report(""), "v1alpha2", "v9", 1), "schema version"},
 		{"no schema version", `{"kind":"Check","item":{"installs":[]}}`, "schema version"},
 	} {

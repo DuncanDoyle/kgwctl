@@ -31,3 +31,14 @@ func TestExitCode(t *testing.T) {
 		t.Errorf("info only: exit = %d, want 0", got)
 	}
 }
+
+// TestNewDecodesRecordedOnce: the recorded report, which can be large, is
+// decoded once per analysis and shared by coverage and the recorded view.
+func TestNewDecodesRecordedOnce(t *testing.T) {
+	b := readConformance(t, "writer/clean")
+	before := recordedDecodes.Load()
+	New(b)
+	if n := recordedDecodes.Load() - before; n != 1 {
+		t.Errorf("decodes = %d, want 1", n)
+	}
+}

@@ -12,6 +12,8 @@ build:
 test:
 	go mod download sigs.k8s.io/controller-runtime/tools/setup-envtest@$(ENVTEST_VERSION)
 	KUBEBUILDER_ASSETS="$$($(SETUP_ENVTEST) use $(ENVTEST_K8S_VERSION) -p path)" go test -race ./...
+	# The memory guards skip under -race, so they run on their own.
+	go test -count=1 -run 'Memory' ./internal/bundleview/
 
 vet:
 	go vet ./...
