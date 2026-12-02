@@ -308,7 +308,7 @@ Exit codes, first match wins:
 | `2` | At least one gap. |
 | `0` | No finding and no gap. |
 
-So `0` is rare and strong: every record is `ok` and the manifest is whole. With `-o json|yaml`, a readable archive prints one `BundleAnalysis` envelope for every exit code. Scripts read `coverage.verdict` and `coverage.gaps` from it.
+So `0` is rare and strong: every record is `ok` and the manifest is whole. With `-o json|yaml`, a readable archive prints one `BundleAnalysis` envelope for every exit code. Scripts read `item.coverage.verdict` and `item.coverage.gaps` from it.
 
 ## Global flags
 
@@ -348,7 +348,7 @@ Downstream builds embed the CLI through [`pkg/cli`](pkg/cli). `cli.NewRootComman
 
 Pass Kubernetes resources and lists to `Object` with their kind metadata intact. The Sink rejects Secrets and ConfigMaps, including their list kinds and either kind inside a List. It also rejects an object or List item without a kind, such as one from a typed clientset list. Use `Text` for plain text and `Prometheus` for metrics. Emit resources separately from reports and logs. The Sink has no JSON or config-dump method. New structured report formats require a reviewed schema and a writer-owned redactor.
 
-Collectors are trusted code, and the Sink does not stop one that opens its own client. A name that is invalid, or repeats a built-in or another added collector, makes `bundle` exit `2`.
+Collectors are trusted code, and the Sink does not stop one that opens its own client. A name that is invalid, or repeats a built-in or another added collector, makes `bundle` exit `2`. Since `v0.2.0` the built-in collectors include `api`, so a downstream collector named `api` must be renamed.
 
 `cli.WithProvenanceModules` replaces the xdsview modules `proxy routes` uses to find where routes and filters come from; the default is xdsview's `kgateway.New()`. To add your own findings, wrap `kgateway.New()` in a module under your own name. Two modules with one name make `proxy routes` exit `2`.
 

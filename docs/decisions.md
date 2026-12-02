@@ -332,7 +332,7 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 **Decision:**
 - Every case in the new §3.3 bullets is a gap: lost or unreliable metadata, payloads and recorded reports never read as clean (R20, R21).
 - The writer records `proxyInventory {status, replicas}` in the manifest on success too (kgwbundle `v0.2.1`); a format-1 manifest without a valid outcome is a gap. A recorded `{ok, 0}` is the successful empty list, not a gap (R22, owner).
-- Negative counters make the manifest invalid (R3).
+- A negative omission or member-limit counter makes the manifest invalid (R3). A negative, absent or null inventory `replicas` makes the inventory outcome invalid, which is a gap in a readable archive.
 **Alternatives:** Keep §3.3's list as written (rejected: a damaged bundle could exit 0). Treat a missing inventory record as success by convention (rejected by the owner: Snellius would need the same unwritten rule).
 **Consequences:**
 - Exit 2 is more frequent; exit 0 stays rare and strong.
