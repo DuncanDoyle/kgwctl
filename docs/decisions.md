@@ -338,3 +338,15 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 - Exit 2 is more frequent; exit 0 stays rare and strong.
 - kgwctl v0.2.x writes `proxyInventory`; kgwctl v0.1.x bundles are format 0 and unaffected.
 - Snellius bundle mode reads the same fields through kgwbundle `v0.2.1`.
+
+## D-041 — 4c.4 ships the offline framework on Snellius v0.10.0; kgwbundle v0.3.0 carries writer fields 1, 2, 5 and 6 (2026-12-04, Phase 4c) — decided by the owner 2026-12-04 (Snellius D-157, kgwctl#24)
+**Context:** Snellius `v0.10.0` decides only KGWUI-005 and the controller case of KGWUI-021 offline (Snellius D-157). Every other check reads "could not check" on a bundle, so the 4c.4 acceptance cases for 004, 023, 024, version skew and their parity cannot pass on that tag. kgwctl#24 lists six writer fields that unlock Snellius's later promotion minors.
+**Decision:**
+- 4c.4 ships the framework on Snellius `v0.10.0`: offline coverage, separate recorded and recomputed findings, differences, and the KGWUI-005 "cleared offline" case.
+- The acceptance cases for 004, 023, 024, version skew and their parity move to a later sub-phase that follows Snellius's promotion minors.
+- kgwbundle `v0.3.0` (additive, format 1) carries kgwctl#24 fields 1 (list outcomes), 2 (read windows), 5 (`compare {key, reason}` per recorded finding) and 6 (`DecodeCheckFindings`). Fields 1 and 2 are the list accounting and observation times design §5.2 already deferred to 4c.4. Fields 3 (redaction provenance) and 4 (install completeness) follow in the later sub-phase.
+- "changed" compares severity and the reason token only; facts are shown, not compared (owner-confirmed with Snellius).
+**Alternatives:** Wait for the promotion minors before 4c.4 (rejected: the framework and the 005 case are useful now). All six fields at once (rejected: a larger writer change before Snellius needs fields 3 and 4).
+**Consequences:**
+- Most offline checks read "could not check" in 4c.4, which is a gap; exit 2 stays common for offline recompute until the promotions land.
+- The 4c.4 design and plan need an amendment before implementation.
