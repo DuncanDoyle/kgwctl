@@ -344,9 +344,9 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 **Decision:**
 - 4c.4 ships the framework on Snellius `v0.10.0`: offline coverage, separate recorded and recomputed findings, differences, and the KGWUI-005 "cleared offline" case.
 - The acceptance cases for 004, 023, 024, version skew and their parity move to a later sub-phase that follows Snellius's promotion minors.
-- kgwbundle `v0.3.0` (additive, format 1) carries kgwctl#24 fields 1 (list outcomes), 2 (read windows), 5 (`compare {key, reason}` per recorded finding) and 6 (`DecodeCheckFindings`). Fields 1 and 2 are the list accounting and observation times design §5.2 already deferred to 4c.4. Fields 3 (redaction provenance) and 4 (install completeness) follow in the later sub-phase.
+- kgwbundle `v0.3.0` (additive, format 1) carries kgwctl#24 fields 1 (list outcomes), 2 (read windows), 5 (`compare {key, reason}` per recorded finding) and 6 (`DecodeCheckFindings`), plus field 4 (install completeness: the detection outcome and every install found), added by the owner the same day after Snellius corrected that every promotion needs it. Fields 1 and 2 are the list accounting and observation times design §5.2 already deferred to 4c.4. Field 3 (redaction provenance) follows in the later sub-phase; with v0.3.0 Snellius can promote 024 and the proxy case of 021, while 023 and 004 wait for field 3.
 - "changed" compares severity and the reason token only; facts are shown, not compared (owner-confirmed with Snellius).
-**Alternatives:** Wait for the promotion minors before 4c.4 (rejected: the framework and the 005 case are useful now). All six fields at once (rejected: a larger writer change before Snellius needs fields 3 and 4).
+**Alternatives:** Wait for the promotion minors before 4c.4 (rejected: the framework and the 005 case are useful now). All six fields at once (rejected: field 3 needs its own redaction design). Fields 1, 2, 5 and 6 only (rejected: no Snellius promotion is possible without field 4).
 **Consequences:**
 - Most offline checks read "could not check" in 4c.4, which is a gap; exit 2 stays common for offline recompute until the promotions land.
 - The 4c.4 design and plan need an amendment before implementation.
