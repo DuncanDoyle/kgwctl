@@ -128,59 +128,64 @@ Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API,
 
 ## Sub-phase 4c.5 — Bundle writer fields (proposed, D-042; design §14)
 
-Draft r1, 2026-12-09. Not approved. Global Constraints above apply, plus:
-- Format additions are additive; `formatVersion` stays `1`; unknown fields are ignored (§14.2).
-- A missing, cut or invalid new fact reads as unknown in kgwbundle and in `bundle analyze`, never as "none" (§14.2).
-- `pkg/bundle` stays source-compatible: only added fields and an optional interface (§14.3).
-- Redaction may change what it rewrites only by the type rule the owner picks (O7).
+Draft r2, 2026-12-09 (takes [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md)). Not approved. Global Constraints above apply, plus:
+- Format additions are additive; `formatVersion` stays `1`; a fact is present only with its guarantee in `Manifest.Guarantees` (§14.2).
+- A missing, cut, malformed or unproven new fact reads unknown in kgwbundle and in `bundle analyze`, never "none" (§14.2, §14.3).
+- `pkg/bundle` does not change; the list and read-window seam is internal (§14.3).
+- Redaction changes only for booleans under credential-named keys (O7); numbers and header-pair values stay masked.
+- `bundle analyze` verdicts and exit codes of existing fixtures do not change.
 
 Review Focus for 4c.5:
-1. A list that succeeds empty: `complete`, `listed: 0`, no item, and the reader proves the domain empty.
-2. A member dropped at placement after its list succeeded: the list reads `incomplete`, never `complete`.
-3. A bundle whose manifest fell back to the placeholder: every new fact unknown, no crash, no "none".
-4. `--install` on a cluster with two installs: `Found` has both, `selected` marks one.
-5. A Deployment with `automountServiceAccountToken: false`: the member decodes as a Deployment.
+1. A list that succeeds empty: `complete`, `listed: 0`, no item; the reader proves the domain empty only with every check of §14.3.
+2. A record cut from the manifest after its list was `complete`: the reader says not proven.
+3. Seal while a list page is in flight: `failed`, `in-flight`, never read as "no page received".
+4. `--install` on a cluster with two installs: `Found` has both, with scopes.
+5. A Deployment with `automountServiceAccountToken: false`: the member decodes as a Deployment; a numeric `spec.password` is still masked.
 
-### Task 14: kgwbundle wire types, validation and the number rule
-**Repo:** kgwbundle. **Files:** `manifest.go`, `decode.go`, a new `lists.go`, tests, `doc.go`.
-- [ ] Types: `ListOutcome`, `ListStatus` (six values), `Observed`, `Item.List`, `Item.Observed`, `Manifest.Lists`, `Manifest.ListsOmitted`, `Manifest.Guarantees`, `Scope.Detection`, `Scope.Found`, `Scope.FoundOmitted`, `GuaranteeLabelsMarked`, `LabelRewritten`.
-- [ ] `(*Bundle).Lists()`: valid outcomes by ID plus a state (`whole`, `cut`, `absent`); an outcome that breaks the §14.3 count rules, a duplicate ID or `end < start` is invalid and reads unknown.
-- [ ] `(*Bundle).ReadWindow(path)`: the item's window, else its list's, else unknown.
-- [ ] Number rule (§14.8) in `DecodeJSON` and `DecodeYAML`: tests `0.1` accepted, `1.0000000000000001` and `9223372036854775808` refused as `ReasonInvalidPayload`.
-- [ ] Hostile fixtures from §14.10.
+### Task 14: kgwbundle wire types, guarantees, validation, the number rule
+**Repo:** kgwbundle. **Files:** `manifest.go`, `metadata.go`, `decode.go`, `evidence.go`, a new `lists.go`, tests, `doc.go`.
+- [ ] Types and constants of §14.2–14.6: `ListOutcome` (with `version`, `domain`, `shape`, `filters`, per-namespace `excluded`), `ListStatus`, `Observed`, `Item.List`, `Item.Observed`, `Manifest.Lists`, `ListsOmitted`, `Guarantees` (`lists`, `install-detection`, `labels-marked`), `Scope.Detection`, `Scope.Found`, `FoundOmitted`, `Selector.Clipped`, `LabelRewritten`.
+- [ ] Metadata validation of the new fields and counters; a malformed field makes only that fact unknown.
+- [ ] `(*Bundle).Lists()`: valid outcomes and, per outcome, its committed usable members; arithmetic and identity rules of §14.3.
+- [ ] `(*Bundle).ReadWindow(path)` per §14.4.
+- [ ] Number rule (§14.8) in both decoders for generic destinations: `0.1` accepted; `1.0000000000000001`, `9007199254740993` (exact through JSON) and `9223372036854775808` checked; `ReasonUndecodable`.
+- [ ] Hostile fixtures and format-0 / `v0.2.x` expectations of §14.10.
 
-### Task 15: kgwbundle `DecodeCheckFindings`
-**Repo:** kgwbundle. **Files:** `cluster.go`, tests, conformance expectations.
-- [ ] `RecordedFinding{Install, ID, Code, Severity, Resource, CompareKey, CompareReason}` and `DecodeCheckFindings(b)`, same evidence rule as `DecodeCheckProducer`.
-- [ ] Tests: a v0.2.x report (no `compare`), a report with `compare`, an invalid report (`ReasonInvalidPayload`), a missing report.
+### Task 15: kgwbundle `DecodeCheckFindings` and shared Check validation
+**Repo:** kgwbundle, then kgwctl `internal/bundleview`. **Files:** `cluster.go`, a new `check.go`; `recorded.go`, `checkshape.go`.
+- [ ] Move the Check report validation into kgwbundle; `bundle analyze` calls it; its goldens do not change.
+- [ ] `RecordedFinding` and `DecodeCheckFindings(b)`; a key or reason with the marker reads absent.
+- [ ] Tests: format-0 report, `v0.2.x` report, report with `compare`, rewritten key, invalid report, missing report.
 
-### Task 16: Redaction type rule and label guarantee
-**Files:** `internal/redact/walk.go`, `rules.go`, tests.
-- [ ] The O7 rule in `walker.literal` (`walk.go:125`); remove `keptKeyNames` if strings-only is chosen.
-- [ ] Regression test through the writer, not only the walker: a Deployment with `automountServiceAccountToken: false` and a ServiceAccount with the same field are archived with booleans; fails before the fix.
-- [ ] Guarantee tests: every rule's rewrite of a string contains `Marker`; no rule removes a label key; the manifest carries `Guarantees: [labels-marked]`.
+### Task 16: Redaction: booleans, label guarantee, selectors, fidelity
+**Files:** `internal/redact/walk.go`, `internal/bundle/manifest.go` (selector clipping), tests.
+- [ ] Booleans under credential-named keys keep their value in `walker.literal` (`walk.go:125`); header-pair literals unchanged.
+- [ ] Regression test through the writer: a Deployment and a ServiceAccount with `automountServiceAccountToken: false` keep booleans (fails before the fix); a numeric `spec.password` stays masked.
+- [ ] Guarantee tests: key-name, header-pair and pattern rules on a `metadata.labels` value leave the marker; no rule removes a label key; `labels-marked` in `Guarantees`.
+- [ ] A selector shortened in the manifest carries `clipped: true`.
 - [ ] Fidelity test (§14.9) over the object fixtures.
 
 ### Task 17: List outcomes and read windows in the writer
-**Files:** `pkg/bundle` (sink interface, `Source`), `internal/bundle` (sink, staging, commit, manifest, footers), `internal/bundle/collect` (resources, workloads, install, api), tests. Over the 5-file guardrail (AGENTS §6); approval of D-042 covers it.
-- [ ] `ListRecorder` on the writer's sink; `Source.List`, `Source.Observed`; outcomes registered before the request, updated per page, frozen at seal.
-- [ ] `written` counted at placement; `incomplete` with the first cause.
-- [ ] Every LIST site in §14.3 reports; GETs, logs, metrics, dumps and stats carry windows.
-- [ ] Bounding: `Lists` cut with `ListsOmitted`; minimal manifest keeps the counter; placeholder drops the lists.
-- [ ] Extracted-archive tests for each writer fixture in §14.10; manifest bytes old against new.
+**Files:** `internal/bundle` (sink, staging, commit, writer, manifest, footers), `internal/bundle/collect` (resources, workloads, install, api, metrics, logs, proxyadmin), tests. Over the 5-file guardrail (AGENTS §6); approval of D-042 covers it.
+- [ ] Internal list seam on the writer's sink; outcomes registered before the request, updated per page, frozen at seal under the writer's lock.
+- [ ] `written` counted at placement; status rules of §14.3, including `filters` and per-namespace `excluded`.
+- [ ] Every LIST site in §14.3; GETs, logs, metrics, dumps and stats carry windows ending at the last body byte.
+- [ ] Bounding of `Lists`; `Guarantees` kept in the minimal and placeholder manifests.
+- [ ] Writer fixtures of §14.10 for lists, seal timing and windows, each with its reader expectation; manifest bytes old against new.
 
 ### Task 18: Install completeness
 **Files:** `internal/app/bundle_scope.go`, `bundle.go`, `internal/bundle/manifest.go`, tests.
-- [ ] `Scope.Detection` and `Scope.Found` per §14.6.
-- [ ] A test first that detection is cluster-wide under `-n`; if it is not, stop and amend §14.6.
-- [ ] Tests: two installs with `--install`; detection still loading; install list denied.
+- [ ] First a test that detection runs cluster-wide under `-n`; if not, stop and amend §14.6.
+- [ ] `Scope.Detection` (status, reason, `rejected`) and `Scope.Found` with discovery scopes; bounding with `FoundOmitted`; `install-detection` in `Guarantees`.
+- [ ] Tests: two installs with overlapping and with disjoint scopes under `--install`; a rejected candidate; still loading; install list denied.
 
 ### Task 19: Comparison data in the check report (waits on Snellius `v0.10.0`)
-**Files:** `go.mod`, `internal/view/check.go`, goldens.
+**Files:** `go.mod`, `internal/view/check.go`, `internal/bundleview/checkshape.go`, goldens.
 - [ ] Require Snellius `v0.10.0`; `CheckFinding.Compare {key, reason}` from `health.Finding.Compare`.
 - [ ] `check -o json` and `check/check.json` goldens reviewed; a writer capture with a recorded KGWUI-005 becomes a conformance fixture.
 
-### Task 20: Coverage in `bundle analyze`, kgwbundle `v0.3.0`
-- [ ] `bundle analyze` coverage lists outcomes that are not `complete` or `filtered`, and unknown accounting; goldens reviewed.
+### Task 20: Coverage, contract fixture, kgwbundle `v0.3.0`
+- [ ] `bundle analyze` coverage shows list outcomes that are not proven, and unknown facts; existing verdicts and exit codes asserted unchanged.
+- [ ] The KGWUI-024 contract fixture and its control (§14.10).
 - [ ] Conformance fixtures regenerated from the writer; parity expectations updated.
 - [ ] Release gate for kgwbundle `v0.3.0` (AGENTS §23), pin, E16 update, `cross-repo` notice to Snellius after the tag.
