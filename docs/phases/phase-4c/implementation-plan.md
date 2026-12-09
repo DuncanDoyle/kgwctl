@@ -128,7 +128,7 @@ Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API,
 
 ## Sub-phase 4c.5 — Bundle writer fields (proposed, D-042; design §14)
 
-Draft r2, 2026-12-09 (takes [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md)). Not approved. Global Constraints above apply, plus:
+Draft r3, 2026-12-09 (takes [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md) and [`-r2`](reviews/4c.5-design-codex-r2.md)). Not approved. Global Constraints above apply, plus:
 - Format additions are additive; `formatVersion` stays `1`; a fact is present only with its guarantee in `Manifest.Guarantees` (§14.2).
 - A missing, cut, malformed or unproven new fact reads unknown in kgwbundle and in `bundle analyze`, never "none" (§14.2, §14.3).
 - `pkg/bundle` does not change; the list and read-window seam is internal (§14.3).
@@ -138,31 +138,32 @@ Draft r2, 2026-12-09 (takes [`reviews/4c.5-design-codex.md`](reviews/4c.5-design
 Review Focus for 4c.5:
 1. A list that succeeds empty: `complete`, `listed: 0`, no item; the reader proves the domain empty only with every check of §14.3.
 2. A record cut from the manifest after its list was `complete`: the reader says not proven.
-3. Seal while a list page is in flight: `failed`, `in-flight`, never read as "no page received".
+3. Seal while a list page is in flight, or after page 1 returned a continuation token: `failed`, `in-flight`; only `no-body` allows a fallback read.
+6. A non-empty route list whose `Keep` excluded nothing: `complete`, so KGWUI-004 can qualify.
 4. `--install` on a cluster with two installs: `Found` has both, with scopes.
 5. A Deployment with `automountServiceAccountToken: false`: the member decodes as a Deployment; a numeric `spec.password` is still masked.
 
 ### Task 14: kgwbundle wire types, guarantees, validation, the number rule
 **Repo:** kgwbundle. **Files:** `manifest.go`, `metadata.go`, `decode.go`, `evidence.go`, a new `lists.go`, tests, `doc.go`.
-- [ ] Types and constants of §14.2–14.6: `ListOutcome` (with `version`, `domain`, `shape`, `filters`, per-namespace `excluded`), `ListStatus`, `Observed`, `Item.List`, `Item.Observed`, `Manifest.Lists`, `ListsOmitted`, `Guarantees` (`lists`, `install-detection`, `labels-marked`), `Scope.Detection`, `Scope.Found`, `FoundOmitted`, `Selector.Clipped`, `LabelRewritten`.
+- [ ] Types and constants of §14.2–14.6: `ListOutcome` (with `version`, `domain`, `shape`, `filters`, `bodyReceived`, per-namespace `excluded`), `ListStatus`, `Observed`, `Item.List`, `Item.Observed`, `Manifest.Lists`, `ListsOmitted`, `Guarantees` (`lists`, `install-detection`, `labels-marked`), `Scope.Detection` (with `observed` and `Rejected`), `Scope.Found` (with controller-name claims), `FoundOmitted`, `DiscoveryScope.SelectorsClipped`, `LabelRewritten`.
 - [ ] Metadata validation of the new fields and counters; a malformed field makes only that fact unknown.
-- [ ] `(*Bundle).Lists()`: valid outcomes and, per outcome, its committed usable members; arithmetic and identity rules of §14.3.
+- [ ] `(*Bundle).Lists()`: valid outcomes and, per outcome, its committed usable members; arithmetic, required success fields, identity per shape and item references of §14.3; the reader rule for competitors of §14.6.
 - [ ] `(*Bundle).ReadWindow(path)` per §14.4.
-- [ ] Number rule (§14.8) in both decoders for generic destinations: `0.1` accepted; `1.0000000000000001`, `9007199254740993` (exact through JSON) and `9223372036854775808` checked; `ReasonUndecodable`.
+- [ ] Number rule (§14.8) in both decoders for generic destinations: integers exact as `int64` (`9007199254740993` through JSON), `9223372036854775808` undecodable (`ReasonUndecodable`), `1.0000000000000001` stays a `float64`.
 - [ ] Hostile fixtures and format-0 / `v0.2.x` expectations of §14.10.
 
 ### Task 15: kgwbundle `DecodeCheckFindings` and shared Check validation
 **Repo:** kgwbundle, then kgwctl `internal/bundleview`. **Files:** `cluster.go`, a new `check.go`; `recorded.go`, `checkshape.go`.
 - [ ] Move the Check report validation into kgwbundle; `bundle analyze` calls it; its goldens do not change.
-- [ ] `RecordedFinding` and `DecodeCheckFindings(b)`; a key or reason with the marker reads absent.
-- [ ] Tests: format-0 report, `v0.2.x` report, report with `compare`, rewritten key, invalid report, missing report.
+- [ ] `RecordedFinding` with `CompareState` (`present`, `absent`, `unusable`) and `DecodeCheckFindings(b)`.
+- [ ] Tests: format-0 report, `v0.2.x` report, report with `compare`, rewritten key (`unusable`), invalid report, missing report; with the Snellius release candidate, `offline.Compare` gives `undecided-offline` for a rewritten key and the legacy fallback for a genuine legacy report.
 
 ### Task 16: Redaction: booleans, label guarantee, selectors, fidelity
 **Files:** `internal/redact/walk.go`, `internal/bundle/manifest.go` (selector clipping), tests.
 - [ ] Booleans under credential-named keys keep their value in `walker.literal` (`walk.go:125`); header-pair literals unchanged.
-- [ ] Regression test through the writer: a Deployment and a ServiceAccount with `automountServiceAccountToken: false` keep booleans (fails before the fix); a numeric `spec.password` stays masked.
+- [ ] Regression test through the writer: a Deployment and a ServiceAccount with `automountServiceAccountToken: false` keep booleans (fails before the fix); a numeric `spec.password` and a boolean in a sensitive header pair stay masked.
 - [ ] Guarantee tests: key-name, header-pair and pattern rules on a `metadata.labels` value leave the marker; no rule removes a label key; `labels-marked` in `Guarantees`.
-- [ ] A selector shortened in the manifest carries `clipped: true`.
+- [ ] Selector clipping counted in `selectorsClipped`; a discovery scope with an omitted, clipped or marked selector is unusable as a whole.
 - [ ] Fidelity test (§14.9) over the object fixtures.
 
 ### Task 17: List outcomes and read windows in the writer
@@ -176,16 +177,16 @@ Review Focus for 4c.5:
 ### Task 18: Install completeness
 **Files:** `internal/app/bundle_scope.go`, `bundle.go`, `internal/bundle/manifest.go`, tests.
 - [ ] First a test that detection runs cluster-wide under `-n`; if not, stop and amend §14.6.
-- [ ] `Scope.Detection` (status, reason, `rejected`) and `Scope.Found` with discovery scopes; bounding with `FoundOmitted`; `install-detection` in `Guarantees`.
-- [ ] Tests: two installs with overlapping and with disjoint scopes under `--install`; a rejected candidate; still loading; install list denied.
+- [ ] `Scope.Detection` (status from `load.Result.Inputs`, reason, `observed`, structured `Rejected`) and `Scope.Found` with discovery scopes and controller-name claims; bounding with `FoundOmitted`; `install-detection` in `Guarantees`.
+- [ ] Tests: two installs under `--install` with disjoint scopes, overlapping scopes with different and with the same controller names; a rejected candidate; an unavailable detector input; still loading; install list denied.
 
 ### Task 19: Comparison data in the check report (waits on Snellius `v0.10.0`)
 **Files:** `go.mod`, `internal/view/check.go`, `internal/bundleview/checkshape.go`, goldens.
 - [ ] Require Snellius `v0.10.0`; `CheckFinding.Compare {key, reason}` from `health.Finding.Compare`.
-- [ ] `check -o json` and `check/check.json` goldens reviewed; a writer capture with a recorded KGWUI-005 becomes a conformance fixture.
+- [ ] `check -o json` and `check/check.json` goldens reviewed; a writer capture with a recorded KGWUI-005 becomes a conformance fixture, asserting its exact key and reason survive the archive.
 
 ### Task 20: Coverage, contract fixture, kgwbundle `v0.3.0`
 - [ ] `bundle analyze` coverage shows list outcomes that are not proven, and unknown facts; existing verdicts and exit codes asserted unchanged.
-- [ ] The KGWUI-024 contract fixture and its control (§14.10).
+- [ ] The KGWUI-024 contract fixture with its full evidence list and its control, and the downstream-collector fixture (§14.10).
 - [ ] Conformance fixtures regenerated from the writer; parity expectations updated.
 - [ ] Release gate for kgwbundle `v0.3.0` (AGENTS §23), pin, E16 update, `cross-repo` notice to Snellius after the tag.
