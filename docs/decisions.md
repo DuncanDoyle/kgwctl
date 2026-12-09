@@ -350,3 +350,14 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 **Consequences:**
 - Most offline checks read "could not check" in 4c.4, which is a gap; exit 2 stays common for offline recompute until the promotions land.
 - The 4c.4 design and plan need an amendment before implementation.
+
+## D-042 — Sub-phase 4c.5 writes the kgwctl#24 fields; field 3 as a writer guarantee (2026-12-09, Phase 4c) — PROPOSED, awaiting the owner
+**Context:** The owner asked for the kgwctl#24 design while 4c.4 waits on Snellius `v0.10.0` (relayed by the program session, 2026-12-09). Writing the fields does not need that tag, except field 5. The Snellius session also found that redaction turns `automountServiceAccountToken: false` into a string (2026-12-04) and asked for exact number decoding and a writer fidelity test.
+**Proposal (design §14, plan Tasks 14–20):**
+- A new planned sub-phase 4c.5 for the writer fields; 4c.4 keeps its number and scope (D-041).
+- kgwbundle `v0.3.0` carries fields 1, 2, 4, 5, 6 as D-041 says, plus field 3 as a writer guarantee: every string rewrite leaves the marker, label keys stay, types stay; the manifest states it (`labels-marked`).
+- Redaction rewrites strings only; booleans and numbers keep their value (O7, fixes the `automountServiceAccountToken` bug).
+- The kgwbundle reader refuses numbers it cannot decode exactly.
+- `pkg/bundle` gains an optional `ListRecorder` interface and `Source.List`/`Source.Observed` (additive public API).
+**Alternatives:** keep the writer accounting inside 4c.4 (rejected: it would wait on the Snellius tag for no reason); a per-file locator of rewritten labels (rejected: new user data in `redactions.json`, and the marker already identifies a rewrite); exempt only `automountServiceAccountToken` (rejected: other boolean or number fields under credential-like keys break the same way).
+**Consequences:** with kgwbundle `v0.3.0`, Snellius can start its promotion minors for 023, 004, 024 and the proxy case of 021. Most of the writer collectors change (Task 17 exceeds the 5-file guardrail).

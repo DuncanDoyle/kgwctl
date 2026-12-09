@@ -180,7 +180,7 @@ The offline checks need two facts the writer can't yet record faithfully:
 - **What a list proves.** An empty successful list writes no item, exclusions lose their namespace, and a write can fail or be dropped after staging (`internal/bundle/collect/resources.go:220`, `sink.go:186`, `commit.go:83`). Telling "none found" from "not collected" per kind needs accounting from the list attempt through archive placement, frozen at seal, for resources and workloads alike.
 - **When each observation was made.** `capturedAt` is staging time, and a collector's reads can span minutes, so collector intervals don't bound the skew between two observations.
 
-Both are designed in 4c.4 together with the Snellius offline API, which states which joins and tolerances its checks need (§7). 4c.3 doesn't evaluate them, so the conservative gap rule (§3.3) covers their absence.
+Both are designed in §14 (proposed sub-phase 4c.5), from the needs the Snellius offline API states (Snellius §7.3 and §11). 4c.3 doesn't evaluate them, so the conservative gap rule (§3.3) covers their absence.
 
 ### 5.3 Format version, manifest and check report
 - `formatVersion: 1`, the build that wrote it, and the additions above. The minimal and placeholder manifests (`internal/bundle/manifest.go:299`, `footers.go:38`) keep `formatVersion`, so a bounded format-1 bundle never reads as format 0.
@@ -300,7 +300,8 @@ Snellius designs the offline API in its bundle-mode phase; these are kgwctl's re
 | 4c.1 | the format module: wire types, format version, member limit in the writer, metadata, legacy mapping, reconciliation, safe reader, evidence and redaction rules, fixtures; tag `v0.1.0`; kgwctl writer converts to it; register under E16; xdsview `v0.7.3` | O1 |
 | 4c.2 | bundle additions (§5.1), check-report producer; module `v0.2.0` with the new fields; pin; E16 update | 4c.1 |
 | 4c.3 | `bundle analyze`: header, coverage, recorded report, proxies; text, JSON, YAML, exit codes. Release milestone *(our call: `v0.2.0`)* | 4c.2; xdsview listener-only minor (O5) |
-| 4c.4 | writer accounting (§5.2), offline recompute and differences; a module minor and E16 update | Snellius offline API (O2) |
+| 4c.4 | offline recompute and differences on Snellius `v0.10.0` (D-041) | Snellius offline API (O2) |
+| 4c.5 *(proposed, D-042)* | writer fields of kgwctl#24 (§14), including the writer accounting of §5.2; kgwbundle `v0.3.0`, E16 update | owner approval; field 5 also waits on Snellius `v0.10.0` |
 
 Phase 4c closes after 4c.4, not at the 4c.3 release: D-037, E16 and Phase 5 need the snapshot built from a bundle. If the owner moves 4c.4 to a later phase (O3), a `decisions.md` entry records it and names what Phase 5 then waits on.
 
@@ -314,3 +315,102 @@ All decided by the owner on 2026-11-29.
 - **O3.** Yes: release `v0.2.0` at 4c.3; Phase 4c stays open until 4c.4.
 - **O4.** Confirmed: `--max-size 1Gi`, 200 000 members, the exit precedence and the conservative gap rule (§3.3), `Now` = capture end, the conservative redaction rule (§5.5), and no route joins from bundles (§6.4).
 - **O5.** Yes: filed as [xdsview#33](https://github.com/DuncanDoyle/xdsview/issues/33). 4c.3 waits on that xdsview minor.
+
+## 14. Bundle writer fields (sub-phase 4c.5, kgwctl#24) — proposed amendment
+
+Draft r1, 2026-12-09, author Claude (Opus 5.5). Status: proposed (D-042), not approved. Sources: kgwctl#24, Snellius bundle-library design §5, §7.3 and §11 at `3c40b17` (branch `duncandoyle/bundleLibrary`), D-041, and a map of the writer code at `80e9817`. Items marked *(our call)* are the author's choices.
+
+### 14.1 Why and scope
+Snellius promotes offline checks beyond KGWUI-005 and the controller case of KGWUI-021 only when the bundle proves what a list held, when each read happened, that redaction left the labels a join uses unchanged, and that no other install competes (Snellius §7.3). This sub-phase makes `kgwctl bundle` write those facts and makes kgwbundle `v0.3.0` expose them. It also takes two reader-side asks from the Snellius session (2026-12-04): number decoding without silent loss, and an end-to-end writer fidelity test.
+
+In scope: kgwctl#24 fields 1–6 (D-041 named 1, 2, 4, 5, 6; this amendment proposes field 3 as well, §14.5), D-160 candidate 1 (pages received) and candidate 3 (namespaced exclusions, through list outcomes). Out of scope: D-160 candidate 2 (per-collector read accounting), any offline decision (Snellius owns them), any change to `bundle analyze` output beyond coverage of the new fields, and the offline recompute (4c.4).
+
+Anti-goals: no new API request kinds or verbs; no change to what is redacted, apart from the type rule in §14.5; no field that copies object data into the manifest.
+
+### 14.2 Format rules
+- All additions are additive to format `1`: `formatVersion` stays `1`, readers ignore unknown fields (kgwbundle `doc.go:44`). A reader learns a writer's capabilities from the fields present, never from the kgwctl version.
+- Every new manifest list is bounded like the existing ones (`manifest.go:232`), with its own omission counter. The minimal manifest keeps the counters. The placeholder manifest (`footers.go:55`) drops the lists; a reader then treats every new fact as unknown.
+- Absent or cut accounting never reads as "none": a reader that lacks a fact reads the affected input as unknown.
+
+### 14.3 Field 1: list outcomes
+`Manifest.Lists []ListOutcome` and `Manifest.ListsOmitted int`. One outcome per LIST the writer issues, registered as `not-attempted` when the collector decides to list and updated as the read proceeds:
+
+| Field | Meaning |
+|---|---|
+| `id` | short, unique in the bundle (`l1`, `l2`, … *(our call)*, to keep items small) |
+| `group`, `kind` | the listed kind |
+| `namespace` / `cluster` | the listing domain: one namespace, or cluster-wide |
+| `status` | `complete`, `filtered`, `incomplete`, `denied`, `failed`, `not-attempted` |
+| `reason` | for `denied`, `failed`, `incomplete`: a short machine token (`late`, `dropped`, `cut`, `timeout`, …) |
+| `pages` | pages received (D-160 candidate 1): a failure with `pages: 0` received nothing |
+| `listed` | objects the API returned |
+| `written` | objects committed to the archive, counted at placement (`commit.go:72`) |
+| `excluded` | count per reason: the writer's filters (`env.Keep`, the Events window, the CRD filter) |
+| `observed` | `{start, end}`: the first page's request sent, the last page's answer received |
+
+Status rules, applied when the manifest is built after seal:
+- `complete`: every page received, nothing excluded, `written == listed`. A complete list with `listed: 0` proves the domain empty (today an empty list writes no item, `resources.go:236`).
+- `filtered`: as complete, but some objects excluded, and `written + Σ excluded == listed`.
+- `incomplete`: the pages were all received but `written + Σ excluded < listed`: a write failed, was dropped at placement (duplicate, member limit, size budget), was late at seal, or its item was cut from the manifest. `reason` names the first cause.
+- `denied`: any page answered 403. `failed`: any other error or the deadline, with `pages` saying how far it got.
+- `not-attempted`: registered but never sent (the collector was cut at seal or its context ended first).
+
+Which reads get outcomes: resources (`collectKind`, per namespace or cluster-wide), workloads (Deployments, Pods, Services, EndpointSlices, Events), the Namespaces list in all-namespace mode, GatewayClasses in the install collector (its `Keep` exclusions become counted), and the CRD list (`api.go:125`, the Gateway API filter becomes `excluded: {not-gateway-api: n}`). A GET is an independent read: no outcome, only a read window (§14.4). Each item that holds listed objects names its list in `Item.List`. A workload file that holds one namespace of a cluster-wide list names that list; its namespace has no file when the list had no objects there, and the complete cluster-wide list proves that.
+
+Writer seam: `pkg/bundle` gains an optional `ListRecorder` interface on the sink, and `pb.Source` gains `List` and `Observed` fields. Both are additive, so `pkg/bundle` stays source-compatible (DD-2); built-in collectors use them, and downstream collectors may. A downstream collector that does not use them writes items without a list or a read window, which read as unknown.
+
+Size: one outcome is about 200 bytes. Without `-n`, the count is the number of kinds (about 50 on a kgateway cluster). With `-n` it is kinds × namespaces. The outcomes share the 4Mi manifest cap with the items; bounding cuts them like the other lists and counts the cut in `ListsOmitted`.
+
+### 14.4 Field 2: read windows
+`Item.Observed {start, end}`: when the read that produced the item was sent and when its answer arrived, on kgwctl's clock (the same clock as `Window.Start` and `capturedAt`), UTC, `start ≤ end`.
+- An item from a LIST omits `observed` and inherits its list's window *(our call: keeps resource items small; the list window bounds every object in it)*.
+- A GET, a log, a metrics scrape, a config dump or stats read carries its own window.
+- A computed item (the check report, `version.json`) and any downstream item that does not report a window omits it: unknown.
+- `capturedAt` keeps its meaning (staging time). No reader may use it as a read time.
+
+kgwctl records windows, not tolerances: the consumer (Snellius) maps windows to a join tolerance (Snellius §7.3).
+
+### 14.5 Field 3: label provenance as a writer guarantee
+Snellius needs to know that a label a join reads (Namespace labels for selector scope, `kubernetes.io/service-name` on EndpointSlices) is the API server's value. Instead of a per-file list of rewritten fields, the writer guarantees *(our call)*:
+1. **Marked rewrites.** Every rewrite of a string value in an object leaves the marker `[redacted]` (`internal/redact/redact.go:15`) in the value. This holds today for every rule (`walk.go:284`, `pattern.go:90`, `text.go:160-177`); a test pins it.
+2. **Keys stay.** Redaction never removes or renames a label key. The only removals are `metadata.managedFields` and the last-applied annotation (`walk.go:190-193`).
+3. **Types stay.** Redaction never changes a JSON type. This fixes the bug the Snellius session found: the key-name rule (`rules.go:41`, any key ending in `token`) turns `automountServiceAccountToken: false` into the string `"[redacted]"`, so the Pod, Deployment or ServiceAccount no longer decodes. The proposed rule: credential rules rewrite strings only; booleans and numbers keep their value, and the special case for token-bucket numbers (`keptKeyNames`, `rules.go:45`) goes away (O7).
+
+Because `[` and `]` are not valid in a Kubernetes label value, a label value that contains the marker was rewritten, and any other label value is exactly what the API server returned. The manifest states the guarantee: `Manifest.Guarantees []string` with `labels-marked` *(our call: an explicit flag, so older format-1 writers never imply it)*. kgwbundle exports `GuaranteeLabelsMarked` and `LabelRewritten(value string) bool`. The guarantee covers `metadata.labels` and label-selector values, whose API validation is label-value syntax; it says nothing about annotations or free text.
+
+This needs no new redaction locator and adds no user data to `redactions.json`, which is why the amendment proposes field 3 for `v0.3.0` although D-041 deferred it.
+
+### 14.6 Field 4: install completeness
+`Scope.Detection {status, reason}` and `Scope.Found []FoundInstall {namespace, deployment, selected}` with `Scope.FoundOmitted int`.
+- `status: complete` when detection settled with every input read (not `stillLoading`, `bundle.go:469`, and not `view.InstallsUnknown`). Otherwise `incomplete`, with `reason` `loading`, `denied` or `failed`.
+- `Found` lists every install detection saw, with `selected: true` for those in `Scope.Installs`. `--install` no longer hides the others: today only the selected install is recorded (`bundle_scope.go:71`) and `InstallsOmitted` counts only bounding.
+- Detection reads cluster-wide (`view.Scope{AllNamespaces: true}`, `bundle_scope.go:84`), so `-n` does not make it incomplete. The plan verifies this with a test before the rule is final *(inferred)*.
+
+### 14.7 Fields 5 and 6: comparison data and typed recorded findings
+- **Field 5.** `view.CheckFinding` (`internal/view/check.go:69`) gains `compare: {key, reason}`, copied from `health.Finding.Compare`, which Snellius `v0.10.0` adds without JSON tags. kgwctl copies it into its own tagged type. The field appears in `check/check.json` and in `kgwctl check -o json|yaml`, additively; goldens change. It needs kgwctl to require Snellius `v0.10.0`, so its task waits on that tag.
+- **Field 6.** `kgwbundle.DecodeCheckFindings(b) ([]RecordedFinding, Evidence, Reason)`: per finding the install, ID, code, severity, resource ref and, when present, `compare.key` and `compare.reason`. kgwbundle defines its own types and imports nothing from Snellius. It applies the evidence rule of `DecodeCheckProducer` (`cluster.go:171`). A report without `compare` decodes with both empty (a legacy report).
+
+### 14.8 Reader: numbers decode without loss
+kgwbundle's JSON and YAML payload decoders reject a number they cannot decode exactly, as `ReasonInvalidPayload` (a gap, D-039):
+- an integer outside the int64 range;
+- a decimal whose float64 value, written back in its shortest form, is not the same number as the source text (compared as exact rationals). `0.1` passes; `1.0000000000000001`, which reads as `1`, fails.
+
+This is a reader-limit change, so it is a format change (§4.1). Format-1 writers emit numbers exactly as the API server returned them, so writer-produced bundles are not affected; the conformance fixtures confirm it.
+
+### 14.9 Writer fidelity
+An end-to-end test over the object fixtures (Snellius ask 1): the archive member, decoded, equals the redactor's output for the API object; and that output differs from the API object only at string values that now contain the marker, or at the two documented removals. With the type rule (§14.5), no value changes type.
+
+### 14.10 Testing
+- kgwbundle: decode and validate each new field; hostile fixtures for a list ID no outcome has, `written + Σ excluded > listed`, duplicate IDs, a `complete` outcome with exclusions, an observed window with `end < start`, cut lists with `ListsOmitted`, a placeholder manifest (every new fact unknown), the number rule (both directions).
+- Writer-produced conformance fixtures: an empty successful list (`complete`, `listed: 0`); `Keep` exclusions (`filtered`, per namespace); a denied list; a list failed after one page; a member dropped at placement (`incomplete`, `dropped`); Events outside the window (`filtered`); two installs with `--install` (`Found` has both); detection incomplete; a check report with `compare`; a Namespace with a label redacted by the key-name rule (marker visible, `LabelRewritten` true; other labels false); a Deployment with `automountServiceAccountToken: false` (stays a boolean); a writer capture whose recorded report holds a real KGWUI-005 (Snellius ask, 2026-12-05).
+- kgwctl: manifest bytes old writer against new are equal apart from the added fields (§8); `bundle analyze` shows list-accounting gaps in coverage.
+
+### 14.11 Release and order
+- kgwbundle `v0.3.0` at the 4c.5 close, through the release gate (AGENTS §23); kgwctl pins it; E16 update in the program file; a `cross-repo` notice to Snellius after the tag.
+- 4c.5 does not need the Snellius tag except for field 5. Fields 1–4, 6 and §14.8–14.9 can start once the owner approves; field 5 lands after Snellius `v0.10.0` is tagged, in the same sub-phase.
+- Which kgwctl release first writes these fields is the owner's call (O8).
+
+### 14.12 Owner questions
+- **O6.** Sub-phase 4c.5 for the writer fields, before or alongside 4c.4 (offline recompute), with 4c.4 keeping its number so existing references stay valid.
+- **O7.** The redaction type rule: credential rules rewrite strings only (recommended), or booleans only, or exempt the one key. And whether the fix also ships as a kgwctl `v0.2.x` patch now.
+- **O8.** Field 3 in kgwbundle `v0.3.0` as the marker guarantee (recommended), or deferred as D-041 says. And whether kgwctl ships the fields in its next minor together with 4c.4, or alone.
