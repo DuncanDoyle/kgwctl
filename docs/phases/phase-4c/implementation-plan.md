@@ -128,7 +128,7 @@ Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API,
 
 ## Sub-phase 4c.5 — Bundle writer fields (proposed, D-042; design §14)
 
-Draft r5, 2026-12-09 (takes the Codex reviews [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md) to [`-r4`](reviews/4c.5-design-codex-r4.md)). Not approved. Global Constraints above apply, plus:
+Draft r6, 2026-12-09 (takes the Codex reviews [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md) to [`-r5`](reviews/4c.5-design-codex-r5.md)). Not approved. Global Constraints above apply, plus:
 - Format additions are additive; `formatVersion` stays `1`; a fact is present only with its guarantee in `Manifest.Guarantees` (§14.2).
 - A missing, cut, malformed or unproven new fact reads unknown in kgwbundle and in `bundle analyze`, never "none" (§14.2, §14.3).
 - `pkg/bundle` does not change; the list and read-window seam is internal (§14.3).
@@ -168,7 +168,7 @@ Review Focus for 4c.5:
 ### Task 17: List outcomes and read windows in the writer
 **Files:** `internal/bundle` (sink, staging, commit, writer, manifest, footers), `internal/bundle/collect` (resources, workloads, install, api, metrics, logs, proxyadmin), tests. Over the 5-file guardrail (AGENTS §6); approval of D-042 covers it.
 - [ ] Internal list seam on the writer's sink, and a wrapping `RoundTripper` on the listing client that records status and body bytes per request (`bodyReceived`); outcomes registered before the request, updated per page, frozen at seal under the writer's lock.
-- [ ] `members` fixed before the sink calls, placement counted against it (member loss wins); `written` counted at placement; each page validated as a LIST envelope; LIST error records name their outcome; status rules of §14.3, including `filters` and per-namespace `excluded`.
+- [ ] `members` fixed before the sink calls, placement counted against it (member loss wins); `written` counted at placement; each raw page body checked before decoding (`items` an array, `metadata.continue` absent or a string; no kind-name check); LIST error records name their outcome; status rules of §14.3, including `filters` and per-namespace `excluded`.
 - [ ] Every LIST site in §14.3; GETs, logs, metrics, dumps and stats carry windows ending at the last body byte.
 - [ ] Bounding of `Lists`; `Guarantees` kept in the minimal and placeholder manifests.
 - [ ] Writer fixtures of §14.10 for lists, seal timing and windows, each with its reader expectation; manifest bytes old against new.
@@ -176,8 +176,8 @@ Review Focus for 4c.5:
 ### Task 18: Install completeness
 **Files:** `internal/app/bundle_scope.go`, `bundle.go`, `internal/bundle/manifest.go`, tests.
 - [ ] First a test that detection runs cluster-wide under `-n`; if not, stop and amend §14.6.
-- [ ] `Scope.Detection` (status from `load.Result.Inputs`, reason, `observed`, `rejected` count) and `Scope.Found` with Deployment UID, discovery scopes with their source (Pod name and UID, or Deployment generation) and controller-name claims; bounding with `FoundOmitted`; `install-detection` in `Guarantees`.
-- [ ] Tests: two installs under `--install` with disjoint scopes, overlapping scopes with different and with the same controller names; a rejected candidate; an unavailable detector input; a Deployment recreated with a new UID after detection; a same-UID rollout that changes the scope source; still loading; install list denied.
+- [ ] `Scope.Detection` (status from `load.Result.Inputs`, reason, `observed`, `rejected` count) and `Scope.Found` with Deployment UID, discovery scopes, the Deployment generation and whether it was settled at detection, and controller-name claims; bounding with `FoundOmitted`; `install-detection` in `Guarantees`.
+- [ ] Tests: two installs under `--install` with disjoint scopes, overlapping scopes with different and with the same controller names; a rejected candidate; an unavailable detector input; a Deployment recreated with a new UID after detection; a same-UID rollout (new generation; same generation with old and new Pods present); still loading; install list denied.
 
 ### Task 19: Comparison data in the check report (waits on Snellius `v0.10.0`)
 **Files:** `go.mod`, `internal/view/check.go`, `internal/bundleview/checkshape.go`, goldens.
