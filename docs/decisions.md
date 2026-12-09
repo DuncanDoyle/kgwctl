@@ -356,7 +356,7 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 **Proposal (design §14, plan Tasks 14–20):**
 - A new planned sub-phase 4c.5 for the writer fields; 4c.4 keeps its number and scope (D-041).
 - kgwbundle `v0.3.0` carries fields 1, 2, 4, 5, 6 as D-041 says, plus field 3 as a writer guarantee scoped to `metadata.labels`: every rule that can rewrite a label value leaves the marker, and label keys stay; the manifest states it (`labels-marked`). Each new fact counts only with its guarantee in `Manifest.Guarantees`.
-- A list outcome is the writer's claim; a reader proves a population only by decoding the list's committed members and finding exactly `written` objects of the right kind and domain.
+- A list outcome is the writer's claim; a reader proves a population only by decoding the list's committed members and finding exactly `written` objects of the right kind and domain. An empty custom-resource list never proves its domain empty (r12).
 - Redaction keeps booleans under credential-named keys (O7, fixes the `automountServiceAccountToken` bug); numbers and header-pair values stay masked.
 - The numeric contract is stated (a bundle holds a JSON round trip of client-go's decoding, as a live read does); exact-number decoding is deferred (crafted bundles are out of scope, Snellius D-159).
 - Field 4 records detection facts; whether they prove an install's assignment offline is Snellius's rule (r9).
