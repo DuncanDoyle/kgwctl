@@ -128,7 +128,7 @@ Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API,
 
 ## Sub-phase 4c.5 — Bundle writer fields (proposed, D-042; design §14)
 
-Draft r12, 2026-12-09 (takes the Codex reviews [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md) to [`-r11`](reviews/4c.5-design-codex-r11.md)). Not approved. Global Constraints above apply, plus:
+Draft r13, 2026-12-09 (takes the Codex reviews [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md) to [`-r12`](reviews/4c.5-design-codex-r12.md)). Not approved. Global Constraints above apply, plus:
 - Format additions are additive; `formatVersion` stays `1`; a fact is present only with its guarantee in `Manifest.Guarantees` (§14.2).
 - A missing, cut, malformed or unproven new fact reads unknown in kgwbundle and in `bundle analyze`, never "none" (§14.2, §14.3).
 - `pkg/bundle` does not change; the list and read-window seam is internal (§14.3).
@@ -147,7 +147,7 @@ Review Focus for 4c.5:
 **Repo:** kgwbundle. **Files:** `manifest.go`, `metadata.go`, a new `lists.go`, tests, `doc.go` (the numeric contract of §14.8).
 - [ ] Types and constants of §14.2–14.6: `ListOutcome` (with `version`, `resource`, `listKind`, `domain`, `shape`, `filters`, `bodyReceived`, `members`, per-namespace `excluded`), `ListStatus`, `Observed`, `Item.List`, `Item.Observed`, `Manifest.Lists`, `ListsOmitted`, `Guarantees` (`lists`, `install-detection`, `labels-marked`), `Scope.Detection` (with `observed` and `rejected`), `Scope.Found` (with Deployment UID and controller-name claims), `FoundOmitted`, `DiscoveryScope.SelectorsClipped`, `LabelRewritten`.
 - [ ] Metadata validation of the new fields and counters; a malformed field makes only that fact unknown.
-- [ ] `(*Bundle).Lists()`: valid outcomes and, per outcome, its committed usable members; arithmetic, required success fields, identity per shape and item references of §14.3; the reader rule for competitors of §14.6. An empty custom-resource list never proves its domain empty (§14.3).
+- [ ] `(*Bundle).Lists()`: valid outcomes and, per outcome, its committed usable members; arithmetic, required success fields, identity per shape and item references of §14.3; the reader rule for competitors of §14.6. Empty-list proof only for the explicit built-in identities of §14.3 (group, version, resource, domain), one shared function; every other empty list reads unknown; tests with an empty `HTTPRouteList` and an empty `pods` list.
 - [ ] `(*Bundle).ReadWindow(path)` per §14.4.
 - [ ] Hostile fixtures and format-0 / `v0.2.x` expectations of §14.10.
 
