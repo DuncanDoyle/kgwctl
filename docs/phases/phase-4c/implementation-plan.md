@@ -124,11 +124,11 @@ Alert flags dropped (D-038); the number is kept so later task numbers don't chan
 
 ## Sub-phase 4c.4 — Offline recompute (waits on O2)
 
-Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API, R12, the `recomputed` and `differences` fields, the KGWUI-005 `cleared offline` case, parity with Snellius on the conformance fixtures. The writer accounting moves to 4c.5 (proposed, D-042). The cases for KGWUI-023, 024 and 004 follow Snellius's promotion minors.
+Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API, R12, the `recomputed` and `differences` fields, the KGWUI-005 `cleared offline` case, parity with Snellius on the conformance fixtures. The adapter that builds `offline.Recorded` maps `CompareState` (design §14.7): `present` passes key and reason, `absent` leaves them empty (Snellius's legacy match), `unusable` passes a key that matches no assessed key (`undecided-offline`); a test through the production adapter asserts the recorded warning and the comparison class for a marked, a malformed and a genuine legacy `compare`. The writer accounting moves to 4c.5 (proposed, D-042). The cases for KGWUI-023, 024 and 004 follow Snellius's promotion minors.
 
 ## Sub-phase 4c.5 — Bundle writer fields (proposed, D-042; design §14)
 
-Draft r3, 2026-12-09 (takes [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md) and [`-r2`](reviews/4c.5-design-codex-r2.md)). Not approved. Global Constraints above apply, plus:
+Draft r4, 2026-12-09 (takes [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md), [`-r2`](reviews/4c.5-design-codex-r2.md) and [`-r3`](reviews/4c.5-design-codex-r3.md)). Not approved. Global Constraints above apply, plus:
 - Format additions are additive; `formatVersion` stays `1`; a fact is present only with its guarantee in `Manifest.Guarantees` (§14.2).
 - A missing, cut, malformed or unproven new fact reads unknown in kgwbundle and in `bundle analyze`, never "none" (§14.2, §14.3).
 - `pkg/bundle` does not change; the list and read-window seam is internal (§14.3).
@@ -143,33 +143,32 @@ Review Focus for 4c.5:
 4. `--install` on a cluster with two installs: `Found` has both, with scopes.
 5. A Deployment with `automountServiceAccountToken: false`: the member decodes as a Deployment; a numeric `spec.password` is still masked.
 
-### Task 14: kgwbundle wire types, guarantees, validation, the number rule
-**Repo:** kgwbundle. **Files:** `manifest.go`, `metadata.go`, `decode.go`, `evidence.go`, a new `lists.go`, tests, `doc.go`.
-- [ ] Types and constants of §14.2–14.6: `ListOutcome` (with `version`, `domain`, `shape`, `filters`, `bodyReceived`, per-namespace `excluded`), `ListStatus`, `Observed`, `Item.List`, `Item.Observed`, `Manifest.Lists`, `ListsOmitted`, `Guarantees` (`lists`, `install-detection`, `labels-marked`), `Scope.Detection` (with `observed` and `Rejected`), `Scope.Found` (with controller-name claims), `FoundOmitted`, `DiscoveryScope.SelectorsClipped`, `LabelRewritten`.
+### Task 14: kgwbundle wire types, guarantees, validation
+**Repo:** kgwbundle. **Files:** `manifest.go`, `metadata.go`, a new `lists.go`, tests, `doc.go` (the numeric contract of §14.8).
+- [ ] Types and constants of §14.2–14.6: `ListOutcome` (with `version`, `domain`, `shape`, `filters`, `bodyReceived`, `members`, per-namespace `excluded`), `ListStatus`, `Observed`, `Item.List`, `Item.Observed`, `Manifest.Lists`, `ListsOmitted`, `Guarantees` (`lists`, `install-detection`, `labels-marked`), `Scope.Detection` (with `observed` and `rejected`), `Scope.Found` (with Deployment UID and controller-name claims), `FoundOmitted`, `DiscoveryScope.SelectorsClipped`, `LabelRewritten`.
 - [ ] Metadata validation of the new fields and counters; a malformed field makes only that fact unknown.
 - [ ] `(*Bundle).Lists()`: valid outcomes and, per outcome, its committed usable members; arithmetic, required success fields, identity per shape and item references of §14.3; the reader rule for competitors of §14.6.
 - [ ] `(*Bundle).ReadWindow(path)` per §14.4.
-- [ ] Number rule (§14.8) in both decoders for generic destinations: integers exact as `int64` (`9007199254740993` through JSON), `9223372036854775808` undecodable (`ReasonUndecodable`), `1.0000000000000001` stays a `float64`.
 - [ ] Hostile fixtures and format-0 / `v0.2.x` expectations of §14.10.
 
 ### Task 15: kgwbundle `DecodeCheckFindings` and shared Check validation
 **Repo:** kgwbundle, then kgwctl `internal/bundleview`. **Files:** `cluster.go`, a new `check.go`; `recorded.go`, `checkshape.go`.
 - [ ] Move the Check report validation into kgwbundle; `bundle analyze` calls it; its goldens do not change.
-- [ ] `RecordedFinding` with `CompareState` (`present`, `absent`, `unusable`) and `DecodeCheckFindings(b)`.
-- [ ] Tests: format-0 report, `v0.2.x` report, report with `compare`, rewritten key (`unusable`), invalid report, missing report; with the Snellius release candidate, `offline.Compare` gives `undecided-offline` for a rewritten key and the legacy fallback for a genuine legacy report.
+- [ ] `RecordedFinding` with `CompareState` (`present`, `absent`, `unusable`) and `DecodeCheckFindings(b)`; a bad `compare` gives `unusable` and never invalidates the report or the finding.
+- [ ] Tests: format-0 report, `v0.2.x` report, report with `compare`, rewritten key, `compare: null`, a `compare` without key, a wrong-typed key (all `unusable`, finding and verdict kept), invalid report, missing report; with the Snellius release candidate, `offline.Compare` gives `undecided-offline` for a rewritten key and the legacy fallback for a genuine legacy report.
 
 ### Task 16: Redaction: booleans, label guarantee, selectors, fidelity
 **Files:** `internal/redact/walk.go`, `internal/bundle/manifest.go` (selector clipping), tests.
 - [ ] Booleans under credential-named keys keep their value in `walker.literal` (`walk.go:125`); header-pair literals unchanged.
 - [ ] Regression test through the writer: a Deployment and a ServiceAccount with `automountServiceAccountToken: false` keep booleans (fails before the fix); a numeric `spec.password` and a boolean in a sensitive header pair stay masked.
 - [ ] Guarantee tests: key-name, header-pair and pattern rules on a `metadata.labels` value leave the marker; no rule removes a label key; `labels-marked` in `Guarantees`.
-- [ ] Selector clipping counted in `selectorsClipped`; a discovery scope with an omitted, clipped or marked selector is unusable as a whole.
+- [ ] Selector clipping counted in `selectorsClipped`; a discovery scope with an omitted, clipped or marked selector is unusable as a whole. First check that the writer never records a nil selector as an alternative; `"<none>"` reads as match-all, `"<error>"` makes the scope unusable.
 - [ ] Fidelity test (§14.9) over the object fixtures.
 
 ### Task 17: List outcomes and read windows in the writer
 **Files:** `internal/bundle` (sink, staging, commit, writer, manifest, footers), `internal/bundle/collect` (resources, workloads, install, api, metrics, logs, proxyadmin), tests. Over the 5-file guardrail (AGENTS §6); approval of D-042 covers it.
-- [ ] Internal list seam on the writer's sink; outcomes registered before the request, updated per page, frozen at seal under the writer's lock.
-- [ ] `written` counted at placement; status rules of §14.3, including `filters` and per-namespace `excluded`.
+- [ ] Internal list seam on the writer's sink, and a wrapping `RoundTripper` on the listing client that records status and body bytes per request (`bodyReceived`); outcomes registered before the request, updated per page, frozen at seal under the writer's lock.
+- [ ] `written` and `members` counted at placement; status rules of §14.3, including `filters` and per-namespace `excluded`.
 - [ ] Every LIST site in §14.3; GETs, logs, metrics, dumps and stats carry windows ending at the last body byte.
 - [ ] Bounding of `Lists`; `Guarantees` kept in the minimal and placeholder manifests.
 - [ ] Writer fixtures of §14.10 for lists, seal timing and windows, each with its reader expectation; manifest bytes old against new.
@@ -177,8 +176,8 @@ Review Focus for 4c.5:
 ### Task 18: Install completeness
 **Files:** `internal/app/bundle_scope.go`, `bundle.go`, `internal/bundle/manifest.go`, tests.
 - [ ] First a test that detection runs cluster-wide under `-n`; if not, stop and amend §14.6.
-- [ ] `Scope.Detection` (status from `load.Result.Inputs`, reason, `observed`, structured `Rejected`) and `Scope.Found` with discovery scopes and controller-name claims; bounding with `FoundOmitted`; `install-detection` in `Guarantees`.
-- [ ] Tests: two installs under `--install` with disjoint scopes, overlapping scopes with different and with the same controller names; a rejected candidate; an unavailable detector input; still loading; install list denied.
+- [ ] `Scope.Detection` (status from `load.Result.Inputs`, reason, `observed`, `rejected` count) and `Scope.Found` with Deployment UID, discovery scopes and controller-name claims; bounding with `FoundOmitted`; `install-detection` in `Guarantees`.
+- [ ] Tests: two installs under `--install` with disjoint scopes, overlapping scopes with different and with the same controller names; a rejected candidate; an unavailable detector input; a Deployment recreated with a new UID after detection; still loading; install list denied.
 
 ### Task 19: Comparison data in the check report (waits on Snellius `v0.10.0`)
 **Files:** `go.mod`, `internal/view/check.go`, `internal/bundleview/checkshape.go`, goldens.
