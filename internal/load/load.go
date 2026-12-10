@@ -244,8 +244,9 @@ func (f fixedSnapshot) Snapshot() *cache.Snapshot { return f.s }
 
 // optional returns the Access keys of the optional inputs needs waits for.
 func optional(needs Needs) []schema.GroupVersionResource {
-	// The endpoint watches always run (setup NoEndpoints is unset), and Synced never covers them (Snellius setup doc).
-	out := []schema.GroupVersionResource{cache.ServicesGVR, cache.EndpointSlicesGVR}
+	// The endpoint watches are not waited for: Synced never covers them, and a slow
+	// one would hold the shared deadline. Callers read their state from Inputs.
+	var out []schema.GroupVersionResource
 	if needs.ProxyPods {
 		out = append(out, cache.ProxyPodsGVR)
 	}

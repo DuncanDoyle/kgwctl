@@ -320,37 +320,31 @@ func TestLoadRequestedNotLoaded(t *testing.T) {
 	}
 }
 
-// TestLoadWaitsForEndpoints: slow Services and EndpointSlices watches are
-// waited for, so no input reads loading before the deadline (Snellius setup doc).
-func TestLoadWaitsForEndpoints(t *testing.T) {
+// TestLoadSkipsEndpointWait: Load returns once the core inputs settle, before
+// its deadline, though the EndpointSlices list never answers; that input reads loading.
+func TestLoadSkipsEndpointWait(t *testing.T) {
 	env := testenv.New(t, testenv.Options{Fixtures: []string{healthy}})
-	for _, res := range []string{"services", "endpointslices.discovery.k8s.io"} {
-		env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: res}, testenv.Action{Delay: 2 * time.Second})
+	hold := make(chan struct{})
+	t.Cleanup(func() { close(hold) })
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io"}, testenv.Action{Until: hold})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	c, err := load.NewClients(ctx, restConfig(t, env))
+	if err != nil {
+		t.Fatal(err)
 	}
-	r := mustLoad(t, env, 20*time.Second, load.Needs{})
-	for gvr, in := range r.Inputs {
-		if in.State == load.StateLoading {
-			t.Errorf("%s is loading before the deadline", gvr)
-		}
+	r, err := load.Load(ctx, c, extension.New(), load.Needs{})
+	if ctx.Err() != nil {
+		t.Fatalf("Load returned at its deadline: %v", err)
 	}
-}
-
-// TestLoadEndpointsDenied: a 403 on EndpointSlices settles the watch, so Load
-// returns long before its deadline with the input denied and none loading.
-func TestLoadEndpointsDenied(t *testing.T) {
-	env := testenv.New(t, testenv.Options{Fixtures: []string{healthy}})
-	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io"},
-		testenv.Action{Status: http.StatusForbidden})
-	start := time.Now()
-	r := mustLoad(t, env, time.Minute, load.Needs{})
-	if took := time.Since(start); took > 20*time.Second {
-		t.Errorf("Load took %v, want it to return once the denial settles", took)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
 	}
-	if in := input(t, r, cache.EndpointSlicesGVR); in.State != load.StateDenied {
-		t.Errorf("endpointslices = %+v, want denied", in)
+	if in := input(t, r, cache.EndpointSlicesGVR); in.State != load.StateLoading {
+		t.Errorf("endpointslices = %+v, want loading", in)
 	}
 	for gvr, in := range r.Inputs {
-		if in.State == load.StateLoading {
+		if gvr != cache.EndpointSlicesGVR && gvr != cache.ServicesGVR && in.State == load.StateLoading {
 			t.Errorf("%s is loading", gvr)
 		}
 	}

@@ -496,3 +496,38 @@ func TestDetectionEndpointsPastDeadline(t *testing.T) {
 		t.Errorf("check report %q, incomplete %d, item %s; want endpointslices not loaded", creason, rep.Incomplete, rep.Item)
 	}
 }
+
+// TestDetectionEndpointsHeld: a cluster-wide EndpointSlices list that never
+// answers leaves a short --timeout to the collectors. They write cluster data and
+// detection is complete; check, which waits for endpoints, records its own timeout.
+func TestDetectionEndpointsHeld(t *testing.T) {
+	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	hold := make(chan struct{})
+	t.Cleanup(func() { close(hold) })
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io",
+		Path: "/apis/discovery.k8s.io/v1/endpointslices"}, testenv.Action{Until: hold})
+	// --request-timeout bounds detection too; at --timeout, an endpoint wait would use the whole budget.
+	b, r := readBundle(t, env, nil, "--timeout", "20s", "--request-timeout", "20s")
+	if r.code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	d, _, reason := b.InstallDetection()
+	if reason != "" || d.Status != kgwbundle.DetectionComplete {
+		t.Errorf("InstallDetection %q, detection %+v; want usable and complete", reason, d)
+	}
+	if rs := b.Records("inventory/detection"); len(rs) != 0 {
+		t.Errorf("detection records %+v, want none", rs)
+	}
+	lists, _ := b.Lists()
+	if !slices.ContainsFunc(lists, func(l kgwbundle.List) bool {
+		_, reason := b.ProveList(l.Outcome.ID)
+		return l.Outcome.Resource == "gateways" && reason == ""
+	}) {
+		t.Errorf("lists %+v, want a proven gateways list", lists)
+	}
+	for name, want := range map[string]kgwbundle.CollectorStatus{"resources": kgwbundle.CollectorOK, "check": kgwbundle.CollectorTimeout} {
+		if !slices.ContainsFunc(b.Collectors(), func(c kgwbundle.CollectorEntry) bool { return c.Name == name && c.Status == want }) {
+			t.Errorf("collectors %+v, want %s %s", b.Collectors(), name, want)
+		}
+	}
+}
