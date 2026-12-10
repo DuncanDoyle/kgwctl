@@ -724,3 +724,23 @@ func TestReadWindowStalledBody(t *testing.T) {
 		t.Errorf("window %+v, want it to end after %v and before the stall at %v", w, start, r.at)
 	}
 }
+
+// TestReadWindowEmptyFailedBody: a body that fails before its first byte
+// still records its window, ending at the failure (§14.4).
+func TestReadWindowEmptyFailedBody(t *testing.T) {
+	h := newListHarness(t)
+	p := pb.Path{pb.ProxiesDir, "ns", "p", pb.LogsDir, "envoy.log"}
+	r := &stalled{s: h.s}
+	start := h.s.Now()
+	_ = h.s.Window(ReadWindow{Start: start}).Text(bg, p, r, pb.Source{})
+	if err := h.w.Finalize([]string{"c"}, Manifest{}); err != nil {
+		t.Fatal(err)
+	}
+	it := itemByPath(h.w.Committed().Items, p.String())
+	if len(it) != 1 {
+		t.Fatalf("items %+v", it)
+	}
+	if w := it[0].Observed; !w.Start.Equal(start) || !w.End.After(r.at) {
+		t.Errorf("window %+v, want it from %v to after the failure at %v", w, start, r.at)
+	}
+}

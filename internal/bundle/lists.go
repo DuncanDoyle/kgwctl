@@ -400,8 +400,8 @@ type timedReader struct {
 
 func (t *timedReader) Read(p []byte) (int, error) {
 	n, err := t.r.Read(p)
-	// A stalled body that fails keeps its last byte's time; an empty one ends at EOF.
-	if n > 0 || err == io.EOF && t.c.lastRead.Load() == nil {
+	// A stalled body that fails keeps its last byte's time; one with no byte ends at its EOF or failure.
+	if n > 0 || err != nil && t.c.lastRead.Load() == nil {
 		now := t.now()
 		t.c.lastRead.Store(&now)
 	}
