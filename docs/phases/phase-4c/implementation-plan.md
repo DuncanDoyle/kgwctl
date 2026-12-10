@@ -122,9 +122,63 @@ Alert flags dropped (D-038); the number is kept so later task numbers don't chan
 - [ ] `hack/live-check.sh bundle-analyze` on kind `kgwctl-live`.
 - [ ] Release `v0.2.0` after CI on the commit is green (O3).
 
-## Sub-phase 4c.4 — Offline recompute (waits on O2)
+## Sub-phase 4c.4 — Offline recompute (design §15; D-043 proposed, not approved)
 
-Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API, R12, the `recomputed` and `differences` fields, the KGWUI-005 `cleared offline` case, parity with Snellius on the conformance fixtures. The adapter that builds `offline.Recorded` maps `CompareState` (design §14.7): `present` passes key and reason, `absent` leaves them empty (Snellius's legacy match), `unusable` passes a key that matches no assessed key (`undecided-offline`); a test through the production adapter asserts the recorded warning and the comparison class for a marked, a malformed and a genuine legacy `compare`. The writer accounting moves to 4c.5 (D-042). The cases for KGWUI-023, 024 and 004 follow Snellius's promotion minors.
+r1, 2026-12-10. Status: **proposed with D-043, not approved.** Builds on 4c.5 (branch `duncandoyle/bundleAnalyze`), Snellius `v0.10.0` and kgwbundle `v0.3.0` (local `replace` until its tag, 4c.5 Task 20). The cases for KGWUI-004, 023, 024, the proxy 021, version skew and parity follow Snellius's promotion minors (D-041).
+
+Global Constraints above apply, plus:
+- No kgwbundle change and no writer change. Test-only seams in `internal/app` are allowed (Task 23).
+- Recorded and recomputed findings stay in separate fields; kgwctl renders Snellius's result and adds no finding logic (§15.1).
+- Snellius is called only as §15.2 says: `frombundle.Input`, `offline.Run` with the `check` registry, `DecodeCheckFindings` through the `CompareState` adapter, `offline.Compare` only for a usable report.
+- An offline failure is a gap, never a crash, and never removes a 4c.3 section (§15.2).
+- No exit code goes down; an exit code changes only by the §15.5 rule. Every existing fixture keeps its exit code except `writer/downstream-collector` (0 → 2).
+- Envelope changes are additive in `v1alpha2`; `docs/output.md` changes in the same task as the shape.
+- Acceptance fixtures are writer-produced; hand-edited archives only test the adapter's mapping (D-161).
+- Tasks 22 and 24 touch more than 5 files (AGENTS §6); approval of D-043 covers it.
+
+Review Focus for 4c.4:
+1. A recorded 005 whose evidence shows a Ready controller: `cleared-offline`, and the exit code stays 1.
+2. An `unusable` `compare`: never the legacy match; `undecided-offline` (and `new-offline` for the decided twin).
+3. A Snellius error or panic: the `run` gap, the envelope still printed, exit 2 when nothing else is found.
+4. A downstream-collector bundle: the evaluated branches could not check, so an offline gap.
+5. The evaluated set equals the decided branches on `writer/clean`; a Snellius bump that changes it fails a test.
+
+### Task 21: Offline adapter
+**Files:** `internal/bundleview/offline.go` *(new)*, `offline_test.go` *(new)*, `view.go`; `internal/app/bundle_analyze.go`, `bundle.go` (pass the registry to `analyze`).
+- [ ] `newBundleAnalyzeCmd` takes the registry `check` uses; `bundleview.New` takes it and runs the chain of §15.2: `frombundle.Input`, `offline.Run(ctx, in, offline.Options{Registry: reg})`, `DecodeCheckFindings`, the adapter, `offline.Compare` when the report is usable.
+- [ ] Adapter `recordedFor([]kgwbundle.RecordedFinding) []offline.Recorded`: `present` → key and reason; `absent` → empty; `unusable` → the fixed token. Unit test `TestRecordedAdapter` per state, asserting the token does not parse as a comparison key (Compare returns `Key == ""`).
+- [ ] No capture end → no `Run`, the `run` gap. A test seam (`runOffline`, package variable in a `_test`-only export) replaces `offline.Run`; tests `TestOfflineRunError` and `TestOfflineRunPanic` → the `run` gap with the reason, no panic escapes.
+- [ ] `TestEvaluatedSetPinned`: on `writer/clean`, the decided branches in the result are exactly `controller pods/not-ready` and `stuck rollouts/controller`.
+- [ ] `make -C <worktree> test` green.
+
+### Task 22: View fields, offline gaps, exit codes
+**Files:** `internal/bundleview/offline.go`, `coverage.go` (gap kind `offline`), `view.go` (`HasFinding`, `ExitCode`), tests.
+- [ ] `Analysis.Recomputed` and `Analysis.Differences` with the §15.4 fields; recomputed findings mapped from `health.Finding` (no next steps); `selected` from the manifest's `scope.installs`; `differences` absent when not compared.
+- [ ] Gap kind `offline` with the four subjects of §15.5; `notEvaluated` keeps `offline-checks` with its narrowed meaning.
+- [ ] `HasFinding` counts recomputed warning and error findings; a cleared or undecided recorded finding still counts.
+- [ ] `TestExitCodesUnchanged`: for every fixture under `testdata/conformance` (writer, reader, payload), the 4c.4 exit code equals the 4c.3 exit code recorded in a table in the test, except `writer/downstream-collector` (0 → 2, gap `<install> controller pods/not-ready`).
+- [ ] Exit tests: a recomputed error with no recorded report → 1; an offline gap alone → 2; a recorded warning beside the `run` gap → 1; a selected install missing from the result → 2; a rejection on an otherwise complete hand-made input → 2.
+
+### Task 23: Acceptance fixtures
+**Files:** `internal/app/bundle_check_test.go`, `bundle.go` (test-only hook in `bundleTestHooks`, if needed), `testdata/check/*.yaml`, kgwbundle `testdata/conformance/writer` (fixtures written through `KGWBUNDLE_CONFORMANCE_DIR`, no kgwbundle code change).
+- [ ] First, a test that shows the writer's read order with one worker: `resources`, `workloads`, `install` before `check` (`internal/bundle/run.go:105-131`, `bundle.go:76`) *(inferred)*. If it does not hold, stop and take O12 to the owner.
+- [ ] `writer/check-005-cleared`: the controller Deployment is Ready for detection, `workloads/` and `install/`, then set not Ready (status only, generation unchanged) by a test-only hook before the `check` collector; the recorded report holds a real KGWUI-005 with `compare` `present`. Expect: `cleared-offline` on the exact key, recomputed 005 decided with no finding, exit 1.
+- [ ] `writer/check-compare` (exists): no difference for 005; exit 1 unchanged.
+- [ ] `writer/check-021-controller`: controller Deployment with `Progressing=False`, reason `ProgressDeadlineExceeded`, one ready replica, `observedGeneration == generation`. Expect: recorded 021 with `compare` `present`, recomputed 021 with the same key and reason, no difference, exit 1. A variant with `observedGeneration < generation`: 021 and 005 could not check (`controller Deployment status not current`), offline gaps. The live check still records 021, because its extractor accepts a stale deadline reason (Snellius design §7.2) *(inferred; the test confirms)*, so the exit code stays 1 and the gaps show in coverage.
+- [ ] Adapter cases on hand-edited copies of `writer/clean` and `writer/check-compare` (as `.agents-tmp/snellius-rc` does): a rewritten key, `compare: null`, no key, a wrong-typed key → `undecided-offline` with `Key == ""`, and `new-offline` for the decided 005 on `check-compare`; a legacy report (no `compare`) → `cleared-offline` on `clean` and `undecided-offline` on `check-compare`. And `writer/v0.2.x`: runs, decides, `compareState: absent`.
+- [ ] Offline-run failure on a real fixture: `writer/clean` with the `runOffline` seam returning an error → exit 2, `recomputed.ran: false`, every 4c.3 section unchanged.
+
+### Task 24: Output and docs
+**Files:** `internal/print/bundle.go`, `internal/app/testdata/bundle-analyze/*`, `docs/output.md`, `README.md`.
+- [ ] Text sections "Findings recomputed offline" and "Differences" (§15.4); notes grouped by reason; text through `print.Clean`.
+- [ ] `docs/output.md`: `Recomputed`, `RecomputedInstall`, `RecomputedFinding`, `Difference`, the `offline` gap kind, the new exit clauses, the meaning of `offline-checks`.
+- [ ] Goldens regenerated for every fixture, text, JSON and YAML, with `recomputed.snellius` normalized; a separate test asserts it equals `offline.Version()`. Each golden diff is read: only `recomputed`, `differences`, offline gaps and the two text sections change.
+
+### Task 25: Bounds, live check, release preparation
+**Files:** `internal/bundleview/memory_test.go`, `hack/live-check.sh`, `CHANGELOG` or release notes draft.
+- [ ] Peak-heap guard for the offline step on a writer-shaped bundle at scale (for example 5 000 HTTPRoutes and 5 000 Services); record the measured peak and set the guard above it (§15.7).
+- [ ] `hack/live-check.sh bundle-analyze` on kind `kgwctl-live` (`--context` on every call): capture, analyze, assert `recomputed.ran` and both evaluated branches `decided`; scale the controller to 0, capture, analyze: recorded and recomputed 005 match (`scaled-to-zero`), no difference, exit 1; scale back.
+- [ ] Release preparation only: kgwctl's next minor ships 4c.4 together with the 4c.5 fields (owner, O8). It waits on kgwbundle `v0.3.0` tagged and pinned (no `replace`), and on the release gate (AGENTS §23). No tag, no merge, no issue in this sub-phase.
 
 ## Sub-phase 4c.5 — Bundle writer fields (D-042; design §14)
 
