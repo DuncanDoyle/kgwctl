@@ -394,9 +394,9 @@ func max2(a, b int) int {
 	return b
 }
 
-// capStrings applies the per-string and per-install caps. Selectors get the
-// pattern pass, since a valid label value can hold a credential; wireDiscovery
-// cuts them afterwards and counts the cuts.
+// capStrings applies the per-string and per-install caps. Selectors, watch
+// selectors included, get the pattern pass, since a valid label value can hold
+// a credential; wireDiscovery cuts them afterwards and counts the cuts.
 func capStrings(m *Manifest) {
 	m.Build.Version = cut(m.Build.Version, maxString)
 	m.Build.Commit = cut(m.Build.Commit, maxString)
@@ -423,6 +423,15 @@ func capStrings(m *Manifest) {
 	}
 	if found != nil {
 		m.Found = found
+	}
+	// Watch selectors are detector label values; the caller's Detection is not changed.
+	if d := m.Detection; d != nil && d.WatchSelectors != nil {
+		c := *d
+		c.WatchSelectors = slices.Clone(d.WatchSelectors)
+		for i := range c.WatchSelectors {
+			c.WatchSelectors[i].Selector = redact.Pattern(c.WatchSelectors[i].Selector)
+		}
+		m.Detection = &c
 	}
 }
 

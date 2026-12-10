@@ -451,3 +451,26 @@ func TestDetectorOfEditedCopy(t *testing.T) {
 		t.Errorf("found %+v, want the copying detector", found)
 	}
 }
+
+// tokenDetector is acme with a controller Pod selector whose label value
+// looks like a credential.
+type tokenDetector struct{ acmeDetector }
+
+func (tokenDetector) ControllerPodSelector() labels.Selector {
+	return labels.SelectorFromSet(labels.Set{"api-token": "abcdef"})
+}
+
+// TestWatchSelectorMarked: a watch selector gets the pattern pass, like the
+// found installs' selectors, in the archive kgwbundle reads.
+func TestWatchSelectorMarked(t *testing.T) {
+	reg := extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{tokenDetector{}}}))
+	sc, det, found := detectFixture{reg: reg, deps: []*appsv1.Deployment{acmeDep("acme-system", "acme")}}.facts(t, &Flags{}, false)
+	d, _ := wantDetection(t, readFacts(t, sc, det, found), "")
+	want := []kgwbundle.WatchSelector{{Detector: "acme", Selector: "api-token=[redacted]"}, {Detector: "kgateway", Selector: "kgateway=kgateway"}}
+	if !slices.Equal(d.WatchSelectors, want) {
+		t.Errorf("watch selectors %+v, want %+v", d.WatchSelectors, want)
+	}
+	if det.WatchSelectors[0].Selector != "api-token=abcdef" {
+		t.Errorf("the writer changed the caller's detection: %+v", det.WatchSelectors)
+	}
+}

@@ -1023,7 +1023,7 @@ The facts of install detection, with no verdict. kgwctl does not decide whether 
 | Field | Type | Meaning |
 |---|---|---|
 | `detector` | string | The detector's name. |
-| `selector` | string | Its controller Pod selector, rendered like `selectors` in DiscoveryScope. |
+| `selector` | string | Its controller Pod selector, rendered like `selectors` in DiscoveryScope. It gets the pattern pass, so a rewritten label value holds `[redacted]`. |
 
 ### FoundInstall
 
