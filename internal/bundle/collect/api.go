@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/DuncanDoyle/snellius/pkg/cache"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
@@ -60,7 +59,9 @@ func (apiCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) error {
 func writeServed(ctx context.Context, env pb.Env, s pb.Sink) (readErr, err error) {
 	p := pb.Path{pb.ClusterDir, pb.ServedFile}
 	src := pb.Source{Operation: pb.OpList}
+	start := readStart(s)
 	d, derr := discover(ctx, env)
+	end := readStart(s)
 	if derr != nil && len(d.lists) == 0 {
 		s.Error(p, src, derr)
 		return derr, nil
@@ -86,7 +87,8 @@ func writeServed(ctx context.Context, env pb.Env, s pb.Sink) (readErr, err error
 		return cmp.Or(cmp.Compare(a.Group, b.Group), cmp.Compare(a.Version, b.Version), cmp.Compare(a.Resource, b.Resource))
 	})
 	f.Resources = slices.Compact(f.Resources)
-	return nil, writeJSON(ctx, s, ib.JSONServed, p, f, src)
+	// The discovery read is an independent read with its own window (§14.4).
+	return nil, writeJSON(ctx, windowed(s, start, end), ib.JSONServed, p, f, src)
 }
 
 // discoveryFailures lists the group versions err names, sorted; any other
@@ -111,34 +113,34 @@ func discoveryFailures(err error) []kgwbundle.DiscoveryFailure {
 }
 
 // writeCRDs lists the CRDs page by page, keeps the Gateway API ones' metadata
-// and writes crds.json. It returns the list error, and ErrSealed.
+// and writes crds.json, the projection of the CRD list's outcome. It returns
+// the list error, and ErrSealed.
 func writeCRDs(ctx context.Context, env pb.Env, s pb.Sink) (readErr, err error) {
 	p := pb.Path{pb.ClusterDir, pb.CRDsFile}
 	src := pb.Source{Operation: pb.OpList}
-	ri := env.Dynamic.Resource(cache.CRDsGVR)
+	l := beginList(s, ib.ListSpec{GVR: cache.CRDsGVR, Kind: "CustomResourceDefinition", Cluster: true, Projection: true, BuiltIn: true,
+		Filters: []kgwbundle.ListFilter{kgwbundle.FilterGatewayAPICRDs}})
 	f := kgwbundle.CRDs{CRDs: []kgwbundle.CRD{}}
-	opts := metav1.ListOptions{Limit: crdPageSize}
-	for {
-		l, lerr := func() (*unstructured.UnstructuredList, error) {
-			rctx, cancel := requestContext(ctx, env.RequestTimeout)
-			defer cancel()
-			return ri.List(rctx, opts)
-		}()
-		if lerr != nil {
-			s.Error(p, src, lerr)
-			return lerr, nil
-		}
-		for i := range l.Items {
-			if c, ok := gatewayCRDMeta(&l.Items[i]); ok {
+	listed := 0
+	last, lerr := listPages(ctx, env, l.run, cache.CRDsGVR, "", crdPageSize, func(items []unstructured.Unstructured) {
+		listed += len(items)
+		for i := range items {
+			if c, ok := gatewayCRDMeta(&items[i]); ok {
 				f.CRDs = append(f.CRDs, c)
 			}
 		}
-		if opts.Continue = l.GetContinue(); opts.Continue == "" {
-			break
-		}
+	})
+	if lerr != nil {
+		l.sink(0).Error(p, src, lerr)
+		return lerr, nil
 	}
+	var ex []kgwbundle.ListExclusion
+	if n := listed - len(f.CRDs); n > 0 {
+		ex = []kgwbundle.ListExclusion{{Reason: string(kgwbundle.FilterGatewayAPICRDs), Count: n}}
+	}
+	l.run.Done(last, 1, ex)
 	slices.SortFunc(f.CRDs, func(a, b kgwbundle.CRD) int { return cmp.Compare(a.Name, b.Name) })
-	return nil, writeJSON(ctx, s, ib.JSONCRDs, p, f, src)
+	return nil, writeJSON(ctx, l.sink(len(f.CRDs)), ib.JSONCRDs, p, f, src)
 }
 
 // gatewayCRDMeta returns u's name, served versions and bundle annotations

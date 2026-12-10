@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/DuncanDoyle/kgwctl/internal/proxydump"
@@ -75,6 +74,8 @@ func (installCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) erro
 			continue
 		}
 		p := pb.Path{pb.InstallDir, in.Namespace, f}
+		// A GET is an independent read with its own window (§14.4).
+		start := readStart(s)
 		rctx, cancel := requestContext(ctx, env.RequestTimeout)
 		u, err := env.Dynamic.Resource(deploymentsGVR).Namespace(in.Namespace).Get(rctx, in.Deployment, metav1.GetOptions{})
 		cancel()
@@ -83,32 +84,36 @@ func (installCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) erro
 			continue
 		}
 		u.SetGroupVersionKind(deploymentsGVR.GroupVersion().WithKind("Deployment"))
-		if err := sealed(s.Object(ctx, p, u, src)); err != nil {
+		if err := sealed(windowed(s, start, readStart(s)).Object(ctx, p, u, src)); err != nil {
 			return err
 		}
 	}
+	errPath := pb.Path{pb.InstallDir, pb.Cluster}
 	gvr, err := gatewayClassesGVR(ctx, env)
-	var gcs []unstructured.Unstructured
-	if err == nil {
-		gcs, err = list(ctx, env, gvr, "")
-	}
 	if err != nil {
-		s.Error(pb.Path{pb.InstallDir, pb.Cluster}, pb.Source{Operation: pb.OpList}, err)
+		// Discovery failed, so no LIST was sent and no outcome is registered.
+		s.Error(errPath, pb.Source{Operation: pb.OpList}, err)
 		return nil
 	}
-	for i := range gcs {
-		u := &gcs[i]
-		u.SetGroupVersionKind(gvr.GroupVersion().WithKind(gatewayClassGK.Kind))
-		if env.Keep != nil && env.Keep(u) != pb.ExcludeNone {
-			continue
-		}
+	gc := kind{gvr: gvr, kind: gatewayClassGK.Kind}
+	l := beginList(s, listSpec(gc, "", keepFilter(env)))
+	gcs, last, err := list(ctx, env, l.run, gvr, "", pageSize)
+	if err != nil {
+		l.sink(0).Error(errPath, pb.Source{Operation: pb.OpList}, err)
+		return nil
+	}
+	// Left-out GatewayClasses count in the outcome; the resources collector counts them in the manifest.
+	ex := exclusions{}
+	kept, _ := keepObjects(env, gc, gcs, ex)
+	l.run.Done(last, len(kept), ex.list())
+	for _, u := range kept {
 		src := pb.Source{Operation: pb.OpList}
 		f, err := pb.File(u.GetName(), pb.YAML)
 		if err != nil {
-			s.Error(pb.Path{pb.InstallDir, pb.Cluster}, src, err)
+			l.sink(1).Error(errPath, src, err)
 			continue
 		}
-		if err := sealed(s.Object(ctx, pb.Path{pb.InstallDir, pb.Cluster, f}, u, src)); err != nil {
+		if err := sealed(l.sink(1).Object(ctx, pb.Path{pb.InstallDir, pb.Cluster, f}, u, src)); err != nil {
 			return err
 		}
 	}

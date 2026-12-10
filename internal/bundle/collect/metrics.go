@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -95,6 +96,7 @@ func (c metricsCollector) capture(ctx context.Context, env pb.Env, s pb.Sink, r 
 		s.Error(p, src, errNoMetricsPort)
 		return nil
 	}
+	start := readStart(s)
 	rctx, cancel := requestContext(ctx, env.RequestTimeout)
 	defer cancel()
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: r.Namespace, Name: r.Pod, UID: r.UID}}
@@ -111,6 +113,6 @@ func (c metricsCollector) capture(ctx context.Context, env pb.Env, s pb.Sink, r 
 		return nil
 	}
 	defer body.Close()
-	// ctx, not rctx: the Sink bounds its re-read itself.
-	return sealed(s.Prometheus(ctx, p, body, src))
+	// ctx, not rctx: the Sink bounds its re-read itself. The window ends at the body's last byte.
+	return sealed(windowed(s, start, time.Time{}).Prometheus(ctx, p, body, src))
 }

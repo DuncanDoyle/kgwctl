@@ -142,6 +142,7 @@ func (c proxyAdminCollector) capture(ctx context.Context, env pb.Env, s pb.Sink,
 		now = time.Now
 	}
 	tw := &tunnelWatch{d: c.d}
+	start := readStart(s)
 	cp, err := proxydump.FetchOp(rctx, tw, types.NamespacedName{Namespace: r.Namespace, Name: r.Pod}, ac.op, now)
 	if err != nil {
 		fatal := tw.failed.Load() || errors.Is(err, context.DeadlineExceeded)
@@ -158,8 +159,8 @@ func (c proxyAdminCollector) capture(ctx context.Context, env pb.Env, s pb.Sink,
 	}
 	defer cp.Body.Close()
 	body := &adminBody{r: cp.Body, op: op}
-	// ctx, not rctx: the Sink bounds its re-read itself.
-	err = ac.write(s)(ctx, p, body, src)
+	// ctx, not rctx: the Sink bounds its re-read itself. The window ends at the body's last byte.
+	err = ac.write(windowed(s, start, time.Time{}))(ctx, p, body, src)
 	if body.err != nil && (tw.failed.Load() || errors.Is(body.err, context.DeadlineExceeded)) {
 		return body.err, err
 	}

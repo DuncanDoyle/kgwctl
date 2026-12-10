@@ -1,0 +1,88 @@
+package collect
+
+import (
+	"strings"
+	"time"
+
+	"github.com/DuncanDoyle/kgwbundle"
+	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
+	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
+)
+
+// readStart reads the writer's clock for a read window's start; the zero
+// time for a Sink without the seam.
+func readStart(s pb.Sink) time.Time {
+	if r, ok := s.(ib.Reads); ok {
+		return r.Now()
+	}
+	return time.Time{}
+}
+
+// windowed returns a Sink whose writes carry the read window from start to
+// end, or to the last body byte when end is zero; s itself without the seam.
+func windowed(s pb.Sink, start, end time.Time) pb.Sink {
+	if r, ok := s.(ib.Reads); ok && !start.IsZero() {
+		return r.Window(ib.ReadWindow{Start: start, End: end})
+	}
+	return s
+}
+
+// listing is one LIST through the writer's seam; run is nil without it.
+type listing struct {
+	s   pb.Sink
+	run *ib.ListRun
+}
+
+// beginList registers spec's list outcome before its first request.
+func beginList(s pb.Sink, spec ib.ListSpec) listing {
+	l := listing{s: s}
+	if r, ok := s.(ib.Reads); ok {
+		l.run = r.List(spec)
+	}
+	return l
+}
+
+// sink returns the Sink for writes that name the list, each holding objects
+// listed objects; s itself without the seam.
+func (l listing) sink(objects int) pb.Sink {
+	if l.run == nil {
+		return l.s
+	}
+	return l.run.Sink(objects)
+}
+
+// builtIn reports whether group is a built-in API group: a CRD group always
+// holds a dot, and the dotted built-in groups the collectors list are named.
+func builtIn(group string) bool {
+	return !strings.Contains(group, ".") || group == "discovery.k8s.io" || group == "apiextensions.k8s.io"
+}
+
+// keepFilter is the keep filter when env has one.
+func keepFilter(env pb.Env) []kgwbundle.ListFilter {
+	if env.Keep == nil {
+		return nil
+	}
+	return []kgwbundle.ListFilter{kgwbundle.FilterKeep}
+}
+
+// exclusions counts left-out objects per namespace and reason.
+type exclusions map[kgwbundle.ListExclusion]int
+
+func (e exclusions) add(ns, reason string) {
+	e[kgwbundle.ListExclusion{Namespace: ns, Reason: reason}]++
+}
+
+func (e exclusions) list() []kgwbundle.ListExclusion {
+	out := make([]kgwbundle.ListExclusion, 0, len(e))
+	for k, n := range e {
+		k.Count = n
+		out = append(out, k)
+	}
+	return out
+}
+
+// listSpec is the list of k in ns; "" lists all namespaces, or the cluster
+// for a cluster-scoped kind.
+func listSpec(k kind, ns string, filters []kgwbundle.ListFilter) ib.ListSpec {
+	return ib.ListSpec{GVR: k.gvr, Kind: k.kind, Namespace: ns, Cluster: !k.namespaced, BuiltIn: builtIn(k.gvr.Group), Filters: filters}
+}

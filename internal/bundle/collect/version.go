@@ -251,9 +251,11 @@ func (c versionCollector) capture(ctx context.Context, env pb.Env, s pb.Sink, r 
 	o := ObservedEnvoy{Namespace: r.Namespace, Pod: r.Pod}
 	src := pb.Source{Namespace: r.Namespace, Pod: r.Pod, UID: r.UID, Operation: pb.OpServerInfo}
 	p := pb.Path{pb.ProxiesDir, r.Namespace, r.Pod, pb.ServerInfoFile}
+	start := readStart(s)
 	rctx, cancel := requestContext(ctx, env.RequestTimeout)
 	body, err := fetchServerInfo(rctx, c.d, types.NamespacedName{Namespace: r.Namespace, Name: r.Pod}, env.Now)
 	cancel()
+	end := readStart(s)
 	if err != nil {
 		err = adminError(pb.OpServerInfo, err)
 		// Cut short by the run's end, deadline or Ctrl-C, the capture is timeout (design §3).
@@ -265,7 +267,7 @@ func (c versionCollector) capture(ctx context.Context, env pb.Env, s pb.Sink, r 
 		return o, nil
 	}
 	// The Sink re-reads the Pod after the write (D-027).
-	if err := ib.WriteJSON(ctx, s, ib.JSONServerInfo, p, bytes.NewReader(body), src); err != nil {
+	if err := ib.WriteJSON(ctx, windowed(s, start, end), ib.JSONServerInfo, p, bytes.NewReader(body), src); err != nil {
 		if errors.Is(err, pb.ErrSealed) {
 			return o, err
 		}

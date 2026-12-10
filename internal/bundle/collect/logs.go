@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -163,6 +164,7 @@ func (c logsCollector) capture(ctx context.Context, env pb.Env, s pb.Sink, j log
 		tail := env.Window.Tail
 		opts.TailLines = &tail
 	}
+	start := readStart(s)
 	rctx, cancel := requestContext(ctx, env.RequestTimeout)
 	defer cancel()
 	rc, err := c.src.Stream(rctx, types.NamespacedName{Namespace: r.Namespace, Name: r.Pod}, opts)
@@ -176,5 +178,6 @@ func (c logsCollector) capture(ctx context.Context, env pb.Env, s pb.Sink, j log
 	}
 	defer rc.Close()
 	// ctx, not rctx: the Sink bounds its re-read itself, after a stream cut by rctx.
-	return sealed(s.Text(ctx, p, rc, src))
+	// The window ends at the stream's last byte.
+	return sealed(windowed(s, start, time.Time{}).Text(ctx, p, rc, src))
 }
