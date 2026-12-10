@@ -38,6 +38,33 @@ const defaultControllerMetricsPort = 9092
 // errNoSuchInstall is an --install that names no detected install.
 var errNoSuchInstall = errors.New("no such install detected")
 
+// pinnedInstalls returns the installs of all whose ID is id.
+func pinnedInstalls(id string, all []engine.InstallModel) []engine.InstallModel {
+	var out []engine.InstallModel
+	for _, im := range all {
+		if im.Resolved.ID() == id {
+			out = append(out, im)
+		}
+	}
+	return out
+}
+
+// sharedInstallID is the usage error of an --install value that the
+// installs pinned all have, when there is more than one: a downstream
+// detector's custom ID can equal another Deployment's ID. It names each
+// Deployment, sorted.
+func sharedInstallID(flag string, pinned []engine.InstallModel) error {
+	if len(pinned) < 2 {
+		return nil
+	}
+	deps := make([]string, 0, len(pinned))
+	for _, im := range pinned {
+		deps = append(deps, im.Resolved.Namespace+"/"+im.Resolved.Name)
+	}
+	slices.Sort(deps)
+	return usageErr(fmt.Errorf("--install %q matches more than one install: %s", flag, strings.Join(deps, ", ")))
+}
+
 // baseScope is the Scope the flags give before any install is known.
 func baseScope(f *Flags, explicitNamespace bool) pb.Scope {
 	sc := pb.Scope{AllControllers: f.AllControllers}
@@ -60,20 +87,11 @@ func resolveScope(f *Flags, explicitNamespace, detectionIncomplete bool, res *lo
 		if err != nil {
 			return pb.Scope{}, nil, nil, nil, usageErr(err)
 		}
-		var deps []string
-		selected = nil
-		for _, im := range all {
-			if im.Resolved.ID() == id {
-				selected = append(selected, im)
-				deps = append(deps, im.Resolved.Namespace+"/"+im.Resolved.Name)
-			}
-		}
-		switch {
-		case len(selected) == 0:
+		if selected = pinnedInstalls(id, all); len(selected) == 0 {
 			return pb.Scope{}, nil, nil, nil, usageErr(fmt.Errorf("--install %q: %w", f.Install, errNoSuchInstall))
-		case len(selected) > 1:
-			// A downstream detector's custom ID can equal another Deployment's ID.
-			return pb.Scope{}, nil, nil, nil, usageErr(fmt.Errorf("--install %q matches more than one install: %s", f.Install, strings.Join(deps, ", ")))
+		}
+		if err := sharedInstallID(f.Install, selected); err != nil {
+			return pb.Scope{}, nil, nil, nil, err
 		}
 	}
 

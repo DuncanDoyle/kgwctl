@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -528,6 +530,36 @@ func TestDetectionEndpointsHeld(t *testing.T) {
 	for name, want := range map[string]kgwbundle.CollectorStatus{"resources": kgwbundle.CollectorOK, "check": kgwbundle.CollectorTimeout} {
 		if !slices.ContainsFunc(b.Collectors(), func(c kgwbundle.CollectorEntry) bool { return c.Name == name && c.Status == want }) {
 			t.Errorf("collectors %+v, want %s %s", b.Collectors(), name, want)
+		}
+	}
+}
+
+// sharedIDDetector is acmeDetector whose installs take kgateway-system's
+// default ID, as a downstream detector's custom ID can.
+type sharedIDDetector struct{ acmeDetector }
+
+func (sharedIDDetector) Detect(d *appsv1.Deployment) (install.Install, bool) {
+	in, ok := acmeDetector{}.Detect(d)
+	in.CustomID = "kgateway-system.kgateway"
+	return in, ok
+}
+
+// TestInstallSharedIDUsageError: when two installs share the --install ID,
+// check and bundle both fail with the same usage error naming each Deployment.
+func TestInstallSharedIDUsageError(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acme.yaml")
+	if err := os.WriteFile(path, []byte(competitor("acme", "acme-dup", "")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, path}})
+	reg := extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{sharedIDDetector{}}}))
+	const want = `--install "kgateway-system.kgateway" matches more than one install: acme-dup/acme, kgateway-system/kgateway`
+	for name, r := range map[string]result{
+		"check":  runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "--install", "kgateway-system.kgateway"),
+		"bundle": runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-o", "-", "--install", "kgateway-system.kgateway"),
+	} {
+		if r.code != 2 || !strings.Contains(r.stderr, want) {
+			t.Errorf("%s: exit %d, stderr %q; want 2 and %q", name, r.code, r.stderr, want)
 		}
 	}
 }
