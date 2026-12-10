@@ -228,7 +228,7 @@ func TestManifestBoundMinimalWorstCase(t *testing.T) {
 func foundManifest(n int) Manifest {
 	m := Manifest{Finalization: "complete", Detection: &kgwbundle.Detection{Status: kgwbundle.DetectionComplete, Rejected: new(int)}}
 	for i := range n {
-		f := FoundInstall{Namespace: fmt.Sprintf("ns-%d", i), Deployment: "kgateway", UID: fmt.Sprintf("u-%d", i), Generation: 1,
+		f := FoundInstall{ID: fmt.Sprintf("ns-%d.kgateway", i), Namespace: fmt.Sprintf("ns-%d", i), Deployment: "kgateway", UID: fmt.Sprintf("u-%d", i), Generation: 1,
 			PodSelector: "app=kgateway,api-token=abcdef", ScopeSource: kgwbundle.ScopeFromPod,
 			Discovery: pb.DiscoveryScope{Mode: "selectors", Selectors: []string{"team=a", "api-token=abcdef", strings.Repeat("k", 300) + "=v"}}}
 		for j := range 20 {

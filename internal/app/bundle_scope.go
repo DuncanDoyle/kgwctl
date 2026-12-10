@@ -375,7 +375,7 @@ func foundInstalls(reg *extension.Registry, res *load.Result) []ib.FoundInstall 
 	out := []ib.FoundInstall{}
 	for _, im := range res.Model.Installs {
 		r := im.Resolved
-		f := ib.FoundInstall{Namespace: r.Namespace, Deployment: r.Name, ControllerNames: slices.Clone(r.ControllerNames),
+		f := ib.FoundInstall{ID: r.ID(), Namespace: r.Namespace, Deployment: r.Name, ControllerNames: slices.Clone(r.ControllerNames),
 			Discovery: discoveryScope(r.Scope, nsReadable, res.Model.Snapshot.Namespaces)}
 		if dep := r.Deployment; dep != nil {
 			f.UID, f.Generation, f.ObservedGeneration = string(dep.UID), dep.Generation, dep.Status.ObservedGeneration

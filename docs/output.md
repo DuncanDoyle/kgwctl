@@ -1031,6 +1031,7 @@ One install as detection saw it. Selectors and `podTemplateHash` get the pattern
 
 | Field | Type | Meaning |
 |---|---|---|
+| `id` | string | The install ID detection resolved: the detector's custom ID, else `<namespace>.<name>`. `--install` and the recorded check report name the install by it. A found install without it is invalid. |
 | `namespace` | string | Namespace of the controller Deployment. |
 | `deployment` | string | Name of the controller Deployment. |
 | `uid` | string | The Deployment's UID. |

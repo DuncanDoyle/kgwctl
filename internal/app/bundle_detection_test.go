@@ -410,3 +410,16 @@ func TestDetectorOfMatchesDiscover(t *testing.T) {
 		}
 	}
 }
+
+// TestFoundInstallID: each found install carries the ID detection resolved,
+// a detector's custom ID or <namespace>.<name>.
+func TestFoundInstallID(t *testing.T) {
+	deps := []*appsv1.Deployment{kgwDep("kgw-a", "kgateway", ""), acmeDep("acme-system", "acme")}
+	sc, det, found := detectFixture{reg: acmeRegistry(acmeDetector{id: "acme-prod"}, nil), deps: deps}.facts(t, &Flags{}, false)
+	_, got := wantDetection(t, readFacts(t, sc, det, found), "")
+	for _, tc := range []struct{ ns, name, id string }{{"kgw-a", "kgateway", "kgw-a.kgateway"}, {"acme-system", "acme", "acme-prod"}} {
+		if f := foundBy(t, got, tc.ns, tc.name); f.ID != tc.id {
+			t.Errorf("%s/%s: ID %q, want %q", tc.ns, tc.name, f.ID, tc.id)
+		}
+	}
+}

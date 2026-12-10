@@ -120,6 +120,8 @@ type Manifest struct {
 // FoundInstall is one install detection resolved, as kgwbundle.FoundInstall
 // with the discovery scope of pkg/bundle, so Bound caps it like an install's.
 type FoundInstall struct {
+	// ID is the install ID detection resolved, as --install names it.
+	ID                             string
 	Namespace, Deployment, UID     string
 	Generation, ObservedGeneration int64
 	PodSelector                    string
@@ -221,7 +223,7 @@ func wireDiscovery(d pb.DiscoveryScope) kgwbundle.DiscoveryScope {
 }
 
 func wireFound(f FoundInstall) kgwbundle.FoundInstall {
-	return kgwbundle.FoundInstall{Namespace: f.Namespace, Deployment: f.Deployment, UID: f.UID, Generation: f.Generation,
+	return kgwbundle.FoundInstall{ID: f.ID, Namespace: f.Namespace, Deployment: f.Deployment, UID: f.UID, Generation: f.Generation,
 		ObservedGeneration: f.ObservedGeneration, PodSelector: f.PodSelector, Detector: f.Detector, ControllerNames: f.ControllerNames,
 		Selected: f.Selected, Discovery: wireDiscovery(f.Discovery), ScopeSource: f.ScopeSource, ScopeProvider: f.ScopeProvider,
 		ScopePod: f.ScopePod, Pods: f.Pods}
