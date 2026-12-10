@@ -51,10 +51,11 @@ func (w *Writer) manifestFooter(m Manifest) (Manifest, []byte, error) {
 }
 
 // placeholder is the fixed manifest written when even the bounded one passes
-// its cap. It keeps the run's times, the member limit and the proxy inventory outcome.
+// its cap. It keeps the run's times, the member limit, the proxy inventory outcome
+// and the guarantees.
 func placeholder(m Manifest) Manifest {
 	return Manifest{Start: m.Start, Sealed: m.Sealed, End: m.End, Finalization: cut(m.Finalization, 64), Truncated: true,
-		MemberLimit: m.MemberLimit, ProxyInventory: m.ProxyInventory}
+		MemberLimit: m.MemberLimit, ProxyInventory: m.ProxyInventory, Guarantees: m.Guarantees}
 }
 
 // lineBuf joins lines within a limit; once a line does not fit, it takes no

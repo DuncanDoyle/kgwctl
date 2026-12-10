@@ -133,9 +133,10 @@ func TestManifestBoundOutsideBound(t *testing.T) {
 func TestManifestBoundSelectors(t *testing.T) {
 	m := bigManifest()
 	Bound(&m, 0)
-	d := m.Scope.Installs[1].Discovery
-	if len(d.Selectors) != 64 || d.SelectorsOmitted != 36 {
-		t.Errorf("selectors %d omitted %d", len(d.Selectors), d.SelectorsOmitted)
+	// Selectors are cut on the wire, which counts the cut ones.
+	d := toWire(m).Scope.Installs[1].Discovery
+	if len(d.Selectors) != 64 || d.SelectorsOmitted != 36 || d.SelectorsClipped != 64 {
+		t.Errorf("selectors %d omitted %d clipped %d", len(d.Selectors), d.SelectorsOmitted, d.SelectorsClipped)
 	}
 	for _, s := range d.Selectors {
 		if len(s) > 256 {

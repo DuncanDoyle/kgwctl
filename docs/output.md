@@ -880,6 +880,7 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 | `truncated` | boolean | True for the minimal manifest. Absent otherwise. |
 | `memberLimit` | MemberLimit | The archive member limit and the items refused for it. Kept in the minimal manifest. |
 | `proxyInventory` | ProxyInventory | The outcome of the proxy Pod list. Absent when no inventory ran, for example when install detection failed, and in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
+| `guarantees` | string[] | Facts the writer vouches for. A fact without its guarantee is unknown. The writer always gives `labels-marked`: every `metadata.labels` value that redaction rewrote holds `[redacted]`, any other value is the API server's, and no label key is removed or renamed. It also covers `selectorsClipped`. Absent in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
 
 ### MemberLimit
 
@@ -950,8 +951,9 @@ Values appear only for `-A`, `--all-controllers`, `--since`, `--tail`, `--timeou
 | Field | Type | Meaning |
 |---|---|---|
 | `mode` | string | `all`, `selectors`, `unknown` or `namespaces-unreadable`. |
-| `selectors` | string[] | Namespace selectors, at most 64 of at most 256 bytes each. Each one gets the pattern pass before the cut. |
+| `selectors` | string[] | Namespace selectors, at most 64 of at most 256 bytes each. Each one gets the pattern pass before the cut. An empty selector, which matches every namespace, is `<none>`. |
 | `selectorsOmitted` | integer | Selectors left out of `selectors`. |
+| `selectorsClipped` | integer | Selectors in `selectors` that were cut to 256 bytes. The scope is usable for assignment only as a whole: no selector omitted or clipped, and none holding `[redacted]`. |
 | `source` | string | Where the selectors were read from. |
 | `reason` | string | Why the mode is `unknown` or `namespaces-unreadable`. For `unknown`, one of these fixed codes: `invalid selector`, `invalid selector list`, `envFrom`, `valueFrom`, `no controller`, `no controller container` or `unresolved`. The controller's own error text is never recorded. |
 | `unwatched` | string[] | Names of namespaces the install does not watch. |

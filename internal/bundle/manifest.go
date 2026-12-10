@@ -99,6 +99,9 @@ type Manifest struct {
 	MemberLimit kgwbundle.MemberLimit `json:"memberLimit,omitzero"`
 	// ProxyInventory is the proxy Pod list's outcome; it survives bounding too.
 	ProxyInventory *kgwbundle.ProxyInventory `json:"proxyInventory,omitempty"`
+	// Guarantees are the facts the writer vouches for, such as
+	// kgwbundle.GuaranteeLabelsMarked; they survive bounding too.
+	Guarantees []string `json:"guarantees,omitempty"`
 }
 
 // WriteManifest writes m, converted to the wire types at the current format
@@ -146,6 +149,7 @@ func toWire(m Manifest) kgwbundle.Manifest {
 		Truncated:         m.Truncated,
 		MemberLimit:       m.MemberLimit,
 		ProxyInventory:    m.ProxyInventory,
+		Guarantees:        m.Guarantees,
 	}
 }
 
@@ -166,9 +170,21 @@ func wireInstall(in pb.Install) kgwbundle.Install {
 }
 
 // wireDiscovery copies d field by field: the wire type has fields pkg/bundle's has not.
+// It cuts each selector to maxString bytes, counting the cut ones in SelectorsClipped.
 func wireDiscovery(d pb.DiscoveryScope) kgwbundle.DiscoveryScope {
-	return kgwbundle.DiscoveryScope{Mode: d.Mode, Selectors: d.Selectors, SelectorsOmitted: d.SelectorsOmitted, Source: d.Source,
-		Reason: d.Reason, Unwatched: d.Unwatched, UnwatchedOmitted: d.UnwatchedOmitted}
+	sel, clipped := d.Selectors, 0
+	for i, s := range d.Selectors {
+		if len(s) <= maxString {
+			continue
+		}
+		if clipped == 0 {
+			sel = slices.Clone(d.Selectors)
+		}
+		sel[i] = cut(s, maxString)
+		clipped++
+	}
+	return kgwbundle.DiscoveryScope{Mode: d.Mode, Selectors: sel, SelectorsOmitted: d.SelectorsOmitted, SelectorsClipped: clipped,
+		Source: d.Source, Reason: d.Reason, Unwatched: d.Unwatched, UnwatchedOmitted: d.UnwatchedOmitted}
 }
 
 func wireReplica(r pb.Replica) kgwbundle.Replica {
@@ -329,7 +345,8 @@ func max2(a, b int) int {
 }
 
 // capStrings applies the per-string and per-install caps. Selectors get the
-// pattern pass before the cut, since a valid label value can hold a credential.
+// pattern pass, since a valid label value can hold a credential; wireDiscovery
+// cuts them afterwards and counts the cuts.
 func capStrings(m *Manifest) {
 	m.Build.Version = cut(m.Build.Version, maxString)
 	m.Build.Commit = cut(m.Build.Commit, maxString)
@@ -343,7 +360,7 @@ func capStrings(m *Manifest) {
 		}
 		sel := make([]string, len(d.Selectors))
 		for j, s := range d.Selectors {
-			sel[j] = cut(redact.Pattern(s), maxString)
+			sel[j] = redact.Pattern(s)
 		}
 		if len(sel) > 0 {
 			d.Selectors = sel
@@ -406,6 +423,7 @@ func minimal(m Manifest) Manifest {
 		Truncated:         true,
 		MemberLimit:       m.MemberLimit,
 		ProxyInventory:    m.ProxyInventory,
+		Guarantees:        m.Guarantees,
 	}
 	for i, f := range m.Flags {
 		if i == maxMinimalFlags {

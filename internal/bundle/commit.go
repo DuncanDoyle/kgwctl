@@ -203,6 +203,10 @@ func (w *Writer) prepare(m Manifest, end time.Time) Manifest {
 	}
 	m.Excluded = slices.Clone(w.frozen)
 	m.MemberLimit = kgwbundle.MemberLimit{Limit: kgwbundle.MaxMembers, Refused: w.refused}
+	// Every archived object passes redact.Object, whose rules mark each label value they rewrite.
+	if !slices.Contains(m.Guarantees, kgwbundle.GuaranteeLabelsMarked) {
+		m.Guarantees = append(slices.Clone(m.Guarantees), kgwbundle.GuaranteeLabelsMarked)
+	}
 	deg := w.degraded()
 	m.Collectors = slices.Clone(m.Collectors)
 	for i := range m.Collectors {
