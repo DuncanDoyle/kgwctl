@@ -219,11 +219,8 @@ func (w *tunnelWatch) lastAt() time.Time { return loadTime(&w.last) }
 // arrived.
 func (w *tunnelWatch) errSink(s pb.Sink) pb.Sink {
 	start, end := w.sentAt(), w.lastAt()
-	if start.IsZero() || !w.answered.Load() {
+	if start.IsZero() || end.IsZero() || !w.answered.Load() {
 		return s
-	}
-	if end.IsZero() {
-		end = w.now()
 	}
 	return windowed(s, start, end)
 }

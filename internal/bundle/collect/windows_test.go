@@ -503,3 +503,40 @@ func TestUnansweredGetHasNoWindow(t *testing.T) {
 		t.Errorf("item %+v, want an error record without a window", it)
 	}
 }
+
+// respOnly is a transport that reports response headers but no request
+// write, then answers path's body.
+type respOnly map[string]string
+
+func (r respOnly) RoundTrip(req *http.Request) (*http.Response, error) {
+	if trace := httptrace.ContextClientTrace(req.Context()); trace != nil && trace.GotFirstResponseByte != nil {
+		trace.GotFirstResponseByte()
+	}
+	body, ok := r[req.URL.Path]
+	status := http.StatusOK
+	if !ok {
+		status, body = http.StatusNotFound, `{"apiVersion":"v1","kind":"Status","status":"Failure","code":404}`
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}},
+		Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+}
+
+// TestGetWithoutWriteHasNoWindow: a GET that succeeds although the transport
+// reported no request write has no window, and kgwbundle reads it as unknown.
+func TestGetWithoutWriteHasNoWindow(t *testing.T) {
+	tr := respOnly{deploymentPath: `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"kgateway","namespace":"kgateway-system","uid":"d1"}}`}
+	d, err := dynamic.NewForConfig(ib.Observe(ib.Guard(&rest.Config{Host: "http://api.invalid", Transport: tr})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := pb.Env{Dynamic: d, Discovery: widgetDiscovery(), RequestTimeout: 5 * time.Second,
+		Scope: pb.Scope{Installs: []pb.Install{{Namespace: "kgateway-system", Deployment: "kgateway"}}}}
+	b := runRead(t, env, collect.Install())
+	const p = "install/kgateway-system/kgateway.yaml"
+	if rs := b.Records(p); len(rs) != 1 || rs[0].Status != kgwbundle.ItemOK {
+		t.Fatalf("records %+v, want one ok record", rs)
+	}
+	if w, ok := b.ReadWindow(p); ok {
+		t.Errorf("window %+v, want unknown", w)
+	}
+}

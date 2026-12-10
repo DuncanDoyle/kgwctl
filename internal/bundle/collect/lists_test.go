@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"reflect"
 	"strings"
 	"sync"
@@ -369,7 +371,7 @@ func TestCollectorListsProven(t *testing.T) {
 		{"bound to one namespace", pb.Scope{Namespace: "a", WorkloadNamespaces: []string{"a"}}, bound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := pb.Env{Dynamic: fullClient(objs...), Discovery: &discfake.FakeDiscovery{Fake: f}, Scope: tc.scope, Keep: keep,
+			env := pb.Env{Dynamic: answeredDynamic(t, fullClient(objs...)), Discovery: &discfake.FakeDiscovery{Fake: f}, Scope: tc.scope, Keep: keep,
 				Window: pb.Window{Since: since}, RequestTimeout: 5 * time.Second}
 			b := runRead(t, env, collect.Resources(nil), collect.Workloads(), collect.Install(), collect.API())
 			ls, _ := b.Lists()
@@ -391,12 +393,97 @@ func TestCollectorListsProven(t *testing.T) {
 				if rs := b.Records(it.Path); listed != (rs[0].Membership == kgwbundle.MembershipList) {
 					t.Errorf("%s membership %s", it.Path, rs[0].Membership)
 				}
+				// served.json reads the fake discovery, which no transport answers, so its window is unknown.
 				if !listed {
-					if _, ok := b.ReadWindow(it.Path); !ok && it.Path != "cluster/"+pb.VersionFile {
-						t.Errorf("%s has no read window", it.Path)
+					_, ok := b.ReadWindow(it.Path)
+					if want := it.Path != "cluster/"+pb.VersionFile && it.Path != "cluster/"+pb.ServedFile; ok != want {
+						t.Errorf("%s has a read window: %v, want %v", it.Path, ok, want)
 					}
 				}
 			}
 		})
 	}
+}
+
+// answeredDynamic wraps d so that each List and Get first sends a request
+// with its context through the Observe transport to a fake server that
+// answers, so the fake client's reads have windows, as a real client's do.
+func answeredDynamic(t *testing.T, d dynamic.Interface) dynamic.Interface {
+	t.Helper()
+	rt, err := rest.HTTPWrappersForConfig(ib.Observe(&rest.Config{}), answeringTransport{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return answeredClient{Interface: d, rt: rt}
+}
+
+// answeringTransport reports a request write and a response, then answers
+// 304 with one byte: not a 2xx, so a page's checks still read the fake list.
+type answeringTransport struct{}
+
+func (answeringTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if trace := httptrace.ContextClientTrace(req.Context()); trace != nil {
+		if trace.WroteRequest != nil {
+			trace.WroteRequest(httptrace.WroteRequestInfo{})
+		}
+		if trace.GotFirstResponseByte != nil {
+			trace.GotFirstResponseByte()
+		}
+	}
+	return &http.Response{StatusCode: http.StatusNotModified, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("x")), Request: req}, nil
+}
+
+// exchange sends one answered request with ctx through rt.
+func exchange(ctx context.Context, rt http.RoundTripper) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://fake/", nil)
+	if err != nil {
+		return
+	}
+	if resp, err := rt.RoundTrip(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+}
+
+type answeredClient struct {
+	dynamic.Interface
+	rt http.RoundTripper
+}
+
+func (c answeredClient) Resource(gvr schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
+	return answeredResource{NamespaceableResourceInterface: c.Interface.Resource(gvr), rt: c.rt}
+}
+
+type answeredResource struct {
+	dynamic.NamespaceableResourceInterface
+	rt http.RoundTripper
+}
+
+func (r answeredResource) Namespace(ns string) dynamic.ResourceInterface {
+	return answeredNamespace{ResourceInterface: r.NamespaceableResourceInterface.Namespace(ns), rt: r.rt}
+}
+
+func (r answeredResource) List(ctx context.Context, opts metav1.ListOptions) (*unstructured.UnstructuredList, error) {
+	exchange(ctx, r.rt)
+	return r.NamespaceableResourceInterface.List(ctx, opts)
+}
+
+func (r answeredResource) Get(ctx context.Context, name string, opts metav1.GetOptions, sub ...string) (*unstructured.Unstructured, error) {
+	exchange(ctx, r.rt)
+	return r.NamespaceableResourceInterface.Get(ctx, name, opts, sub...)
+}
+
+type answeredNamespace struct {
+	dynamic.ResourceInterface
+	rt http.RoundTripper
+}
+
+func (r answeredNamespace) List(ctx context.Context, opts metav1.ListOptions) (*unstructured.UnstructuredList, error) {
+	exchange(ctx, r.rt)
+	return r.ResourceInterface.List(ctx, opts)
+}
+
+func (r answeredNamespace) Get(ctx context.Context, name string, opts metav1.GetOptions, sub ...string) (*unstructured.Unstructured, error) {
+	exchange(ctx, r.rt)
+	return r.ResourceInterface.Get(ctx, name, opts, sub...)
 }

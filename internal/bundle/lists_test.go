@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -86,7 +87,7 @@ func page(apiVersion, kind string, objs ...*unstructured.Unstructured) *unstruct
 // oneShot lists one page and accounts it as the last.
 func oneShot(t *testing.T, run *ListRun, l *unstructured.UnstructuredList, members int, ex []kgwbundle.ListExclusion) {
 	t.Helper()
-	_, p := run.Send(bg)
+	_, p := answered(run)
 	if err := run.Check(p, l, nil); err != nil {
 		t.Fatalf("Check: %v", err)
 	}
@@ -261,7 +262,7 @@ func TestListOutcomes(t *testing.T) {
 		name: "a denied list allows a fallback through its error record",
 		run: func(t *testing.T, h *listHarness) {
 			run := h.s.List(ListSpec{GVR: routesGVR, Kind: "HTTPRoute", Namespace: "gw"})
-			_, p := run.Send(bg)
+			_, p := answered(run)
 			err := run.Check(p, nil, apierrors.NewForbidden(schema.GroupResource{}, "", errors.New("no")))
 			run.Sink(0).Error(pb.Path{pb.ResourcesDir, "gateway.networking.k8s.io", "HTTPRoute", "gw"}, pb.Source{Operation: pb.OpList}, err)
 		},
@@ -275,7 +276,7 @@ func TestListOutcomes(t *testing.T) {
 		name: "a denied list without its error record allows no fallback",
 		run: func(t *testing.T, h *listHarness) {
 			run := h.s.List(ListSpec{GVR: routesGVR, Kind: "HTTPRoute", Namespace: "gw"})
-			_, p := run.Send(bg)
+			_, p := answered(run)
 			_ = run.Check(p, nil, apierrors.NewForbidden(schema.GroupResource{}, "", errors.New("no")))
 		},
 		status: kgwbundle.ListDenied, reason: kgwbundle.ListReasonNoBody, prove: kgwbundle.ReasonListStatus,
@@ -288,10 +289,10 @@ func TestListOutcomes(t *testing.T) {
 		name: "a failure after one page",
 		run: func(t *testing.T, h *listHarness) {
 			run := h.s.List(ListSpec{GVR: podsGVR, Kind: "Pod", Namespace: "gw", BuiltIn: true})
-			_, p := run.Send(bg)
+			_, p := answered(run)
 			mustWrite(t, run.Check(p, page("v1", "PodList", pod("gw", "a")), nil))
 			run.Page(p)
-			_, p = run.Send(bg)
+			_, p = answered(run)
 			err := run.Check(p, nil, apierrors.NewInternalError(errors.New("boom")))
 			run.Sink(0).Error(pb.Path{pb.WorkloadsDir, "gw", pb.PodsFile}, pb.Source{Namespace: "gw", Operation: pb.OpList}, err)
 		},
@@ -305,7 +306,7 @@ func TestListOutcomes(t *testing.T) {
 		name: "a page naming another apiVersion is undecodable",
 		run: func(t *testing.T, h *listHarness) {
 			run := h.s.List(ListSpec{GVR: routesGVR, Kind: "HTTPRoute", Namespace: "gw"})
-			_, p := run.Send(bg)
+			_, p := answered(run)
 			err := run.Check(p, page("gateway.networking.k8s.io/v1beta1", "HTTPRouteList"), nil)
 			if !errors.Is(err, errUndecodable) {
 				t.Fatalf("Check = %v", err)
@@ -322,7 +323,7 @@ func TestListOutcomes(t *testing.T) {
 		name: "a page whose items name another kind is refused before normalization",
 		run: func(t *testing.T, h *listHarness) {
 			run := h.s.List(ListSpec{GVR: routesGVR, Kind: "HTTPRoute", Namespace: "gw"})
-			_, p := run.Send(bg)
+			_, p := answered(run)
 			if err := run.Check(p, page("gateway.networking.k8s.io/v1", "HTTPRouteList", object("gateway.networking.k8s.io/v1", "GRPCRoute", "gw", "g")), nil); !errors.Is(err, errUndecodable) {
 				t.Fatalf("Check = %v", err)
 			}
@@ -412,7 +413,7 @@ func TestListSeal(t *testing.T) {
 	}, {
 		name: "during the first page",
 		run: func(t *testing.T, h *listHarness, run *ListRun) {
-			_, p := run.Send(bg)
+			_, p := answered(run)
 			h.w.Seal()
 			mustWrite(t, run.Check(p, one(), nil))
 			run.Done(p, 1, nil)
@@ -421,11 +422,11 @@ func TestListSeal(t *testing.T) {
 	}, {
 		name: "after page 1 returned a continuation, before page 2 was sent",
 		run: func(t *testing.T, h *listHarness, run *ListRun) {
-			_, p := run.Send(bg)
+			_, p := answered(run)
 			mustWrite(t, run.Check(p, one(), nil))
 			run.Page(p)
 			h.w.Seal()
-			_, p = run.Send(bg)
+			_, p = answered(run)
 			mustWrite(t, run.Check(p, one(), nil))
 			run.Done(p, 1, nil)
 		},
@@ -433,10 +434,10 @@ func TestListSeal(t *testing.T) {
 	}, {
 		name: "during a later page",
 		run: func(t *testing.T, h *listHarness, run *ListRun) {
-			_, p := run.Send(bg)
+			_, p := answered(run)
 			mustWrite(t, run.Check(p, one(), nil))
 			run.Page(p)
-			_, p = run.Send(bg)
+			_, p = answered(run)
 			h.w.Seal()
 			_ = run.Check(p, nil, errors.New("late answer"))
 		},
@@ -768,7 +769,7 @@ func TestErrorKeepsWindow(t *testing.T) {
 	h.s.Window(ReadWindow{Start: start, End: end}).Error(get, pb.Source{}, errors.New("boom"))
 	h.s.Window(ReadWindow{Start: start}).Error(stream, pb.Source{}, errors.New("boom"))
 	run := h.s.List(ListSpec{GVR: podsGVR, Kind: "Pod", Namespace: "gw"})
-	_, p := run.Send(bg)
+	_, p := answered(run)
 	listErr := run.Check(p, nil, errors.New("boom"))
 	run.Sink(0).Error(pb.Path{pb.WorkloadsDir, "gw", pb.PodsFile}, pb.Source{}, listErr)
 	if err := h.w.Finalize([]string{"c"}, Manifest{}); err != nil {
@@ -785,15 +786,15 @@ func TestErrorKeepsWindow(t *testing.T) {
 	}
 }
 
-// TestRequestWindow: a GET's window falls back to the caller's clock without
-// the Observe transport, and Sent tells such a request from one it saw sent.
+// TestRequestWindow: without the Observe transport no attempt reports a
+// write or a response, so a GET has no window and no answer.
 func TestRequestWindow(t *testing.T) {
 	h := newListHarness(t)
 	_, q := NewRequest(bg, h.s)
-	if w := q.Window(); q.Sent() || !w.Start.Before(w.End) {
-		t.Errorf("window %+v, sent %v; want the fallback and not sent", w, q.Sent())
+	if w := q.Window(); w != (ReadWindow{}) || q.Answered() || !q.Start().IsZero() {
+		t.Errorf("window %+v, answered %v, start %v; want none", w, q.Answered(), q.Start())
 	}
-	if _, q := NewRequest(bg, nil); q.Window() != (ReadWindow{}) || q.Sent() {
+	if _, q := NewRequest(bg, nil); q.Window() != (ReadWindow{}) || q.Answered() {
 		t.Errorf("a Request without the seam has a window")
 	}
 }
@@ -817,52 +818,112 @@ func (c *clockReads) set(t time.Time) {
 func (*clockReads) List(ListSpec) *ListRun    { return nil }
 func (*clockReads) Window(ReadWindow) pb.Sink { return nil }
 
-// tracedTransport calls the request's trace hooks as net/http does, moving
-// the clock first: writes lists each WroteRequest's error and time, then
-// answered says whether response headers arrive, at the answered time.
+// traceEvent is one trace callback a tracedTransport makes, after it moves
+// the clock to at: "conn" (GotConn), "write" (WroteRequest) or "resp"
+// (GotFirstResponseByte).
+type traceEvent struct {
+	kind string
+	at   time.Time
+}
+
+// tracedTransport calls the request's trace hooks in the order events lists
+// them, as net/http's transports do, then answers 200, or fails when fail is set.
 type tracedTransport struct {
-	c        *clockReads
-	writes   []error
-	at       []time.Time
-	answered time.Time
+	c      *clockReads
+	events []traceEvent
+	fail   bool
 }
 
 func (tt *tracedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	trace := httptrace.ContextClientTrace(req.Context())
-	for i, err := range tt.writes {
-		tt.c.set(tt.at[i])
-		trace.WroteRequest(httptrace.WroteRequestInfo{Err: err})
+	for _, e := range tt.events {
+		tt.c.set(e.at)
+		switch {
+		case e.kind == "conn" && trace.GotConn != nil:
+			trace.GotConn(httptrace.GotConnInfo{})
+		case e.kind == "write" && trace.WroteRequest != nil:
+			trace.WroteRequest(httptrace.WroteRequestInfo{})
+		case e.kind == "resp" && trace.GotFirstResponseByte != nil:
+			trace.GotFirstResponseByte()
+		}
 	}
-	if tt.answered.IsZero() {
+	if tt.fail {
 		return nil, errors.New("connection reset before the response")
-	}
-	tt.c.set(tt.answered)
-	if trace.GotFirstResponseByte != nil {
-		trace.GotFirstResponseByte()
 	}
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: req}, nil
 }
 
-// TestRequestLastWrite: a transport that writes the request twice before one
-// response, as Go's does when it retries on another connection after an
-// HTTP/2 GOAWAY or replays an HTTP/1.1 GET, starts the window at the second write.
-func TestRequestLastWrite(t *testing.T) {
+// tracedWindow sends one GET through the observer over events and returns
+// its window once the body is read, at the clock's last time.
+func tracedWindow(t *testing.T, events ...traceEvent) ReadWindow {
+	t.Helper()
 	c := &clockReads{t: t0}
-	tt := &tracedTransport{c: c, writes: []error{nil, nil}, at: []time.Time{t0.Add(time.Second), t0.Add(2 * time.Second)},
-		answered: t0.Add(3 * time.Second)}
 	ctx, q := NewRequest(bg, c)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://api/apis/apps/v1/namespaces/a/deployments/d", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := (&observer{next: tt}).RoundTrip(req)
+	resp, err := (&observer{next: &tracedTransport{c: c, events: events}}).RoundTrip(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := io.ReadAll(resp.Body); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := q.Window(), (ReadWindow{Start: t0.Add(2 * time.Second), End: t0.Add(3 * time.Second)}); got != want {
-		t.Errorf("window %+v, want %+v", got, want)
+	return q.Window()
+}
+
+// at is t0 plus n seconds.
+func at(n int) time.Time { return t0.Add(time.Duration(n) * time.Second) }
+
+// TestRequestCallbackOrders: a window starts at the attempt's last request
+// write, never later than its response, in either callback order; a new
+// connection starts the attempt over; an attempt without both a write and a
+// response has no window.
+func TestRequestCallbackOrders(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		events []traceEvent
+		want   ReadWindow
+	}{
+		{"write before response", []traceEvent{{"conn", at(1)}, {"write", at(2)}, {"resp", at(3)}}, ReadWindow{Start: at(2), End: at(3)}},
+		// HTTP/2's read loop can report the headers before the writer reports its flush.
+		{"response before write", []traceEvent{{"conn", at(1)}, {"resp", at(2)}, {"write", at(3)}}, ReadWindow{Start: at(2), End: at(3)}},
+		{"two writes before the response", []traceEvent{{"write", at(1)}, {"write", at(2)}, {"resp", at(3)}}, ReadWindow{Start: at(2), End: at(3)}},
+		// A replay on a second connection; its response beats its write report.
+		{"replay on a new connection", []traceEvent{{"conn", at(1)}, {"write", at(2)}, {"conn", at(3)}, {"resp", at(4)}, {"write", at(5)}},
+			ReadWindow{Start: at(4), End: at(5)}},
+		// The first connection's write is reported, then the replay's response only.
+		{"replay without its write", []traceEvent{{"conn", at(1)}, {"write", at(2)}, {"conn", at(3)}, {"resp", at(4)}}, ReadWindow{}},
+		{"response without a write", []traceEvent{{"conn", at(1)}, {"resp", at(2)}}, ReadWindow{}},
+		{"no callbacks", nil, ReadWindow{}},
+	} {
+		if got := tracedWindow(t, tc.events...); got != tc.want {
+			t.Errorf("%s: window %+v, want %+v", tc.name, got, tc.want)
+		}
 	}
+}
+
+// answered sends a page of run and records what the Observe transport
+// records for an answered request, so a fake page has a window.
+func answered(run *ListRun) (context.Context, *Page) {
+	ctx, p := run.Send(bg)
+	answer(ctx)
+	return ctx, p
+}
+
+// answer records one written, answered and read attempt for the recorder
+// ctx carries, as the Observe transport does; nothing without one.
+func answer(ctx context.Context) {
+	rec, _ := ctx.Value(recorderKey{}).(*pageRecorder)
+	if rec == nil {
+		return
+	}
+	req, _ := http.NewRequest(http.MethodGet, "http://api/fake", nil)
+	a := rec.begin(req)
+	rec.markWrote(a)
+	rec.markResp(a)
+	rec.mu.Lock()
+	rec.markRead(a, 1, nil)
+	rec.mu.Unlock()
 }

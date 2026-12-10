@@ -91,8 +91,10 @@ type listState struct {
 	cur        *pageRecorder // the page in flight
 	listKind   string
 	start, end time.Time
-	members    int
-	excluded   []kgwbundle.ListExclusion
+	// noWindow marks a list with an accounted page that had no window.
+	noWindow bool
+	members  int
+	excluded []kgwbundle.ListExclusion
 
 	ended   int  // member writes recorded
 	late    bool // seal came before every member write was recorded
@@ -169,7 +171,7 @@ func (r *ListRun) Send(ctx context.Context) (context.Context, *Page) {
 		return ctx, &Page{rec: &pageRecorder{}}
 	}
 	w := r.s.w
-	rec := &pageRecorder{now: w.now, page: true, created: w.now()}
+	rec := &pageRecorder{now: w.now, page: true}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.sealed && (r.st.phase == listRegistered || r.st.phase == listSending) {
@@ -196,7 +198,7 @@ func (r *ListRun) Check(p *Page, l *unstructured.UnstructuredList, err error) er
 		p.rec.release()
 		if cerr == nil {
 			p.n, p.listKind = n, kind
-			p.start, p.end = p.rec.window(r.s.w.now)
+			p.start, p.end, _ = p.rec.window()
 			return nil
 		}
 		err, undecodable = fmt.Errorf("%w: %s", errUndecodable, cerr), true
@@ -247,6 +249,7 @@ func (r *ListRun) account(p *Page, last bool, members int, excluded []kgwbundle.
 	if st.pages == 0 {
 		st.start = p.start
 	}
+	st.noWindow = st.noWindow || p.start.IsZero()
 	st.pages++
 	st.listed += p.n
 	st.body = true
@@ -325,7 +328,8 @@ func (st *listState) outcome() kgwbundle.ListOutcome {
 	}
 	pages, listed, body := st.pages, st.listed, st.body
 	o.Pages, o.Listed, o.BodyReceived = &pages, &listed, &body
-	if st.pages > 0 {
+	// A page without a window leaves the list's window unknown.
+	if st.pages > 0 && !st.noWindow {
 		o.Observed = kgwbundle.Observed{Start: st.start.UTC(), End: st.end.UTC()}
 	}
 	switch st.phase {
@@ -414,7 +418,6 @@ func (t *timedReader) Read(p []byte) (int, error) {
 // Request is one GET's read window, filled by the Observe transport.
 type Request struct {
 	rec *pageRecorder
-	now func() time.Time
 }
 
 // NewRequest starts a GET on r's clock. The request must be sent with the
@@ -423,32 +426,23 @@ func NewRequest(ctx context.Context, r Reads) (context.Context, *Request) {
 	if r == nil {
 		return ctx, &Request{}
 	}
-	rec := &pageRecorder{now: r.Now, created: r.Now()}
-	return context.WithValue(ctx, recorderKey{}, rec), &Request{rec: rec, now: r.Now}
+	rec := &pageRecorder{now: r.Now}
+	return context.WithValue(ctx, recorderKey{}, rec), &Request{rec: rec}
 }
 
-// Window is the GET's read window, from the request sent to its last body
-// byte, or to its failure; zero without a clock. Call it once the body is read.
+// Window is the GET's read window, from the request written to its last body
+// byte, or to its failure. It is zero unless the transport reported both a
+// request write and a response; call it once the body is read.
 func (q *Request) Window() ReadWindow {
 	if q.rec == nil {
 		return ReadWindow{}
 	}
-	start, end := q.rec.window(q.now)
+	start, end, _ := q.rec.window()
 	return ReadWindow{Start: start, End: end}
 }
 
-// Sent reports whether the Observe transport saw the request sent.
-func (q *Request) Sent() bool {
-	if q.rec == nil {
-		return false
-	}
-	q.rec.mu.Lock()
-	defer q.rec.mu.Unlock()
-	return !q.rec.firstSent().IsZero()
-}
-
-// Answered reports whether response headers arrived for the request; only
-// then does an error record keep its window.
+// Answered reports whether an attempt reported both a request write and a
+// response; only then does an error record keep its window.
 func (q *Request) Answered() bool {
 	if q.rec == nil {
 		return false
@@ -456,26 +450,29 @@ func (q *Request) Answered() bool {
 	q.rec.mu.Lock()
 	defer q.rec.mu.Unlock()
 	for _, a := range q.rec.attempts {
-		if a.answered && !a.sent.IsZero() {
+		if a.complete() {
 			return true
 		}
 	}
 	return false
 }
 
-// Start is when the transport sent the request; without the Observe
-// transport, when the Request was made. Zero without a clock. It starts the
-// window of a streamed body, which the Sink ends at the last byte it reads.
+// Start starts the window of a streamed body, which the Sink ends at the last
+// byte it reads: the earliest start of the attempts that reported both a
+// request write and a response, zero when none did.
 func (q *Request) Start() time.Time {
 	if q.rec == nil {
 		return time.Time{}
 	}
 	q.rec.mu.Lock()
 	defer q.rec.mu.Unlock()
-	if t := q.rec.firstSent(); !t.IsZero() {
-		return t
+	var t time.Time
+	for _, a := range q.rec.attempts {
+		if a.complete() && (t.IsZero() || a.start().Before(t)) {
+			t = a.start()
+		}
 	}
-	return q.rec.created
+	return t
 }
 
 // Transport returns next with q's recorder in each request's context, for a
@@ -504,10 +501,9 @@ type recorderKey struct{}
 // sent and when its last body byte was read, on the writer's clock, and for
 // a list page its 2xx body.
 type pageRecorder struct {
-	mu      sync.Mutex
-	now     func() time.Time // nil records no times
-	page    bool             // keep a 2xx body for the page checks
-	created time.Time        // when the caller made the recorder
+	mu   sync.Mutex
+	now  func() time.Time // nil records no times
+	page bool             // keep a 2xx body for the page checks
 	// attempts holds each request's latest attempt, by method and URL: a
 	// retry replaces the attempt the server turned away.
 	attempts map[string]*attempt
@@ -517,12 +513,24 @@ type pageRecorder struct {
 	raw      bytes.Buffer
 }
 
-// attempt is one attempt of a request: when it was last written to the wire
-// before its response headers arrived, whether they arrived, and when its
-// last body byte, or its failure, was read.
+// attempt is one attempt of a request, on one connection: when the request
+// was last written, when its response headers arrived and when its last body
+// byte, or its failure, was read. The write and response callbacks can come
+// in either order, as HTTP/2's read loop races the writer.
 type attempt struct {
-	sent, last time.Time
-	answered   bool
+	wrote, resp, last time.Time
+}
+
+// complete reports whether a reported both a request write and a response;
+// only then does it have a window.
+func (a *attempt) complete() bool { return !a.wrote.IsZero() && !a.resp.IsZero() }
+
+// start is a's window start: its last write, never later than its response.
+func (a *attempt) start() time.Time {
+	if a.resp.Before(a.wrote) {
+		return a.resp
+	}
+	return a.wrote
 }
 
 // begin starts an attempt of req, replacing an earlier attempt of the same
@@ -538,25 +546,32 @@ func (r *pageRecorder) begin(req *http.Request) *attempt {
 	return a
 }
 
-// markSent notes that a was written to the wire. A later write before the
-// headers, as Go's transport makes when it retries on another connection,
-// replaces it: the answered write starts the window.
-func (r *pageRecorder) markSent(a *attempt) {
+// newConn starts a over on a new connection, as Go's transport does when it
+// retries there after an HTTP/2 GOAWAY or replays an HTTP/1.1 request.
+func (r *pageRecorder) newConn(a *attempt) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	*a = attempt{}
+}
+
+// markWrote notes a request write of a; the last one counts.
+func (r *pageRecorder) markWrote(a *attempt) {
 	if r.now == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !a.answered {
-		a.sent = r.now()
-	}
+	a.wrote = r.now()
 }
 
-// markAnswered notes that a's response headers arrived.
-func (r *pageRecorder) markAnswered(a *attempt) {
+// markResp notes that a's response headers arrived.
+func (r *pageRecorder) markResp(a *attempt) {
+	if r.now == nil {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a.answered = true
+	a.resp = r.now()
 }
 
 // markRead notes a body read of a: a byte, or a failure or EOF before any
@@ -568,46 +583,28 @@ func (r *pageRecorder) markRead(a *attempt, n int, err error) {
 	a.last = r.now()
 }
 
-// sentSpan is the window of the latest attempts that were sent: from the
-// first send to the last read. ok is false when none was sent. The caller
-// holds r.mu.
-func (r *pageRecorder) sentSpan() (start, end time.Time, ok bool) {
+// window is the read window of the latest attempts that reported both a
+// request write and a response: from the earliest start to the last read.
+// ok is false, and the window zero, when none did or none was read.
+func (r *pageRecorder) window() (start, end time.Time, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	for _, a := range r.attempts {
-		if a.sent.IsZero() {
+		if !a.complete() {
 			continue
 		}
-		if !ok || a.sent.Before(start) {
-			start = a.sent
+		if !ok || a.start().Before(start) {
+			start = a.start()
 		}
 		if !ok || a.last.After(end) {
 			end = a.last
 		}
 		ok = true
 	}
-	return start, end, ok && !end.IsZero()
-}
-
-// firstSent is the earliest send of the latest attempts; zero when none was
-// sent. The caller holds r.mu.
-func (r *pageRecorder) firstSent() time.Time {
-	var t time.Time
-	for _, a := range r.attempts {
-		if !a.sent.IsZero() && (t.IsZero() || a.sent.Before(t)) {
-			t = a.sent
-		}
+	if !ok || end.IsZero() {
+		return time.Time{}, time.Time{}, false
 	}
-	return t
-}
-
-// window is the request's read window. Without the Observe transport, as
-// with a fake client, it runs from the recorder's creation to now().
-func (r *pageRecorder) window(now func() time.Time) (time.Time, time.Time) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if start, end, ok := r.sentSpan(); ok {
-		return start, end
-	}
-	return r.created, now()
+	return start, end, true
 }
 
 func (r *pageRecorder) bodyByte() bool {
@@ -651,15 +648,16 @@ func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if rec == nil {
 		return o.next.RoundTrip(req)
 	}
-	// Sent once the request is written to the wire; a dial that fails sent nothing.
+	// A window needs both a request write and a response on one connection.
 	a := rec.begin(req)
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { rec.newConn(a) },
 		WroteRequest: func(i httptrace.WroteRequestInfo) {
 			if i.Err == nil {
-				rec.markSent(a)
+				rec.markWrote(a)
 			}
 		},
-		GotFirstResponseByte: func() { rec.markAnswered(a) },
+		GotFirstResponseByte: func() { rec.markResp(a) },
 	}))
 	resp, err := o.next.RoundTrip(req)
 	if err != nil {

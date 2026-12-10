@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -108,10 +110,47 @@ func conformanceAdmin(dump string, onDump func(pod types.NamespacedName)) *targe
 	}}
 }
 
+// answerer is the Observe transport over a server that reports a request
+// write and a response, then answers 304 with one byte.
+var answerer = ib.Observe(&rest.Config{})
+
+// answer sends one answered request with ctx through the Observe transport, as
+// a real scrape or log stream does, so a fake's read has a window.
+func answer(ctx context.Context) {
+	rt, err := rest.HTTPWrappersForConfig(answerer, answeringTransport{})
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://fake/", nil)
+	if err != nil {
+		return
+	}
+	if resp, err := rt.RoundTrip(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+}
+
+// answeringTransport reports a request write and a response, then answers.
+type answeringTransport struct{}
+
+func (answeringTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if trace := httptrace.ContextClientTrace(req.Context()); trace != nil {
+		if trace.WroteRequest != nil {
+			trace.WroteRequest(httptrace.WroteRequestInfo{})
+		}
+		if trace.GotFirstResponseByte != nil {
+			trace.GotFirstResponseByte()
+		}
+	}
+	return &http.Response{StatusCode: http.StatusNotModified, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("x")), Request: req}, nil
+}
+
 // readyLogs serves one line for every container log.
 type readyLogs struct{}
 
-func (readyLogs) Stream(context.Context, types.NamespacedName, *corev1.PodLogOptions) (io.ReadCloser, error) {
+func (readyLogs) Stream(ctx context.Context, _ types.NamespacedName, _ *corev1.PodLogOptions) (io.ReadCloser, error) {
+	answer(ctx)
 	return io.NopCloser(strings.NewReader("2026-01-02T03:04:05Z ready\n")), nil
 }
 
@@ -119,10 +158,11 @@ func (readyLogs) Stream(context.Context, types.NamespacedName, *corev1.PodLogOpt
 // line and marks the item truncated.
 type cutLogs struct{}
 
-func (cutLogs) Stream(_ context.Context, pod types.NamespacedName, _ *corev1.PodLogOptions) (io.ReadCloser, error) {
+func (cutLogs) Stream(ctx context.Context, pod types.NamespacedName, _ *corev1.PodLogOptions) (io.ReadCloser, error) {
 	if !strings.HasPrefix(pod.Name, "http-") {
-		return readyLogs{}.Stream(context.Background(), pod, nil)
+		return readyLogs{}.Stream(ctx, pod, nil)
 	}
+	answer(ctx)
 	return io.NopCloser(io.MultiReader(strings.NewReader("2026-01-02T03:04:05Z ready\n"), errReader{})), nil
 }
 

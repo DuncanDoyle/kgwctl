@@ -53,7 +53,8 @@ kgateway_resources_managed{namespace="kgateway-system",parent="http",resource="G
 // metricsScraper serves a controller's /metrics: body, or managed alone.
 type metricsScraper struct{ body string }
 
-func (s metricsScraper) Scrape(context.Context, *corev1.Pod, int32) (io.ReadCloser, error) {
+func (s metricsScraper) Scrape(ctx context.Context, _ *corev1.Pod, _ int32) (io.ReadCloser, error) {
+	answer(ctx)
 	if s.body == "" {
 		s.body = managed
 	}
