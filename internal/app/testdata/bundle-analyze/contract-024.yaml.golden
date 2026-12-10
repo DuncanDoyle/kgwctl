@@ -1,8 +1,8 @@
 item:
   bundle:
     capture:
-      end: "2026-12-10T17:11:40.424025+01:00"
-      start: "2026-12-10T17:11:38.701165+01:00"
+      end: "2026-12-10T17:46:53.115426+01:00"
+      start: "2026-12-10T17:46:51.340749+01:00"
     format: 1
     producer:
       commit: a1b2c3d
@@ -197,12 +197,12 @@ item:
       last: 0
       skipped: 0
       used: 0
-    uid: 769d4b9c-a75e-4c17-a6ef-9cd8ad5aac73
+    uid: 239bccaf-6974-4780-90f6-8f34f9aa47dd
     usable: true
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T16:11:40.422368Z"
+      generatedAt: "2026-12-10T16:46:53.061553Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -237,7 +237,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-10T16:12:39.170919Z"
+            until: "2026-12-10T16:47:51.809572Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -341,7 +341,7 @@ item:
       error: 1
       info: 0
       warning: 0
-    generatedAt: "2026-12-10T16:11:40.422368Z"
+    generatedAt: "2026-12-10T16:46:53.061553Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0

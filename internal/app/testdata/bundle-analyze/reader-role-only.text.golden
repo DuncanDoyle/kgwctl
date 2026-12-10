@@ -63,12 +63,12 @@ COVERAGE: incomplete, 5 gaps
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 16:10:35 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 16:45:49 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid 6dba25e8-0726-4469-8d8d-ba3b8981e6f3
+  kgateway-system/http-a  owner kgateway-system/http  uid 32250c11-bfcf-4076-9bb3-2c4b7d307215
     Config dump: not usable (not committed)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 

@@ -209,12 +209,12 @@ item:
     routes: unknown
     routesReason: 'route joins are not decided from a bundle: redaction can make different
       names match'
-    uid: cbcccc1f-8b82-4e22-a623-086728c9f7c0
+    uid: 5857f5ce-1f24-406f-a570-59fa3ed84a5d
     usable: false
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T16:11:23.575768Z"
+      generatedAt: "2026-12-10T16:46:36.2035Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -269,7 +269,7 @@ item:
           hold:
             count: 3
             reason: Waiting for the controller to process resources
-            until: "2026-12-10T16:12:22.574363Z"
+            until: "2026-12-10T16:47:34.951301Z"
           name: resource status
           ok: false
           pending: true
@@ -432,7 +432,7 @@ item:
       error: 0
       info: 3
       warning: 2
-    generatedAt: "2026-12-10T16:11:23.575768Z"
+    generatedAt: "2026-12-10T16:46:36.2035Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0

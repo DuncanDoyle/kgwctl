@@ -54,12 +54,12 @@ COVERAGE: incomplete, 2 gaps
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 16:11:00 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 16:46:12 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid b1f80c45-aaa1-414e-9c19-f213aa915396
+  kgateway-system/http-a  owner kgateway-system/http  uid b74863fe-c18e-4140-9a41-f7c044f4bea9
     Config dump: not usable (payload did not decode within the limits: nesting too deep: JSON deeper than 128)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 

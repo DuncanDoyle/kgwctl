@@ -197,12 +197,12 @@ item:
       last: 0
       skipped: 0
       used: 0
-    uid: 9584002d-af96-430d-bc35-b75c8273e927
+    uid: beef6fe0-1df3-414a-a627-f8aa7dc386d0
     usable: true
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T16:10:56.731734Z"
+      generatedAt: "2026-12-10T16:46:09.370931Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -237,7 +237,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-10T16:11:55.480204Z"
+            until: "2026-12-10T16:47:08.118819Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -315,7 +315,7 @@ item:
       error: 0
       info: 0
       warning: 0
-    generatedAt: "2026-12-10T16:10:56.731734Z"
+    generatedAt: "2026-12-10T16:46:09.370931Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0

@@ -52,12 +52,12 @@ COVERAGE: complete
     discovery kgw-clip/kgateway  selectors clipped
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 16:11:17 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 16:46:30 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid 34aa745a-8877-4602-82d7-e0ece0a491c5
+  kgateway-system/http-a  owner kgateway-system/http  uid c64c08b7-78de-4d74-a7b0-966afcb7007a
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z
