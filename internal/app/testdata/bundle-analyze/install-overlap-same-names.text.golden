@@ -51,13 +51,13 @@ COVERAGE: complete
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 13:27:07 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 15:12:40 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 1 warning, 0 info
   Install kgateway-system/kgateway · state: warning
     warning  KGWUI-009  Gateway kgateway-system/http  Claimed by more than one controller install
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid b0d38b94-a1c8-420a-8bce-b4557e1285d9
+  kgateway-system/http-a  owner kgateway-system/http  uid 534fa071-b1e6-48a8-8b36-961adb3307a3
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z

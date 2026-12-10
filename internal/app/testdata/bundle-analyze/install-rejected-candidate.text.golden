@@ -52,12 +52,12 @@ COVERAGE: complete
     install-detection  install detection rejected candidates
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 13:27:09 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 15:12:42 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid 66c2041f-7e89-4dc7-a408-b109a7b425f7
+  kgateway-system/http-a  owner kgateway-system/http  uid 84d293e8-2f9e-4480-bdc6-1f91a56862ab
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z

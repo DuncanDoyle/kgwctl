@@ -54,7 +54,7 @@ COVERAGE: incomplete, 2 gaps
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 13:27:03 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 15:12:37 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 2 warnings, 3 info
   Install kgw-a/kgateway · state: unknown
     warning  KGWUI-004  HTTPRoute team-c/stray       Namespace not watched by the controller
@@ -64,7 +64,7 @@ FINDINGS RECORDED AT CAPTURE
     info     KGWUI-003  GatewayClass kgateway        Being processed by the controller
 
 PROXIES (1)
-  team-a/web-6f7c9d8b4-ax0  uid bd4a7e6c-0a7c-40b3-a264-b2f750687d8c
+  team-a/web-6f7c9d8b4-ax0  uid dc0d366a-4533-4c0f-b1e9-79d0b18c747b
     Config dump: not usable (no record)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 

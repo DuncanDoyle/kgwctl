@@ -549,7 +549,7 @@ func TestCoverageFacts(t *testing.T) {
 		return o
 	}
 	found := func(ns string, selected bool, d map[string]any) map[string]any {
-		return map[string]any{"namespace": ns, "deployment": "kgateway", "uid": "u-" + ns, "generation": 1,
+		return map[string]any{"id": ns + ".kgateway", "namespace": ns, "deployment": "kgateway", "uid": "u-" + ns, "generation": 1,
 			"selected": selected, "discovery": d, "scopeSource": "template"}
 	}
 	clipped := map[string]any{"mode": "selectors", "selectors": []string{"team=a"}, "selectorsClipped": 1}
