@@ -51,9 +51,14 @@ func (l *liveRun) view(p observe.Publication) view.Check {
 
 // feed tracks p, skipping models before the acquired one, and writes its events when render is set.
 // The first model tracked is the baseline: its whole state prints, as raised.
-func (l *liveRun) feed(p observe.Publication, render bool) {
+// An --install ID that more than one install of p shares stops the run with
+// bundle's usage error; p is not tracked.
+func (l *liveRun) feed(p observe.Publication, render bool) error {
 	if p.Model.Seq < l.base || l.cut != 0 && p.Model.Seq > l.cut {
-		return
+		return nil
+	}
+	if err := checkSharedID(l.cfg.f, p.Model); err != nil {
+		return err
 	}
 	c := l.view(p)
 	at := p.Model.ComputedAt.UTC()
@@ -75,6 +80,7 @@ func (l *liveRun) feed(p observe.Publication, render bool) {
 	if l.cfg.hooks.Tracked != nil {
 		l.cfg.hooks.Tracked(p.Published)
 	}
+	return nil
 }
 
 // runLive keeps a's session until --timeout on kgwctl's clock or the first
@@ -116,7 +122,9 @@ func runLive(cmd *cobra.Command, a *acquired, cfg liveConfig) error {
 				models = nil // the session ended with ctx; Done follows
 				continue
 			}
-			l.feed(p, true)
+			if err := l.feed(p, true); err != nil {
+				return err
+			}
 		case <-timer.C():
 			reason = stopTimeout
 		case <-beat.C():
@@ -136,10 +144,14 @@ func runLive(cmd *cobra.Command, a *acquired, cfg liveConfig) error {
 	a.stop()
 	// Tracking may not skip a model of the run, even one no render reached.
 	for _, p := range a.s.Drain() {
-		l.feed(p, false)
+		if err := l.feed(p, false); err != nil {
+			return err
+		}
 	}
 	if l.last.Published == nil {
-		l.feed(acquiredPub, false)
+		if err := l.feed(acquiredPub, false); err != nil {
+			return err
+		}
 	}
 	// A Ctrl-C during shutdown still wins over the timeout.
 	if ctx.Err() != nil {
