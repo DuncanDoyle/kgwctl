@@ -277,7 +277,7 @@
         "kgwctl": "v0.1.0",
         "snellius": "v0.10.0"
       },
-      "generatedAt": "2026-12-10T15:12:14.409872Z",
+      "generatedAt": "2026-12-10T15:43:15.454919Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -286,7 +286,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T15:12:14.409872Z",
+        "generatedAt": "2026-12-10T15:43:15.454919Z",
         "installs": [
           {
             "install": {
@@ -353,7 +353,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-10T15:13:13.158322Z",
+                  "until": "2026-12-10T15:44:14.454868Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }
@@ -451,7 +451,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "4df64352-6b3a-4eb6-b71e-ad844fcc4210",
+        "uid": "971d37c9-f5a9-4565-b0e9-afdda4d5eb3e",
         "owner": "kgateway-system/http",
         "usable": false,
         "reason": "payload did not decode within the limits",

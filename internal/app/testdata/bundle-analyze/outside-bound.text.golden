@@ -54,7 +54,7 @@ COVERAGE: complete
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 15:12:27 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 15:43:28 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 

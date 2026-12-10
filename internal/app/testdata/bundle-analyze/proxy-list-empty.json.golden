@@ -259,7 +259,7 @@
         "kgwctl": "v0.1.0",
         "snellius": "v0.10.0"
       },
-      "generatedAt": "2026-12-10T15:12:19.693313Z",
+      "generatedAt": "2026-12-10T15:43:20.921427Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -268,7 +268,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T15:12:19.693313Z",
+        "generatedAt": "2026-12-10T15:43:20.921427Z",
         "installs": [
           {
             "install": {
@@ -335,7 +335,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-10T15:13:18.44144Z",
+                  "until": "2026-12-10T15:44:19.920218Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }

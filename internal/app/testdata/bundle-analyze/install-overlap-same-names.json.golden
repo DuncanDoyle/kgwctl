@@ -259,7 +259,7 @@
         "kgwctl": "v0.1.0",
         "snellius": "v0.10.0"
       },
-      "generatedAt": "2026-12-10T15:12:40.932686Z",
+      "generatedAt": "2026-12-10T15:43:41.61872Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -268,7 +268,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T15:12:40.932686Z",
+        "generatedAt": "2026-12-10T15:43:41.61872Z",
         "installs": [
           {
             "install": {
@@ -454,7 +454,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "534fa071-b1e6-48a8-8b36-961adb3307a3",
+        "uid": "d34f9fbd-92d5-4801-89b7-d294f1207fea",
         "owner": "kgateway-system/http",
         "usable": true,
         "sections": {

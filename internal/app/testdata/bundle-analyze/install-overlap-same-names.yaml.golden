@@ -197,12 +197,12 @@ item:
       last: 0
       skipped: 0
       used: 0
-    uid: 534fa071-b1e6-48a8-8b36-961adb3307a3
+    uid: d34f9fbd-92d5-4801-89b7-d294f1207fea
     usable: true
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T15:12:40.932686Z"
+      generatedAt: "2026-12-10T15:43:41.61872Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -328,7 +328,7 @@ item:
       error: 0
       info: 0
       warning: 1
-    generatedAt: "2026-12-10T15:12:40.932686Z"
+    generatedAt: "2026-12-10T15:43:41.61872Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0

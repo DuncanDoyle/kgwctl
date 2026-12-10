@@ -209,12 +209,12 @@ item:
       last: 0
       skipped: 0
       used: 0
-    uid: e357770d-13e9-4f97-aab8-1ed1dc82b7d0
+    uid: 7717c01c-78a0-485e-96aa-fb57e69ace1d
     usable: true
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T15:12:44.288811Z"
+      generatedAt: "2026-12-10T15:43:45.340599Z"
       incomplete:
       - input: pods
         reason: 500 Internal Server Error
@@ -255,7 +255,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-10T15:13:43.289033Z"
+            until: "2026-12-10T15:44:44.089213Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -362,7 +362,7 @@ item:
       error: 0
       info: 3
       warning: 0
-    generatedAt: "2026-12-10T15:12:44.288811Z"
+    generatedAt: "2026-12-10T15:43:45.340599Z"
     incomplete: true
     producer:
       kgwctl: v0.1.0
