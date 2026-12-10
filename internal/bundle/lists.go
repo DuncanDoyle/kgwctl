@@ -108,10 +108,10 @@ type ListRun struct {
 
 // Page is one page request of a ListRun.
 type Page struct {
-	rec      *pageRecorder
-	n        int
-	listKind string
-	end      time.Time
+	rec        *pageRecorder
+	n          int
+	listKind   string
+	start, end time.Time
 }
 
 // nameRe bounds a version or resource name taken from discovery.
@@ -159,22 +159,20 @@ func (r *ListRun) Sink(objects int) pb.Sink {
 	return &sink{w: r.s.w, name: r.s.name, read: read{list: r.st, objects: objects}}
 }
 
-// Send starts a page request: the first sets the window's start. The request
-// must be sent with the returned context, whose recorder the Observe
-// transport fills.
+// Send starts a page request. The request must be sent with the returned
+// context, whose recorder the Observe transport fills: the page's window
+// runs from the request sent to its last body byte, and the first page's
+// start is the list's.
 func (r *ListRun) Send(ctx context.Context) (context.Context, *Page) {
-	rec := &pageRecorder{}
 	if r == nil {
-		return ctx, &Page{rec: rec}
+		return ctx, &Page{rec: &pageRecorder{}}
 	}
 	w := r.s.w
+	rec := &pageRecorder{now: w.now, page: true, created: w.now()}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if !w.sealed && (r.st.phase == listRegistered || r.st.phase == listSending) {
-		if r.st.phase == listRegistered {
-			r.st.phase, r.st.start = listSending, w.now()
-		}
-		r.st.cur = rec
+		r.st.phase, r.st.cur = listSending, rec
 	}
 	return context.WithValue(ctx, recorderKey{}, rec), &Page{rec: rec}
 }
@@ -196,7 +194,8 @@ func (r *ListRun) Check(p *Page, l *unstructured.UnstructuredList, err error) er
 		n, kind, cerr := checkPage(p.rec, l, r.st.spec)
 		p.rec.release()
 		if cerr == nil {
-			p.n, p.listKind, p.end = n, kind, r.s.w.now()
+			p.n, p.listKind = n, kind
+			p.start, p.end = p.rec.window(r.s.w.now)
 			return nil
 		}
 		err, undecodable = fmt.Errorf("%w: %s", errUndecodable, cerr), true
@@ -243,6 +242,9 @@ func (r *ListRun) account(p *Page, last bool, members int, excluded []kgwbundle.
 	st := r.st
 	if w.sealed || st.phase != listSending {
 		return
+	}
+	if st.pages == 0 {
+		st.start = p.start
 	}
 	st.pages++
 	st.listed += p.n
@@ -408,16 +410,80 @@ func (t *timedReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// recorderKey carries a page's recorder in a request context.
+// Request is one GET's read window, filled by the Observe transport.
+type Request struct {
+	rec *pageRecorder
+	now func() time.Time
+}
+
+// NewRequest starts a GET on r's clock. The request must be sent with the
+// returned context. A nil r gives a Request with no window.
+func NewRequest(ctx context.Context, r Reads) (context.Context, *Request) {
+	if r == nil {
+		return ctx, &Request{}
+	}
+	rec := &pageRecorder{now: r.Now, created: r.Now()}
+	return context.WithValue(ctx, recorderKey{}, rec), &Request{rec: rec, now: r.Now}
+}
+
+// Window is the GET's read window, from the request sent to its last body
+// byte, or to its failure; zero without a clock. Call it once the body is read.
+func (q *Request) Window() ReadWindow {
+	if q.rec == nil {
+		return ReadWindow{}
+	}
+	start, end := q.rec.window(q.now)
+	return ReadWindow{Start: start, End: end}
+}
+
+// recorderKey carries a request's recorder in its context.
 type recorderKey struct{}
 
-// pageRecorder is what the Observe transport saw of one page request.
+// pageRecorder is what the Observe transport saw of one request: when it was
+// sent and when its last body byte was read, on the writer's clock, and for
+// a list page its 2xx body.
 type pageRecorder struct {
-	mu   sync.Mutex
-	seen bool // a 2xx response reached the transport
-	body bool // a 2xx body delivered a byte
-	eof  bool // the 2xx body was read to its end
-	raw  bytes.Buffer
+	mu      sync.Mutex
+	now     func() time.Time // nil records no times
+	page    bool             // keep a 2xx body for the page checks
+	created time.Time        // when the caller made the recorder
+	sent    time.Time        // the first attempt sent
+	last    time.Time        // the last body byte read, or the failure
+	seen    bool             // a 2xx response reached the transport
+	body    bool             // a 2xx body delivered a byte
+	eof     bool             // the 2xx body was read to its end
+	raw     bytes.Buffer
+}
+
+// markSent notes the first attempt's send; a retry keeps it.
+func (r *pageRecorder) markSent() {
+	if r.now == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sent.IsZero() {
+		r.sent = r.now()
+	}
+}
+
+// markRead notes a body read: a byte, or a failure or EOF before any byte.
+func (r *pageRecorder) markRead(n int, err error) {
+	if r.now == nil || n == 0 && (err == nil || !r.last.IsZero()) {
+		return
+	}
+	r.last = r.now()
+}
+
+// window is the request's read window. Without the Observe transport, as
+// with a fake client, it runs from the recorder's creation to now().
+func (r *pageRecorder) window(now func() time.Time) (time.Time, time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sent.IsZero() || r.last.IsZero() {
+		return r.created, now()
+	}
+	return r.sent, r.last
 }
 
 func (r *pageRecorder) bodyByte() bool {
@@ -440,9 +506,11 @@ func (r *pageRecorder) wholeBody() bool {
 }
 
 // Observe returns a copy of cfg whose transport records, for a request sent
-// with a ListRun page's context, whether a 2xx response delivered a body byte
-// and the body itself, so the writer tells no response from a bad one and
-// checks the raw page (§14.3). Other requests pass unchanged.
+// with a ListRun page's or a Request's context, when it was sent and when its
+// last body byte was read (§14.4). For a page it also records whether a 2xx
+// response delivered a body byte and the body itself, so the writer tells no
+// response from a bad one and checks the raw page (§14.3). Other requests pass
+// unchanged.
 func Observe(cfg *rest.Config) *rest.Config {
 	c := rest.CopyConfig(cfg)
 	c.Wrap(func(rt http.RoundTripper) http.RoundTripper { return &observer{next: rt} })
@@ -455,29 +523,45 @@ type observer struct{ next http.RoundTripper }
 func (o *observer) WrappedRoundTripper() http.RoundTripper { return o.next }
 
 func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := o.next.RoundTrip(req)
 	rec, _ := req.Context().Value(recorderKey{}).(*pageRecorder)
-	if rec == nil || err != nil || resp.StatusCode < 200 || resp.StatusCode > 299 {
+	if rec == nil {
+		return o.next.RoundTrip(req)
+	}
+	rec.markSent()
+	resp, err := o.next.RoundTrip(req)
+	if err != nil {
+		rec.mu.Lock()
+		rec.markRead(0, err)
+		rec.mu.Unlock()
 		return resp, err
 	}
-	rec.mu.Lock()
-	rec.seen = true
-	rec.raw.Reset() // a retried request keeps only its last body
-	rec.eof = false
-	rec.mu.Unlock()
-	resp.Body = &recordedBody{ReadCloser: resp.Body, rec: rec}
+	data := rec.page && resp.StatusCode >= 200 && resp.StatusCode <= 299
+	if data {
+		rec.mu.Lock()
+		rec.seen = true
+		rec.raw.Reset() // a retried request keeps only its last body
+		rec.eof = false
+		rec.mu.Unlock()
+	}
+	resp.Body = &recordedBody{ReadCloser: resp.Body, rec: rec, data: data}
 	return resp, nil
 }
 
+// recordedBody notes the time of each body read and, for a 2xx page, the body.
 type recordedBody struct {
 	io.ReadCloser
-	rec *pageRecorder
+	rec  *pageRecorder
+	data bool
 }
 
 func (b *recordedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.rec.mu.Lock()
 	defer b.rec.mu.Unlock()
+	b.rec.markRead(n, err)
+	if !b.data {
+		return n, err
+	}
 	if n > 0 {
 		b.rec.body = true
 		b.rec.raw.Write(p[:n])

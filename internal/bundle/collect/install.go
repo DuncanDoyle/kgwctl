@@ -74,17 +74,17 @@ func (installCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) erro
 			continue
 		}
 		p := pb.Path{pb.InstallDir, in.Namespace, f}
-		// A GET is an independent read with its own window (§14.4).
-		start := readStart(s)
+		// A GET is an independent read with its own window (§14.4), on its error record too.
 		rctx, cancel := requestContext(ctx, env.RequestTimeout)
+		rctx, get := beginGet(rctx, s)
 		u, err := env.Dynamic.Resource(deploymentsGVR).Namespace(in.Namespace).Get(rctx, in.Deployment, metav1.GetOptions{})
 		cancel()
 		if err != nil {
-			s.Error(p, src, err)
+			get.sink().Error(p, src, err)
 			continue
 		}
 		u.SetGroupVersionKind(deploymentsGVR.GroupVersion().WithKind("Deployment"))
-		if err := sealed(windowed(s, start, readStart(s)).Object(ctx, p, u, src)); err != nil {
+		if err := sealed(get.sink().Object(ctx, p, u, src)); err != nil {
 			return err
 		}
 	}

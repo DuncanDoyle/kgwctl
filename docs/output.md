@@ -920,7 +920,7 @@ Before client-go's decoding is trusted, each page body is checked: `items` is an
 | `excluded` | ListExclusion[] | Objects the writer's filters left out, per namespace and reason. |
 | `filters` | string[] | Filters applied, even when nothing matched: `keep`, `since` (Events, with `window.since`), `gateway-api-crds`. |
 | `listKind` | string | The `kind` of the list envelope the server returned. |
-| `observed` | Observed | From the first page's request to the last accounted page's answer. Absent when no page was accounted. |
+| `observed` | Observed | From the first page's request being sent to the last byte of the last accounted page's body. Absent when no page was accounted. |
 
 The writer's status rules:
 
@@ -946,8 +946,8 @@ A read window on kgwctl's clock, the clock of `start` and `capturedAt`, in UTC.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `start` | string | RFC3339 time the request was sent. |
-| `end` | string | RFC3339 time the last byte of the response body was read, before staging. |
+| `start` | string | RFC3339 time the request was sent: for a LIST page or a GET at the HTTP transport, for an admin capture once the tunnel is open. |
+| `end` | string | RFC3339 time the last byte of the response body was read, before decoding and staging. |
 
 ### MemberLimit
 
@@ -1153,7 +1153,7 @@ One install as detection saw it. Selectors and `podTemplateHash` get the pattern
 | `reason` | string | Why the item has its status, such as `no install`, `timeout` or `missing kind`. |
 | `redactions` | integer | Values redacted in the file. |
 | `list` | string | The `id` of the list outcome whose objects the item holds. An error item of a failed LIST names it too. Absent for other items. |
-| `observed` | Observed | The item's own read window: a GET, a log, a metrics scrape, a config dump, stats, certs, `server_info.json` and `served.json`. Absent for an item of a list, which uses its list's window, for computed items such as `check.json` and `version.json`, and for items of downstream collectors. |
+| `observed` | Observed | The item's own read window: a GET, a log, a metrics scrape, a config dump, stats, certs, `server_info.json` and `served.json`. A failed GET or admin capture that was sent keeps its window on its error record. Absent for an item of a list, which uses its list's window, for computed items such as `check.json` and `version.json`, and for items of downstream collectors. |
 
 Some items stand for a file that was not written:
 

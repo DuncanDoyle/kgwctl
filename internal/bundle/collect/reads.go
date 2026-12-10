@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -25,6 +26,27 @@ func windowed(s pb.Sink, start, end time.Time) pb.Sink {
 		return r.Window(ib.ReadWindow{Start: start, End: end})
 	}
 	return s
+}
+
+// getRead is one GET through the writer's seam.
+type getRead struct {
+	s pb.Sink
+	q *ib.Request
+}
+
+// beginGet starts a GET whose window the Observe transport records, from the
+// request sent to its last body byte. Send it with the returned context.
+func beginGet(ctx context.Context, s pb.Sink) (context.Context, getRead) {
+	r, _ := s.(ib.Reads)
+	ctx, q := ib.NewRequest(ctx, r)
+	return ctx, getRead{s: s, q: q}
+}
+
+// sink returns the Sink for the GET's records, its error included, which
+// carry its window; s itself without the seam. Call it once the GET returned.
+func (g getRead) sink() pb.Sink {
+	w := g.q.Window()
+	return windowed(g.s, w.Start, w.End)
 }
 
 // listing is one LIST through the writer's seam; run is nil without it.

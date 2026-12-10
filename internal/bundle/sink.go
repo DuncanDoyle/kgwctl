@@ -198,9 +198,11 @@ func (s *sink) Error(p pb.Path, src pb.Source, err error) {
 	if s.w.sealed {
 		return
 	}
-	// An error record names its list, so a failed LIST links to its outcome.
-	c := &call{collector: s.name, read: read{list: s.read.list}}
-	s.w.addCallRecord(c, Item{Path: path, CapturedAt: s.w.now(), Source: safeSource(src), Status: ItemStatus(err), Reason: text}, nil)
+	// An error record names its list, so a failed LIST links to its outcome, or
+	// keeps a GET's read window; a stream's window has no end here, so it is dropped.
+	c := &call{collector: s.name, read: s.read}
+	s.w.addCallRecord(c, Item{Path: path, CapturedAt: s.w.now(), Source: safeSource(src), Status: ItemStatus(err), Reason: text,
+		Observed: c.observed()}, nil)
 }
 
 func (s *sink) Exclude(gk schema.GroupKind, reason pb.ExcludeReason) error {

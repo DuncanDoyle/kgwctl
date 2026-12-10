@@ -756,3 +756,29 @@ func TestReadWindowEmptyFailedBody(t *testing.T) {
 		t.Errorf("window %+v, want it from %v to after the failure at %v", w, start, r.at)
 	}
 }
+
+// TestErrorKeepsWindow: an error record keeps a GET's read window; a stream
+// window, which ends at a body byte, and a list's error record carry none.
+func TestErrorKeepsWindow(t *testing.T) {
+	h := newListHarness(t)
+	get, stream := pb.Path{pb.InstallDir, "ns", "a.yaml"}, pb.Path{pb.ProxiesDir, "ns", "p", pb.StatsFile}
+	start, end := h.s.Now(), h.s.Now()
+	h.s.Window(ReadWindow{Start: start, End: end}).Error(get, pb.Source{}, errors.New("boom"))
+	h.s.Window(ReadWindow{Start: start}).Error(stream, pb.Source{}, errors.New("boom"))
+	run := h.s.List(ListSpec{GVR: podsGVR, Kind: "Pod", Namespace: "gw"})
+	_, p := run.Send(bg)
+	listErr := run.Check(p, nil, errors.New("boom"))
+	run.Sink(0).Error(pb.Path{pb.WorkloadsDir, "gw", pb.PodsFile}, pb.Source{}, listErr)
+	if err := h.w.Finalize([]string{"c"}, Manifest{}); err != nil {
+		t.Fatal(err)
+	}
+	items := h.w.Committed().Items
+	if w := itemByPath(items, get.String())[0].Observed; w != (kgwbundle.Observed{Start: start, End: end}) {
+		t.Errorf("GET error window %+v, want %v to %v", w, start, end)
+	}
+	for _, path := range []string{stream.String(), "workloads/gw/" + pb.PodsFile} {
+		if w := itemByPath(items, path)[0].Observed; w != (kgwbundle.Observed{}) {
+			t.Errorf("%s window %+v, want none", path, w)
+		}
+	}
+}

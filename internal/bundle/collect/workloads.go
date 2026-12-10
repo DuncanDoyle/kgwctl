@@ -137,18 +137,19 @@ func collectNamespaces(ctx context.Context, env pb.Env, s pb.Sink) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		start := readStart(s)
+		var get getRead
 		u, err := func() (*unstructured.Unstructured, error) {
 			rctx, cancel := requestContext(ctx, env.RequestTimeout)
 			defer cancel()
+			rctx, get = beginGet(rctx, s)
 			return env.Dynamic.Resource(namespaceGVR).Get(rctx, ns, metav1.GetOptions{})
 		}()
 		if err != nil {
 			// Namespaces are cluster-scoped, so the source names no namespace.
-			s.Error(pb.Path{pb.WorkloadsDir, ns, pb.NamespaceFile}, pb.Source{Operation: pb.OpList}, err)
+			get.sink().Error(pb.Path{pb.WorkloadsDir, ns, pb.NamespaceFile}, pb.Source{Operation: pb.OpList}, err)
 			continue
 		}
-		if err := writeNamespace(ctx, windowed(s, start, readStart(s)), u); err != nil {
+		if err := writeNamespace(ctx, get.sink(), u); err != nil {
 			return err
 		}
 	}

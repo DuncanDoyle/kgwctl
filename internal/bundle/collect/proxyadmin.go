@@ -141,8 +141,11 @@ func (c proxyAdminCollector) capture(ctx context.Context, env pb.Env, s pb.Sink,
 	if now == nil {
 		now = time.Now
 	}
+	// The window starts at the request, once the tunnel is open (§14.4).
 	tw := &tunnelWatch{d: c.d}
-	start := readStart(s)
+	if rd, ok := s.(ib.Reads); ok {
+		tw.now = rd.Now
+	}
 	cp, err := proxydump.FetchOp(rctx, tw, types.NamespacedName{Namespace: r.Namespace, Name: r.Pod}, ac.op, now)
 	if err != nil {
 		fatal := tw.failed.Load() || errors.Is(err, context.DeadlineExceeded)
@@ -151,7 +154,8 @@ func (c proxyAdminCollector) capture(ctx context.Context, env pb.Env, s pb.Sink,
 		if ctx.Err() != nil {
 			err = fmt.Errorf("%s: %w", op, context.DeadlineExceeded)
 		}
-		s.Error(p, src, err)
+		// A request that was sent keeps its window, ending at the failure.
+		windowed(s, tw.sentAt(), readStart(s)).Error(p, src, err)
 		if fatal {
 			return err, nil
 		}
@@ -160,7 +164,7 @@ func (c proxyAdminCollector) capture(ctx context.Context, env pb.Env, s pb.Sink,
 	defer cp.Body.Close()
 	body := &adminBody{r: cp.Body, op: op}
 	// ctx, not rctx: the Sink bounds its re-read itself. The window ends at the body's last byte.
-	err = ac.write(windowed(s, start, time.Time{}))(ctx, p, body, src)
+	err = ac.write(windowed(s, tw.sentAt(), time.Time{}))(ctx, p, body, src)
 	if body.err != nil && (tw.failed.Load() || errors.Is(body.err, context.DeadlineExceeded)) {
 		return body.err, err
 	}
@@ -185,10 +189,21 @@ func (b *adminBody) Read(p []byte) (int, error) {
 }
 
 // tunnelWatch is a Dialer that notes a failed dial or a stream that fails
-// before it is closed, such as on the kubelet's error stream.
+// before it is closed, such as on the kubelet's error stream, and, on now's
+// clock, when the request's first byte was written to the open tunnel.
 type tunnelWatch struct {
 	d      proxydump.Dialer
+	now    func() time.Time
 	failed atomic.Bool
+	sent   atomic.Pointer[time.Time]
+}
+
+// sentAt is when the request's first byte was written; zero before that or without a clock.
+func (w *tunnelWatch) sentAt() time.Time {
+	if t := w.sent.Load(); t != nil {
+		return *t
+	}
+	return time.Time{}
 }
 
 // Dial implements proxydump.Dialer.
@@ -214,6 +229,10 @@ func (c *watchedConn) Read(p []byte) (int, error) {
 }
 
 func (c *watchedConn) Write(p []byte) (int, error) {
+	if c.w.now != nil && c.w.sent.Load() == nil {
+		t := c.w.now()
+		c.w.sent.CompareAndSwap(nil, &t)
+	}
 	n, err := c.ReadWriteCloser.Write(p)
 	c.note(err)
 	return n, err
