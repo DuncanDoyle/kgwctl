@@ -24,7 +24,11 @@ Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); 
 - [ ] phase-4c-complete.md written, roadmap updated, tracked items closed
 
 ## Sub-phase
-Sub-phase: none active (4c.4 not started; waits on the Snellius library minor)
+Sub-phase: 4c.5 bundle writer fields (planned, D-042; plan Tasks 14–20; design §14)
+Base: d80c9ba
+Started: 2026-12-10 (owner: "Approve. Let's go")
+Program check (kgateway-tooling 5b0a14f): E16 in progress; Snellius `v0.10.0` released 2026-12-10 (tag 3d376b5, kgwctl#25), so Task 19 can run in this sub-phase. Open cross-repo: kgwctl #24 (this work), #25, #13, #8, #2. Snellius D-161: a finding about bundle input counts only when a supported kgwctl writes it.
+Queue: Task 14 ← CURRENT, 15, 16, 17, 18, 19, 20
 Module repo: github.com/DuncanDoyle/kgwbundle (local clone `../kgwbundle-claude`)
 
 ## Program
