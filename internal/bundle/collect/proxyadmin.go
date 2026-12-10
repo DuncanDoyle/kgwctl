@@ -195,6 +195,8 @@ type tunnelWatch struct {
 	failed atomic.Bool
 	sent   atomic.Pointer[time.Time]
 	last   atomic.Pointer[time.Time]
+	// answered is set once a response byte was read from the tunnel.
+	answered atomic.Bool
 }
 
 // watchTunnel watches d on the clock of s's seam; without it no time is noted.
@@ -213,10 +215,11 @@ func (w *tunnelWatch) sentAt() time.Time { return loadTime(&w.sent) }
 func (w *tunnelWatch) lastAt() time.Time { return loadTime(&w.last) }
 
 // errSink returns the Sink for a failed capture's record: with the window
-// from the request to its last read or failure, only when a request was sent.
+// from the request to its last read or failure, only when a response byte
+// arrived.
 func (w *tunnelWatch) errSink(s pb.Sink) pb.Sink {
 	start, end := w.sentAt(), w.lastAt()
-	if start.IsZero() {
+	if start.IsZero() || !w.answered.Load() {
 		return s
 	}
 	if end.IsZero() {
@@ -250,6 +253,9 @@ type watchedConn struct {
 
 func (c *watchedConn) Read(p []byte) (int, error) {
 	n, err := c.ReadWriteCloser.Read(p)
+	if n > 0 {
+		c.w.answered.Store(true)
+	}
 	if c.w.now != nil && (n > 0 || err != nil && c.w.last.Load() == nil) {
 		t := c.w.now()
 		c.w.last.Store(&t)

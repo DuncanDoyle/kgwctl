@@ -41,9 +41,10 @@ func (g getRead) sink() pb.Sink {
 }
 
 // errSink returns the Sink for the GET's error record: with its window only
-// when the transport saw the request sent.
+// when response headers arrived, so a request that may never have left a
+// buffer has none.
 func (g getRead) errSink() pb.Sink {
-	if !g.q.Sent() {
+	if !g.q.Answered() {
 		return g.s
 	}
 	return g.sink()

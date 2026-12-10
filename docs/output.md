@@ -1153,7 +1153,7 @@ One install as detection saw it. The ID, selectors and `podTemplateHash` get the
 | `reason` | string | Why the item has its status, such as `no install`, `timeout` or `missing kind`. |
 | `redactions` | integer | Values redacted in the file. |
 | `list` | string | The `id` of the list outcome whose objects the item holds. An error item of a failed LIST names it too. Absent for other items. |
-| `observed` | Observed | The item's own read window: a GET, a log, a metrics scrape, a config dump, stats, certs, `server_info.json` and `served.json`. A failed read whose request was sent keeps its window on its error record. Absent for an item of a list, which uses its list's window, for computed items such as `check.json` and `version.json`, and for items of downstream collectors. |
+| `observed` | Observed | The item's own read window: a GET, a log, a metrics scrape, a config dump, stats, certs, `server_info.json` and `served.json`. A failed read keeps its window on its error record only when response headers (or, for a tunnel, response bytes) arrived. Absent for an item of a list, which uses its list's window, for computed items such as `check.json` and `version.json`, and for items of downstream collectors. |
 
 Some items stand for a file that was not written:
 

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"testing"
@@ -473,5 +474,32 @@ func TestRetriedWindowsAtTransport(t *testing.T) {
 		if want := requestWindow(answered(classesPath)); o.Resource == "gatewayclasses" && o.Observed != want {
 			t.Errorf("gatewayclasses window %+v, want %+v", o.Observed, want)
 		}
+	}
+}
+
+// flushFails is a transport whose write reaches only its buffer: it reports
+// the request written, then fails before any response headers.
+type flushFails struct{}
+
+func (flushFails) RoundTrip(req *http.Request) (*http.Response, error) {
+	if trace := httptrace.ContextClientTrace(req.Context()); trace != nil && trace.WroteRequest != nil {
+		trace.WroteRequest(httptrace.WroteRequestInfo{})
+	}
+	return nil, errors.New("write: broken pipe")
+}
+
+// TestUnansweredGetHasNoWindow: a GET whose buffered write fails before any
+// response headers arrive has an error record without a window.
+func TestUnansweredGetHasNoWindow(t *testing.T) {
+	d, err := dynamic.NewForConfig(ib.Observe(ib.Guard(&rest.Config{Host: "http://api.invalid", Transport: flushFails{}})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := pb.Env{Dynamic: d, Discovery: widgetDiscovery(), RequestTimeout: 5 * time.Second,
+		Scope: pb.Scope{Installs: []pb.Install{{Namespace: "kgateway-system", Deployment: "kgateway"}}}}
+	m := clockedRun(t, &phaseClock{t: w0}, env, collect.Install())
+	it := manifestItem(t, m, "install/kgateway-system/kgateway.yaml")
+	if it.Status == pb.ItemOK || it.Observed != (kgwbundle.Observed{}) {
+		t.Errorf("item %+v, want an error record without a window", it)
 	}
 }

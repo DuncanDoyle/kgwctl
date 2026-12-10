@@ -447,6 +447,22 @@ func (q *Request) Sent() bool {
 	return !q.rec.firstSent().IsZero()
 }
 
+// Answered reports whether response headers arrived for the request; only
+// then does an error record keep its window.
+func (q *Request) Answered() bool {
+	if q.rec == nil {
+		return false
+	}
+	q.rec.mu.Lock()
+	defer q.rec.mu.Unlock()
+	for _, a := range q.rec.attempts {
+		if a.answered && !a.sent.IsZero() {
+			return true
+		}
+	}
+	return false
+}
+
 // Start is when the transport sent the request; without the Observe
 // transport, when the Request was made. Zero without a clock. It starts the
 // window of a streamed body, which the Sink ends at the last byte it reads.
