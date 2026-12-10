@@ -446,6 +446,40 @@ func (q *Request) Sent() bool {
 	return !q.rec.sent.IsZero()
 }
 
+// Start is when the transport sent the request; without the Observe
+// transport, when the Request was made. Zero without a clock. It starts the
+// window of a streamed body, which the Sink ends at the last byte it reads.
+func (q *Request) Start() time.Time {
+	if q.rec == nil {
+		return time.Time{}
+	}
+	q.rec.mu.Lock()
+	defer q.rec.mu.Unlock()
+	if q.rec.sent.IsZero() {
+		return q.rec.created
+	}
+	return q.rec.sent
+}
+
+// Transport returns next with q's recorder in each request's context, for a
+// client that takes no context, such as discovery. next must hold the Observe
+// transport, and the requests through it share one window.
+func (q *Request) Transport(next http.RoundTripper) http.RoundTripper {
+	if q.rec == nil {
+		return next
+	}
+	return requestTransport{next: next, rec: q.rec}
+}
+
+type requestTransport struct {
+	next http.RoundTripper
+	rec  *pageRecorder
+}
+
+func (t requestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return t.next.RoundTrip(req.WithContext(context.WithValue(req.Context(), recorderKey{}, t.rec)))
+}
+
 // recorderKey carries a request's recorder in its context.
 type recorderKey struct{}
 

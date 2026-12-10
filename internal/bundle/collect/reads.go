@@ -10,15 +10,6 @@ import (
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
 
-// readStart reads the writer's clock for a read window's start; the zero
-// time for a Sink without the seam.
-func readStart(s pb.Sink) time.Time {
-	if r, ok := s.(ib.Reads); ok {
-		return r.Now()
-	}
-	return time.Time{}
-}
-
 // windowed returns a Sink whose writes carry the read window from start to
 // end, or to the last body byte when end is zero; s itself without the seam.
 func windowed(s pb.Sink, start, end time.Time) pb.Sink {
@@ -56,6 +47,12 @@ func (g getRead) errSink() pb.Sink {
 		return g.s
 	}
 	return g.sink()
+}
+
+// streamSink returns the Sink for a streamed body: its window starts when the
+// request was sent and ends at the last byte the Sink reads.
+func (g getRead) streamSink() pb.Sink {
+	return windowed(g.s, g.q.Start(), time.Time{})
 }
 
 // listing is one LIST through the writer's seam; run is nil without it.

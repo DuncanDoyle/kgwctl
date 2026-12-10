@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
 	"github.com/DuncanDoyle/kgwbundle"
@@ -21,6 +23,7 @@ import (
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/collect"
 	"github.com/DuncanDoyle/kgwctl/internal/proxydump"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
+	"github.com/DuncanDoyle/kgwctl/internal/view"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
 
@@ -49,25 +52,40 @@ var w0 = time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 func stamp(i, k int) time.Time { return w0.Add(time.Duration(i*10+k) * time.Second) }
 
 // phasedTransport moves the clock to phase 1 as request i is sent and to
-// phase 3 when client-go closes its body, after decoding it.
+// phase 3 when its body is closed, after it was decoded. It runs one request
+// at a time, from its send to its close, so concurrent requests keep their phases.
 type phasedTransport struct {
 	next  http.RoundTripper
 	c     *phaseClock
+	gate  sync.Mutex
 	mu    sync.Mutex
 	paths []string
 }
 
 func (p *phasedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	p.gate.Lock()
 	p.mu.Lock()
 	i := len(p.paths)
 	p.paths = append(p.paths, req.URL.Path)
 	p.mu.Unlock()
 	p.c.set(stamp(i, 1))
 	resp, err := p.next.RoundTrip(req)
-	if err == nil {
-		resp.Body = &closeHook{ReadCloser: resp.Body, close: func() { p.c.set(stamp(i, 3)) }}
+	if err != nil {
+		p.gate.Unlock()
+		return resp, err
 	}
-	return resp, err
+	var once sync.Once
+	resp.Body = &closeHook{ReadCloser: resp.Body, close: func() {
+		once.Do(func() { p.c.set(stamp(i, 3)); p.gate.Unlock() })
+	}}
+	return resp, nil
+}
+
+// last is the number of the last request.
+func (p *phasedTransport) last() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.paths) - 1
 }
 
 // index is the request number of path; the requests are sequential.
@@ -184,18 +202,26 @@ func (p *phasedDialer) Dial(ctx context.Context, pod types.NamespacedName, port 
 		return conn, stop, err
 	}
 	p.c.set(stamp(i, 1)) // the tunnel is open
-	return &phasedConn{ReadWriteCloser: conn, reply: func() { p.c.set(stamp(i, 2)) }}, stop, nil
+	return &phasedConn{ReadWriteCloser: conn, reply: func() { p.c.set(stamp(i, 2)) }, done: func() { p.c.set(stamp(i, 3)) }}, stop, nil
 }
 
+// phasedConn moves the clock to phase 2 as the reply starts and to phase 3
+// when the tunnel is closed.
 type phasedConn struct {
 	io.ReadWriteCloser
 	once  sync.Once
 	reply func()
+	done  func()
 }
 
 func (c *phasedConn) Read(p []byte) (int, error) {
 	c.once.Do(c.reply)
 	return c.ReadWriteCloser.Read(p)
+}
+
+func (c *phasedConn) Close() error {
+	c.done()
+	return c.ReadWriteCloser.Close()
 }
 
 // TestProxyAdminWindowAtRequest: an admin capture's window starts at the
@@ -230,6 +256,134 @@ func TestProxyAdminWindowAtRequest(t *testing.T) {
 			if w.Start.Sub(w0)%(10*time.Second) != time.Second || w.End.Sub(w.Start) != time.Second {
 				t.Errorf("%s window %+v, want from a request to its reply", p, w)
 			}
+		}
+	}
+}
+
+// phasedServer is an API server whose handler moves the clock to phase 2 of
+// each request before it answers with reply, and a client config through the
+// guard, the Observe transport and pt.
+func phasedServer(t *testing.T, c *phaseClock, pt *phasedTransport, reply http.HandlerFunc) *rest.Config {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.set(stamp(pt.index(t, r.URL.Path), 2))
+		reply(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	cfg := ib.Observe(ib.Guard(&rest.Config{Host: srv.URL}))
+	cfg.Wrap(func(rt http.RoundTripper) http.RoundTripper { pt.next = rt; return pt })
+	return cfg
+}
+
+// requestWindow is request i's window, from its send to its body.
+func requestWindow(i int) kgwbundle.Observed {
+	return kgwbundle.Observed{Start: stamp(i, 1), End: stamp(i, 2)}
+}
+
+// TestStreamWindowsAtTransport: a metrics scrape and a log stream run from
+// the request sent to the last byte the Sink read, not from before the
+// request; a failed scrape keeps its window on its error record.
+func TestStreamWindowsAtTransport(t *testing.T) {
+	reply := func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "failing") && strings.HasSuffix(r.URL.Path, "/proxy/metrics"):
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"apiVersion":"v1","kind":"Status","status":"Failure","code":500}`)
+		case strings.HasSuffix(r.URL.Path, "/proxy/metrics"):
+			_, _ = io.WriteString(w, "# TYPE up gauge\nup 1\n")
+		case strings.HasSuffix(r.URL.Path, "/log"):
+			_, _ = io.WriteString(w, "2026-12-10T09:00:00Z started\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}
+	// Replicas run concurrently, so each run has one.
+	for _, tc := range []struct {
+		pod, path string
+		collector func(cfg *rest.Config) pb.Collector
+	}{
+		{"a", "proxies/gw/a/metrics.txt", func(cfg *rest.Config) pb.Collector {
+			sc, err := collect.StatusScraper(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return collect.ProxyMetrics(sc)
+		}},
+		{"failing", "proxies/gw/failing/metrics.txt", func(cfg *rest.Config) pb.Collector {
+			sc, err := collect.StatusScraper(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return collect.ProxyMetrics(sc)
+		}},
+		{"a", "proxies/gw/a/logs/kgateway-proxy.log", func(cfg *rest.Config) pb.Collector {
+			kube, err := kubernetes.NewForConfig(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return collect.Logs(collect.KubeLogSource(kube))
+		}},
+	} {
+		c := &phaseClock{t: w0}
+		pt := &phasedTransport{c: c}
+		cfg := phasedServer(t, c, pt, reply)
+		rs := []pb.Replica{proxyReplica(tc.pod, corev1.PodRunning, true)}
+		m := clockedRun(t, c, pb.Env{Kube: podsOf(rs...), Replicas: rs, RequestTimeout: 5 * time.Second}, tc.collector(cfg))
+		if got, want := manifestItem(t, m, tc.path).Observed, requestWindow(pt.last()); got != want {
+			t.Errorf("%s window %+v, want %+v", tc.path, got, want)
+		}
+	}
+}
+
+// TestServedWindowAtTransport: served.json's window runs from the first
+// discovery request sent to the last body byte of the last one.
+func TestServedWindowAtTransport(t *testing.T) {
+	c := &phaseClock{t: w0}
+	pt := &phasedTransport{c: c}
+	docs := map[string]string{
+		"/api":    `{"kind":"APIVersions","versions":["v1"]}`,
+		"/apis":   `{"kind":"APIGroupList","groups":[]}`,
+		"/api/v1": `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"pods","kind":"Pod","namespaced":true,"verbs":["list"]}]}`,
+	}
+	cfg := phasedServer(t, c, pt, func(w http.ResponseWriter, r *http.Request) {
+		doc, ok := docs[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, doc)
+	})
+	env := pb.Env{Discovery: widgetDiscovery(), Dynamic: crdClient(), RequestTimeout: 5 * time.Second}
+	m := clockedRun(t, c, env, collect.APIFrom(cfg))
+	want := kgwbundle.Observed{Start: stamp(0, 1), End: stamp(pt.last(), 2)}
+	if got := manifestItem(t, m, "cluster/"+pb.ServedFile).Observed; got != want {
+		t.Errorf("served.json window %+v, want %+v (requests %v)", got, want, pt.paths)
+	}
+}
+
+// TestServerInfoWindowAtRequest: server_info.json runs from the request on the
+// open tunnel to its last byte read, not from before the dial or to the close;
+// a failed capture keeps its window on its error record.
+func TestServerInfoWindowAtRequest(t *testing.T) {
+	disc, replicas, kube := versionFixture(t, 0)
+	for pod, raw := range map[string]string{
+		"good-a": okResponse(`{"version":"abc/1.38.4/Clean/RELEASE/BoringSSL","state":"LIVE"}`),
+		"good-b": "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+	} {
+		c := &phaseClock{t: w0}
+		d := &phasedDialer{c: c, d: &fakeAdmin{reply: func(string, string) adminReply { return adminReply{raw: raw} }}}
+		var rs []pb.Replica
+		for _, r := range replicas {
+			if r.Pod == pod {
+				rs = append(rs, r)
+			}
+		}
+		m := clockedRun(t, c, pb.Env{Kube: kube, Discovery: disc, Replicas: rs}, collect.Version(view.BuildInfo{Version: "test"}, nil, d))
+		p := "proxies/gw/" + pod + "/" + pb.ServerInfoFile
+		if got := manifestItem(t, m, p).Observed; got != requestWindow(0) {
+			t.Errorf("%s window %+v, want %+v", p, got, requestWindow(0))
 		}
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/rest"
 
 	"github.com/DuncanDoyle/kgwbundle"
 	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
@@ -27,20 +28,27 @@ const crdPageSize = 50
 // maxAnnotation bounds a recorded CRD annotation value; a longer one is left out.
 const maxAnnotation = 256
 
-type apiCollector struct{}
+// apiCollector reads discovery through a client built from cfg, or through
+// Env.Discovery when cfg is nil.
+type apiCollector struct{ cfg *rest.Config }
 
 // API returns the collector of cluster/served.json and cluster/crds.json, as
 // kgwbundle.Served and kgwbundle.CRDs (phase 4c design §5.1). Both are
-// cluster-scoped metadata reads; -n does not bound them.
+// cluster-scoped metadata reads; -n does not bound them. Discovery goes
+// through Env.Discovery.
 func API() pb.Collector { return apiCollector{} }
+
+// APIFrom is API with discovery read through a client built from cfg, which
+// holds the Observe transport, so served.json's window is taken there (§14.4).
+func APIFrom(cfg *rest.Config) pb.Collector { return apiCollector{cfg: cfg} }
 
 // Name implements pb.Collector.
 func (apiCollector) Name() string { return "api" }
 
 // Collect implements pb.Collector. A failed read is an error item, never an
 // empty file; with both reads failed the collector fails.
-func (apiCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) error {
-	servedErr, err := writeServed(ctx, env, s)
+func (c apiCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) error {
+	servedErr, err := c.writeServed(ctx, env, s)
 	if err != nil {
 		return err
 	}
@@ -56,14 +64,25 @@ func (apiCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) error {
 
 // writeServed writes served.json from one discovery read. It returns the read
 // error when nothing was served, and ErrSealed.
-func writeServed(ctx context.Context, env pb.Env, s pb.Sink) (readErr, err error) {
+func (c apiCollector) writeServed(ctx context.Context, env pb.Env, s pb.Sink) (readErr, err error) {
 	p := pb.Path{pb.ClusterDir, pb.ServedFile}
 	src := pb.Source{Operation: pb.OpList}
-	start := readStart(s)
-	d, derr := discover(ctx, env)
-	end := readStart(s)
+	// Discovery takes no context, so its own client carries the window's recorder.
+	_, get := beginGet(ctx, s)
+	denv := env
+	if c.cfg != nil {
+		cfg := rest.CopyConfig(c.cfg)
+		cfg.Wrap(get.q.Transport)
+		dc, cerr := discovery.NewDiscoveryClientForConfig(cfg)
+		if cerr != nil {
+			s.Error(p, src, cerr)
+			return cerr, nil
+		}
+		denv.Discovery = dc
+	}
+	d, derr := discover(ctx, denv)
 	if derr != nil && len(d.lists) == 0 {
-		s.Error(p, src, derr)
+		get.errSink().Error(p, src, derr)
 		return derr, nil
 	}
 	f := kgwbundle.Served{Resources: []kgwbundle.ServedResource{}, Failures: discoveryFailures(derr)}
@@ -88,7 +107,7 @@ func writeServed(ctx context.Context, env pb.Env, s pb.Sink) (readErr, err error
 	})
 	f.Resources = slices.Compact(f.Resources)
 	// The discovery read is an independent read with its own window (§14.4).
-	return nil, writeJSON(ctx, windowed(s, start, end), ib.JSONServed, p, f, src)
+	return nil, writeJSON(ctx, get.sink(), ib.JSONServed, p, f, src)
 }
 
 // discoveryFailures lists the group versions err names, sorted; any other
