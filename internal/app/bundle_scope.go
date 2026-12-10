@@ -60,11 +60,21 @@ func resolveScope(f *Flags, explicitNamespace, detectionIncomplete bool, res *lo
 		if err != nil {
 			return pb.Scope{}, nil, nil, nil, usageErr(err)
 		}
-		i := slices.IndexFunc(all, func(im engine.InstallModel) bool { return im.Resolved.ID() == id })
-		if i < 0 {
-			return pb.Scope{}, nil, nil, nil, usageErr(fmt.Errorf("--install %q: %w", f.Install, errNoSuchInstall))
+		var deps []string
+		selected = nil
+		for _, im := range all {
+			if im.Resolved.ID() == id {
+				selected = append(selected, im)
+				deps = append(deps, im.Resolved.Namespace+"/"+im.Resolved.Name)
+			}
 		}
-		selected = all[i : i+1]
+		switch {
+		case len(selected) == 0:
+			return pb.Scope{}, nil, nil, nil, usageErr(fmt.Errorf("--install %q: %w", f.Install, errNoSuchInstall))
+		case len(selected) > 1:
+			// A downstream detector's custom ID can equal another Deployment's ID.
+			return pb.Scope{}, nil, nil, nil, usageErr(fmt.Errorf("--install %q matches more than one install: %s", f.Install, strings.Join(deps, ", ")))
+		}
 	}
 
 	nsByName := map[string]*corev1.Namespace{}
@@ -379,7 +389,7 @@ func foundInstalls(reg *extension.Registry, res *load.Result) []ib.FoundInstall 
 			Discovery: discoveryScope(r.Scope, nsReadable, res.Model.Snapshot.Namespaces)}
 		if dep := r.Deployment; dep != nil {
 			f.UID, f.Generation, f.ObservedGeneration = string(dep.UID), dep.Generation, dep.Status.ObservedGeneration
-			f.PodSelector, f.Detector = deploymentSelector(dep.Spec.Selector), res.Detectors[r.ID()]
+			f.PodSelector, f.Detector = deploymentSelector(dep.Spec.Selector), res.Detectors[dep.UID]
 		}
 		f.ScopeSource, f.ScopeProvider = scopeSource(reg.ImplFor(r.Install).Scope, r.Scope.Source)
 		for _, p := range r.Pods {

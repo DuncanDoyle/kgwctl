@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -472,5 +473,26 @@ func TestWatchSelectorMarked(t *testing.T) {
 	}
 	if det.WatchSelectors[0].Selector != "api-token=abcdef" {
 		t.Errorf("the writer changed the caller's detection: %+v", det.WatchSelectors)
+	}
+}
+
+// TestFoundSharedID: a downstream detector's custom ID equals another
+// Deployment's default ID. Each found install keeps its own detector, the
+// reader reads the ID as ambiguous, and --install with that ID is a usage
+// error naming both Deployments.
+func TestFoundSharedID(t *testing.T) {
+	fx := detectFixture{reg: acmeRegistry(acmeDetector{id: "kgw-a.kgateway"}, nil),
+		deps: []*appsv1.Deployment{kgwDep("kgw-a", "kgateway", ""), acmeDep("acme-system", "acme")}}
+	sc, det, found := fx.facts(t, &Flags{}, false)
+	_, got := wantDetection(t, readFacts(t, sc, det, found), kgwbundle.ReasonFoundAmbiguous)
+	for _, tc := range []struct{ ns, name, detector string }{{"kgw-a", "kgateway", "kgateway"}, {"acme-system", "acme", "acme"}} {
+		if f := foundBy(t, got, tc.ns, tc.name); f.ID != "kgw-a.kgateway" || f.Detector != tc.detector {
+			t.Errorf("%s/%s: ID %q, detector %q; want kgw-a.kgateway, %q", tc.ns, tc.name, f.ID, f.Detector, tc.detector)
+		}
+	}
+	_, res := fx.result(t)
+	_, _, _, _, err := resolveScope(&Flags{Install: "kgw-a.kgateway"}, false, false, res)
+	if err == nil || !strings.Contains(err.Error(), "kgw-a/kgateway") || !strings.Contains(err.Error(), "acme-system/acme") {
+		t.Errorf("--install with a shared ID: %v, want a usage error naming both Deployments", err)
 	}
 }
