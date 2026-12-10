@@ -35,6 +35,10 @@ COVERAGE: incomplete, 6 gaps
   Format metadata:            manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):      none
   Missing inputs (format 0):  namespaces, endpointslices, backend-services, served-kinds, gateway-api-crds, check-producer
+  Unknown facts (not gaps): 3
+    lists              fact not guaranteed by the writer
+    install-detection  fact not guaranteed by the writer
+    labels-marked      fact not guaranteed by the writer
 
 FINDINGS RECORDED AT CAPTURE
   Check report: checked 2026-11-30 10:44:07 UTC · producer not recorded · schema kgwctl.kgateway.dev/v1alpha2

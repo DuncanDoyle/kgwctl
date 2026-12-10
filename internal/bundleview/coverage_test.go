@@ -188,7 +188,7 @@ func TestCoverageFixtures(t *testing.T) {
 		// The failed list is a record and the manifest's outcome; both are shown.
 		{"writer/proxy-inventory-failed", []Gap{recordsGap(1), {Kind: GapManifest, Subject: "proxyInventory", Reason: "failed"}}},
 		{"writer/cut-manifest", []Gap{recordsGap(4096), partialGap("error-items"), cutGap("items", 4)}},
-		{"writer/bounded-manifest", []Gap{recordsGap(3621), partialGap("long-a"), partialGap("long-b"), cutGap("items", 3379),
+		{"writer/bounded-manifest", []Gap{recordsGap(3596), partialGap("long-a"), partialGap("long-b"), cutGap("items", 3404),
 			{Kind: GapMetadata, Subject: kgwbundle.ErrorsFile, Reason: reasonClipped}}},
 		// The reader fixtures are synthetic and record no collector and no proxy inventory.
 		{"reader/refused-members", slices.Concat([]Gap{recordsGap(2)}, noCollectors(), []Gap{cutGap("items", 1),
@@ -268,7 +268,7 @@ func TestCoverageDetail(t *testing.T) {
 // item records were cut: it survives the cut, and refusals are a gap.
 func TestCoverageMemberLimit(t *testing.T) {
 	c := newCoverage(readConformance(t, "writer/bounded-manifest"), nil)
-	if c.MemberLimit == nil || *c.MemberLimit != (MemberLimit{Limit: kgwbundle.MaxMembers}) || c.Omissions.Items != 3379 {
+	if c.MemberLimit == nil || *c.MemberLimit != (MemberLimit{Limit: kgwbundle.MaxMembers}) || c.Omissions.Items != 3404 {
 		t.Errorf("memberLimit %+v, omissions %+v", c.MemberLimit, c.Omissions)
 	}
 	c = newCoverage(readConformance(t, "reader/refused-members"), nil)
@@ -515,17 +515,137 @@ func TestCoverageJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := slices.Sorted(maps.Keys(cov.Coverage))
-	wantKeys := []string{"collectors", "finalization", "gaps", "items", "memberLimit", "metadata", "omissions", "proxyInventory", "verdict"}
+	wantKeys := []string{"collectors", "finalization", "gaps", "items", "lists", "memberLimit", "metadata", "omissions", "proxyInventory",
+		"unknownFacts", "verdict"}
 	if !reflect.DeepEqual(keys, wantKeys) {
 		t.Errorf("coverage keys = %v, want %v", keys, wantKeys)
 	}
 	for k, want := range map[string]string{"verdict": `"complete"`, "gaps": `[]`, "items": `[]`,
-		"memberLimit": `{"limit":200000,"refused":0}`} {
+		"memberLimit": `{"limit":200000,"refused":0}`, "unknownFacts": `[]`} {
 		if got := string(cov.Coverage[k]); got != want {
 			t.Errorf("%s = %s, want %s", k, got, want)
 		}
 	}
 	if want := []string{"offline-checks", "logs", "stats", "metrics", "proxy-admin"}; !reflect.DeepEqual(cov.NotEvaluated, want) {
 		t.Errorf("notEvaluated = %v, want %v", cov.NotEvaluated, want)
+	}
+}
+
+// TestCoverageFacts: lists that prove nothing and unknown writer facts are
+// shown, and never change the verdict (design §14.2).
+func TestCoverageFacts(t *testing.T) {
+	window := map[string]any{"start": "2026-01-02T03:04:00Z", "end": "2026-01-02T03:04:01Z"}
+	outcome := func(id, group, resource, kind, domain, ns, status, reason string, n int) map[string]any {
+		o := map[string]any{"id": id, "group": group, "version": "v1", "resource": resource, "kind": kind,
+			"domain": domain, "shape": "object", "status": status}
+		if ns != "" {
+			o["namespace"] = ns
+		}
+		if reason != "" {
+			o["reason"], o["pages"], o["bodyReceived"] = reason, 0, false
+		} else {
+			o["pages"], o["bodyReceived"], o["listed"], o["written"], o["members"], o["observed"] = 1, true, n, n, n, window
+		}
+		return o
+	}
+	found := func(ns string, selected bool, d map[string]any) map[string]any {
+		return map[string]any{"namespace": ns, "deployment": "kgateway", "uid": "u-" + ns, "generation": 1,
+			"selected": selected, "discovery": d, "scopeSource": "template"}
+	}
+	clipped := map[string]any{"mode": "selectors", "selectors": []string{"team=a"}, "selectorsClipped": 1}
+	all := map[string]any{"mode": "all"}
+	cases := []struct {
+		name    string
+		edit    func(m map[string]any)
+		lists   []ListCoverage
+		unknown []UnknownFact
+		// gaps are the manifest gaps the case has anyway; nil for the others.
+		gaps []Gap
+	}{
+		{"no guarantee", func(map[string]any) {}, nil, []UnknownFact{
+			{Fact: FactLists, Reason: string(kgwbundle.ReasonNotGuaranteed)},
+			{Fact: FactInstallDetection, Reason: string(kgwbundle.ReasonNotGuaranteed)},
+			{Fact: FactLabelsMarked, Reason: string(kgwbundle.ReasonNotGuaranteed)}}, nil},
+		{"facts", func(m map[string]any) {
+			m["guarantees"] = []string{"lists", "install-detection", "labels-marked"}
+			bad := outcome("l4", "", "services", "Service", "namespace", "a", "complete", "", 0)
+			delete(bad, "pages")
+			m["lists"] = []any{
+				// An empty built-in list proves its domain empty, so it is not shown.
+				outcome("l1", "", "pods", "Pod", "namespace", "a", "complete", "", 0),
+				outcome("l2", "gateway.networking.k8s.io", "httproutes", "HTTPRoute", "all-namespaces", "", "complete", "", 0),
+				outcome("l3", "", "services", "Service", "namespace", "b", "denied", "no-body", 0),
+				bad,
+			}
+			m["listsOmitted"] = 2
+			m["scope"] = map[string]any{
+				"installs":  []any{map[string]any{"namespace": "kgw", "deployment": "kgateway", "discovery": clipped}},
+				"detection": map[string]any{"status": "complete", "rejected": 1, "observed": window},
+				"found":     []any{found("kgw", true, clipped), found("other", false, all)},
+			}
+		}, []ListCoverage{
+			{ID: "l2", Resource: "gateway.networking.k8s.io/v1/httproutes", Domain: "all-namespaces", Status: "complete",
+				Reason: string(kgwbundle.ReasonListEmpty)},
+			{ID: "l3", Resource: "v1/services", Domain: "namespace", Namespace: "b", Status: "denied", ListReason: "no-body",
+				Reason: string(kgwbundle.ReasonListStatus)},
+		}, []UnknownFact{
+			{Fact: FactLists, Reason: reasonCut, Count: 2},
+			{Fact: FactLists, Reason: reasonInvalidOutcome, Count: 1},
+			{Fact: FactInstallDetection, Reason: string(kgwbundle.ReasonRejected)},
+			{Fact: FactDiscovery, Subject: "kgw/kgateway", Reason: reasonSelectorsClip},
+		}, []Gap{{Kind: GapMetadata, Subject: kgwbundle.ManifestFile, Reason: reasonClipped}}},
+		{"truncated", func(m map[string]any) {
+			m["guarantees"] = []string{"lists", "labels-marked"}
+			m["truncated"] = true
+		}, nil, []UnknownFact{
+			{Fact: FactLists, Reason: reasonUnreadable},
+			{Fact: FactInstallDetection, Reason: string(kgwbundle.ReasonNotGuaranteed)}}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := baseManifest()
+			tc.edit(m)
+			c := newCoverage(readArchive(t, m, nil), nil)
+			if !reflect.DeepEqual(c.Lists, tc.lists) {
+				t.Errorf("lists:\n got %+v\nwant %+v", c.Lists, tc.lists)
+			}
+			if !reflect.DeepEqual(c.UnknownFacts, tc.unknown) {
+				t.Errorf("unknown facts:\n got %+v\nwant %+v", c.UnknownFacts, tc.unknown)
+			}
+			// The facts add no gap: a listsOmitted cut clips the manifest, which was a gap before them.
+			if m["truncated"] == nil {
+				checkGaps(t, c, tc.gaps)
+			}
+		})
+	}
+}
+
+// TestCoverageFactsFixtures shows the writer facts of conformance fixtures
+// from the current and an older writer.
+func TestCoverageFactsFixtures(t *testing.T) {
+	notGuaranteed := string(kgwbundle.ReasonNotGuaranteed)
+	cases := []struct {
+		name    string
+		unknown []UnknownFact
+	}{
+		{"writer/v0.2.x", []UnknownFact{{Fact: FactLists, Reason: notGuaranteed},
+			{Fact: FactInstallDetection, Reason: notGuaranteed}, {Fact: FactLabelsMarked, Reason: notGuaranteed}}},
+		{"writer/clean", []UnknownFact{}},
+		{"writer/install-selector-clipped", []UnknownFact{{Fact: FactDiscovery, Subject: "kgw-clip/kgateway", Reason: reasonSelectorsClip}}},
+		{"writer/install-rejected-candidate", []UnknownFact{{Fact: FactInstallDetection, Reason: string(kgwbundle.ReasonRejected)}}},
+		{"writer/install-input-unavailable", []UnknownFact{{Fact: FactInstallDetection, Reason: string(kgwbundle.ReasonDetectionIncomplete)}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := newCoverage(readConformance(t, tc.name), nil)
+			if !reflect.DeepEqual(c.UnknownFacts, tc.unknown) {
+				t.Errorf("unknown facts:\n got %+v\nwant %+v", c.UnknownFacts, tc.unknown)
+			}
+			// The current writer's empty custom-resource lists are shown; nothing else here fails to prove.
+			if (c.Lists == nil) != (tc.name == "writer/v0.2.x") ||
+				slices.ContainsFunc(c.Lists, func(l ListCoverage) bool { return l.Reason != string(kgwbundle.ReasonListEmpty) }) {
+				t.Errorf("lists %+v", c.Lists)
+			}
+		})
 	}
 }

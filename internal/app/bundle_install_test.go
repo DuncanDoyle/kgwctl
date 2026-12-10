@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -12,7 +13,10 @@ import (
 	"github.com/DuncanDoyle/snellius/pkg/extension"
 	"github.com/DuncanDoyle/snellius/pkg/install"
 	appsv1 "k8s.io/api/apps/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
@@ -118,7 +122,24 @@ func TestDetectionDenied(t *testing.T) {
 // watches the namespaces selectors (a KGW_DISCOVERY_NAMESPACE_SELECTORS value)
 // match. kind "kgateway" is detected by kgateway's detector, "acme" by acmeDetector.
 func competitor(kind, ns, selectors string) string {
-	return fmt.Sprintf(`apiVersion: apps/v1
+	return controllerYAML(kind, ns, selectors, podSpec{name: kind + "-0", hash: "abc12", ready: true, watch: kind})
+}
+
+// podSpec is one Pod of controllerYAML.
+type podSpec struct {
+	name, hash string
+	ready      bool
+	// watch is the detector watch label key=key the Pod carries, if any.
+	watch string
+	// held adds a finalizer, so a delete leaves the Pod terminating.
+	held bool
+}
+
+// controllerYAML is a controller Deployment kind in ns, labelled kind=kind,
+// selecting app=ns, observed at generation 1, and its Pods. Each runs the
+// template, with selectors as KGW_DISCOVERY_NAMESPACE_SELECTORS.
+func controllerYAML(kind, ns, selectors string, pods ...podSpec) string {
+	docs := []string{fmt.Sprintf(`apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: %[1]s
@@ -133,22 +154,34 @@ spec:
         - name: %[1]s
           image: example.com/%[1]s:v2.5.0
           env: [{name: KGW_DISCOVERY_NAMESPACE_SELECTORS, value: '%[3]s'}]
----
-apiVersion: v1
+status: {observedGeneration: 1}
+`, kind, ns, selectors)}
+	for _, p := range pods {
+		labels, finalizers, ready := "", "[]", map[bool]string{true: "True", false: "False"}[p.ready]
+		if p.watch != "" {
+			labels = fmt.Sprintf(", %[1]s: %[1]s", p.watch)
+		}
+		if p.held {
+			finalizers = "[example.com/hold]"
+		}
+		docs = append(docs, fmt.Sprintf(`apiVersion: v1
 kind: Pod
 metadata:
-  name: %[1]s-0
+  name: %[3]s
   namespace: %[2]s
-  labels: {%[1]s: %[1]s, app: %[2]s, pod-template-hash: abc12}
+  labels: {app: %[2]s, pod-template-hash: %[4]s%[5]s}
+  finalizers: %[6]s
 spec:
   containers:
     - name: %[1]s
       image: example.com/%[1]s:v2.5.0
-      env: [{name: KGW_DISCOVERY_NAMESPACE_SELECTORS, value: '%[3]s'}]
+      env: [{name: KGW_DISCOVERY_NAMESPACE_SELECTORS, value: '%[8]s'}]
 status:
   phase: Running
-  conditions: [{type: Ready, status: "True"}]
-`, kind, ns, selectors)
+  conditions: [{type: Ready, status: "%[7]s"}]
+`, kind, ns, p.name, p.hash, labels, finalizers, ready, selectors))
+	}
+	return strings.Join(docs, "---\n")
 }
 
 // acmeDetector claims Deployments labelled acme=acme for a downstream pack
@@ -176,9 +209,9 @@ func acmeRegistry() *extension.Registry {
 		Impl: extension.Impl{Scope: install.NamespaceSelectorScope{}}}))
 }
 
-// installCases are the conformance fixtures of a competing install whose
-// recorded scope is not, or is, usable as a whole (design §14.5, §14.10).
-// kgateway-system's install is selected; detection meets its necessary conditions.
+// installCases are the install conformance fixtures of design §14.10: scopes
+// usable as a whole or not (§14.5), and the detection facts (§14.6). Most
+// select kgateway-system's install with --install.
 func installCases() []conformanceCase {
 	pin := []string{"--install", "kgateway-system.kgateway"}
 	// A valid selector over 256 bytes, which the manifest clips.
@@ -233,6 +266,173 @@ func installCases() []conformanceCase {
 				t.Errorf("watch selectors %+v, want %+v", d.WatchSelectors, want)
 			}
 		}},
+		// Two installs each watching one namespace; --install selects kgw-a. The
+		// fixture's routes carry no status, which the recorded report flags.
+		{name: "install-disjoint", fixtures: []string{twoInstalls}, pods: []string{}, args: []string{"--install", "kgw-a.kgateway"},
+			findings: []string{"KGWUI-004", "KGWUI-004", "KGWUI-003", "KGWUI-003", "KGWUI-003"},
+			check: func(t *testing.T, b *kgwbundle.Bundle) {
+				found := installDetected(t, b)
+				for ns, sel := range map[string]bool{"kgw-a": true, "kgw-b": false} {
+					f := foundInstall(t, found, ns, "kgateway")
+					team := "kubernetes.io/metadata.name=team-" + strings.TrimPrefix(ns, "kgw-")
+					if f.Selected != sel || !slices.Equal(f.Discovery.Selectors, []string{team}) || !b.SelectorsWhole(f.Discovery) ||
+						!slices.Equal(f.ControllerNames, []string{install.UpstreamControllerName}) {
+						t.Errorf("found %+v, want selected %v, scope %s whole, claiming kgateway's name", f, sel, team)
+					}
+				}
+			}},
+		// Both watch kgateway-system, where the Gateway is; the competitor claims another controller name.
+		{name: "install-overlap-other-names", args: pin, yaml: competitor("acme", "acme-gw", byName("kgateway-system")), prepare: acme,
+			check: func(t *testing.T, b *kgwbundle.Bundle) {
+				f := competing(t, b, "acme-gw", "acme")
+				if !slices.Equal(f.Discovery.Selectors, []string{"kubernetes.io/metadata.name=kgateway-system"}) || !b.SelectorsWhole(f.Discovery) ||
+					!slices.Equal(f.ControllerNames, []string{"example.com/acme"}) {
+					t.Errorf("competing install %+v, want kgateway-system watched, whole, claiming example.com/acme", f)
+				}
+			}},
+		// The same overlap with kgateway's controller name: both installs claim
+		// the Gateway's class, which the recorded report flags as KGWUI-009.
+		{name: "install-overlap-same-names", args: pin, yaml: competitor("kgateway", "kgw-dup", byName("kgateway-system")),
+			findings: []string{"KGWUI-009"}, check: func(t *testing.T, b *kgwbundle.Bundle) {
+				f := competing(t, b, "kgw-dup", "kgateway")
+				sel := foundInstall(t, installDetected(t, b), "kgateway-system", "kgateway")
+				if !slices.Equal(f.ControllerNames, sel.ControllerNames) || !b.SelectorsWhole(f.Discovery) || !b.SelectorsWhole(sel.Discovery) {
+					t.Errorf("installs %+v and %+v, want the same claims and whole scopes", sel, f)
+				}
+			}},
+		{name: "install-rejected-candidate", args: pin, yaml: controllerYAML("reject", "reject-sys", byName("none")),
+			prepare: func(_ *testing.T, _ *testenv.Env, _ *app.BundleTestHooks, cfg *app.Config) {
+				cfg.Registry = extension.New(extension.WithPack(extension.Pack{Name: "reject", Detectors: []install.Detector{rejectingDetector{}}}))
+			}, check: func(t *testing.T, b *kgwbundle.Bundle) {
+				d, found, reason := b.InstallDetection()
+				if reason != kgwbundle.ReasonRejected || d.Status != kgwbundle.DetectionComplete || d.Rejected == nil || *d.Rejected != 1 ||
+					len(found) != 1 || found[0].Namespace != "kgateway-system" {
+					t.Errorf("InstallDetection %q, detection %+v, found %+v; want one rejected, kgateway-system found", reason, d, found)
+				}
+			}},
+		// The detector's Pod list fails, so detection did not see every controller
+		// Pod; the recorded report notes the input (KGWUI-008, info).
+		{name: "install-input-unavailable", args: pin, findings: []string{"KGWUI-008", "KGWUI-008", "KGWUI-008"},
+			prepare: func(_ *testing.T, env *testenv.Env, _ *app.BundleTestHooks, _ *app.Config) {
+				env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "pods", LabelSelector: "kgateway=kgateway"},
+					testenv.Action{Status: http.StatusInternalServerError})
+			}, check: func(t *testing.T, b *kgwbundle.Bundle) {
+				d, _, reason := b.InstallDetection()
+				if reason != kgwbundle.ReasonDetectionIncomplete || d.Status != kgwbundle.DetectionIncomplete || d.Reason != kgwbundle.DetectionFailed || d.Rejected != nil {
+					t.Errorf("InstallDetection %q, detection %+v; want incomplete, failed, no rejected count", reason, d)
+				}
+			}},
+		// Generation 2 not yet observed: old Pods (one terminating) and a new one not Ready.
+		{name: "install-mid-rollout", args: pin, yaml: controllerYAML("kgateway", "kgw-roll", byName("none"),
+			podSpec{name: "kgateway-a-0", hash: "aaa", ready: true, watch: "kgateway", held: true},
+			podSpec{name: "kgateway-a-1", hash: "aaa", ready: true, watch: "kgateway"},
+			podSpec{name: "kgateway-b-0", hash: "bbb", watch: "kgateway"}),
+			prepare: func(t *testing.T, env *testenv.Env, _ *app.BundleTestHooks, _ *app.Config) {
+				rollout(t, env, "kgw-roll", "kgateway", "kgateway-a-0")
+			},
+			check: func(t *testing.T, b *kgwbundle.Bundle) {
+				f := foundInstall(t, installDetected(t, b), "kgw-roll", "kgateway")
+				want := []kgwbundle.FoundPod{{Name: "kgateway-a-0", PodTemplateHash: "aaa", Ready: true, Terminating: true},
+					{Name: "kgateway-a-1", PodTemplateHash: "aaa", Ready: true}, {Name: "kgateway-b-0", PodTemplateHash: "bbb"}}
+				got := slices.Clone(f.Pods)
+				for i := range got {
+					if got[i].UID == "" {
+						t.Errorf("pod %+v has no UID", got[i])
+					}
+					got[i].UID = ""
+				}
+				if f.Generation != 2 || f.ObservedGeneration != 1 || !slices.Equal(got, want) || f.ScopeSource != kgwbundle.ScopeFromPod ||
+					f.ScopePod == nil || !slices.ContainsFunc(f.Pods, func(p kgwbundle.FoundPod) bool { return p.Name == f.ScopePod.Name && p.UID == f.ScopePod.UID }) {
+					t.Errorf("found %+v, want generation 2 observed 1, Pods %+v, scope from one of them", f, want)
+				}
+			}},
+		// The Pod lacks kgateway's watch label: detection holds no Pod and reads the template.
+		{name: "install-pods-outside-watch", args: pin, yaml: controllerYAML("kgateway", "kgw-unwatched", byName("none"),
+			podSpec{name: "kgateway-0", hash: "aaa", ready: true}), check: func(t *testing.T, b *kgwbundle.Bundle) {
+			f := foundInstall(t, installDetected(t, b), "kgw-unwatched", "kgateway")
+			if len(f.Pods) != 0 || f.ScopeSource != kgwbundle.ScopeFromTemplate || f.PodSelector != "app=kgw-unwatched" {
+				t.Errorf("found %+v, want no Pods, the template's scope and the Pod selector", f)
+			}
+			want := []kgwbundle.WatchSelector{{Detector: "kgateway", Selector: "kgateway=kgateway"}}
+			if d, _, _ := b.InstallDetection(); !slices.Equal(d.WatchSelectors, want) {
+				t.Errorf("watch selectors %+v, want %+v", d.WatchSelectors, want)
+			}
+		}},
+		// An acme Pod outside acme's watch but inside kgateway's: held, and attributed to acme's install.
+		{name: "install-pod-other-watch", args: pin, yaml: controllerYAML("acme", "acme-other", byName("none"),
+			podSpec{name: "acme-0", hash: "aaa", ready: true, watch: "kgateway"}), prepare: acme,
+			check: func(t *testing.T, b *kgwbundle.Bundle) {
+				f := foundInstall(t, installDetected(t, b), "acme-other", "acme")
+				if len(f.Pods) != 1 || f.Pods[0].Name != "acme-0" || f.Detector != "acme" {
+					t.Errorf("found %+v, want acme-0 held for the acme install", f)
+				}
+				want := []kgwbundle.WatchSelector{{Detector: "acme", Selector: "acme=acme"}, {Detector: "kgateway", Selector: "kgateway=kgateway"}}
+				if d, _, _ := b.InstallDetection(); !slices.Equal(d.WatchSelectors, want) {
+					t.Errorf("watch selectors %+v, want %+v", d.WatchSelectors, want)
+				}
+			}},
+		{name: "install-provider-scope", args: pin, yaml: controllerYAML("acme", "acme-prov", byName("none"),
+			podSpec{name: "acme-0", hash: "aaa", ready: true, watch: "acme"}),
+			prepare: func(_ *testing.T, _ *testenv.Env, _ *app.BundleTestHooks, cfg *app.Config) {
+				cfg.Registry = extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{acmeDetector{}},
+					Impl: extension.Impl{Scope: teamScope{}}}))
+			}, check: func(t *testing.T, b *kgwbundle.Bundle) {
+				f := foundInstall(t, installDetected(t, b), "acme-prov", "acme")
+				if f.ScopeSource != kgwbundle.ScopeFromProvider || f.ScopeProvider != "team-scope" ||
+					!slices.Equal(f.Discovery.Selectors, []string{"team=a"}) || !b.SelectorsWhole(f.Discovery) {
+					t.Errorf("found %+v, want team-scope's selectors, whole", f)
+				}
+			}},
+	}
+}
+
+// byName is a KGW_DISCOVERY_NAMESPACE_SELECTORS value that watches namespace ns.
+func byName(ns string) string {
+	return `[{"matchLabels":{"kubernetes.io/metadata.name":"` + ns + `"}}]`
+}
+
+// rejectingDetector claims Deployments labelled reject=reject with an ID
+// Snellius refuses, so detection rejects the candidate.
+type rejectingDetector struct{ acmeDetector }
+
+func (rejectingDetector) Name() string { return "reject" }
+func (rejectingDetector) ControllerSelector() labels.Selector {
+	return labels.SelectorFromSet(labels.Set{"reject": "reject"})
+}
+func (rejectingDetector) ControllerPodSelector() labels.Selector {
+	return labels.SelectorFromSet(labels.Set{"reject": "reject"})
+}
+func (rejectingDetector) Detect(d *appsv1.Deployment) (install.Install, bool) {
+	return install.Install{Namespace: d.Namespace, Name: d.Name, CustomID: "Not A Valid ID", Container: "reject"}, true
+}
+
+// teamScope is a downstream scope provider that watches namespaces labelled team=a.
+type teamScope struct{}
+
+func (teamScope) Name() string { return "team-scope" }
+func (teamScope) Scope(install.Install) install.Scope {
+	return install.Scope{Mode: install.ScopeSelectors, Selectors: []metav1.LabelSelector{{MatchLabels: map[string]string{"team": "a"}}}}
+}
+
+// rollout moves Deployment ns/name to generation 2, which no controller
+// observes, and deletes the Pod held by a finalizer so it stays terminating.
+func rollout(t *testing.T, env *testenv.Env, ns, name, held string) {
+	t.Helper()
+	kube, err := kubernetes.NewForConfig(env.Admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	patch := []byte(`{"spec":{"template":{"metadata":{"annotations":{"rollout":"2"}}}}}`)
+	if _, err := kube.AppsV1().Deployments(ns).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	pods := kube.CoreV1().Pods(ns)
+	t.Cleanup(func() {
+		_, _ = pods.Patch(context.Background(), held, types.MergePatchType, []byte(`{"metadata":{"finalizers":null}}`), metav1.PatchOptions{})
+	})
+	if err := pods.Delete(ctx, held, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -242,7 +442,7 @@ func TestInstallFixtures(t *testing.T) {
 	for _, tc := range installCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			_, b := conformanceBundle(t, tc)
-			noRecordedFindings(t, b)
+			recordedFindings(t, b, tc.findings)
 			tc.check(t, b)
 		})
 	}

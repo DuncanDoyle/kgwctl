@@ -35,14 +35,34 @@ COVERAGE: incomplete, 2 gaps
   Finalization:           complete
   Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
+  Lists not proven (not gaps): 18
+    l1   gateway.kgateway.dev/v1alpha1/backends                        all-namespaces  complete  empty list cannot prove emptiness
+    l2   gateway.kgateway.dev/v1alpha1/backendconfigpolicies           all-namespaces  complete  empty list cannot prove emptiness
+    l3   gateway.kgateway.dev/v1alpha1/directresponses                 all-namespaces  complete  empty list cannot prove emptiness
+    l4   gateway.kgateway.dev/v1alpha1/gatewayextensions               all-namespaces  complete  empty list cannot prove emptiness
+    l5   gateway.kgateway.dev/v1alpha1/gatewayparameters               all-namespaces  complete  empty list cannot prove emptiness
+    l6   gateway.kgateway.dev/v1alpha1/listenerpolicies                all-namespaces  complete  empty list cannot prove emptiness
+    l7   gateway.kgateway.dev/v1alpha1/trafficpolicies                 all-namespaces  complete  empty list cannot prove emptiness
+    l8   gateway.networking.k8s.io/v1/backendtlspolicies               all-namespaces  complete  empty list cannot prove emptiness
+    l9   gateway.networking.k8s.io/v1/grpcroutes                       all-namespaces  complete  empty list cannot prove emptiness
+    l13  gateway.networking.k8s.io/v1/listenersets                     all-namespaces  complete  empty list cannot prove emptiness
+    l14  gateway.networking.k8s.io/v1/referencegrants                  all-namespaces  complete  empty list cannot prove emptiness
+    l15  gateway.networking.k8s.io/v1/tcproutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l16  gateway.networking.k8s.io/v1/tlsroutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l17  gateway.networking.k8s.io/v1/udproutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l18  gateway.networking.x-k8s.io/v1alpha1/xbackends                all-namespaces  complete  empty list cannot prove emptiness
+    l19  gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies  all-namespaces  complete  empty list cannot prove emptiness
+    l20  gateway.networking.x-k8s.io/v1alpha1/xlistenersets            all-namespaces  complete  empty list cannot prove emptiness
+    l21  gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies       all-namespaces  complete  empty list cannot prove emptiness
+  Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-02 07:54:04 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 13:26:55 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-replaced  owner kgateway-system/http  uid 179c73b5-3a2a-42a9-8161-b972dd2d0362
+  kgateway-system/http-replaced  owner kgateway-system/http  uid 7da2e573-7a52-4ed5-9a38-3e0b6e970092
     Config dump: not usable (identity not verified)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 

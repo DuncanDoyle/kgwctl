@@ -150,6 +150,20 @@
         "served-kinds",
         "gateway-api-crds",
         "check-producer"
+      ],
+      "unknownFacts": [
+        {
+          "fact": "lists",
+          "reason": "fact not guaranteed by the writer"
+        },
+        {
+          "fact": "install-detection",
+          "reason": "fact not guaranteed by the writer"
+        },
+        {
+          "fact": "labels-marked",
+          "reason": "fact not guaranteed by the writer"
+        }
       ]
     },
     "recorded": {

@@ -1,0 +1,69 @@
+BUNDLE
+  Format:                1
+  Written by:            kgwctl v0.1.0 (commit a1b2c3d)
+  Captured:              2026-01-02 03:04:05 to 2026-01-02 03:04:05 UTC
+  Namespace:             all namespaces
+  Controllers:           the selected installs
+  Endpoints:             captured
+  Installs:              kgateway-system/kgateway (flag, discovery all)
+  Workload namespaces:   default, kgateway-system
+  Outside the -n bound:  none
+
+COVERAGE: complete
+  No gaps.
+  Items not used as evidence: none
+  Collectors:
+    resources           ok
+    workloads           ok
+    install             ok
+    version             ok
+    api                 ok
+    check               ok
+    logs                ok
+    controller-metrics  ok
+    proxy-metrics       ok
+    proxy-admin         ok
+  Manifest cuts:          none
+  Member limit:           200000, 0 refused
+  Proxy inventory:        ok, 1 proxy replica
+  Finalization:           complete
+  Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
+  Exclusions (not gaps):  none
+  Lists not proven (not gaps): 18
+    l1   gateway.kgateway.dev/v1alpha1/backends                        all-namespaces  complete  empty list cannot prove emptiness
+    l2   gateway.kgateway.dev/v1alpha1/backendconfigpolicies           all-namespaces  complete  empty list cannot prove emptiness
+    l3   gateway.kgateway.dev/v1alpha1/directresponses                 all-namespaces  complete  empty list cannot prove emptiness
+    l4   gateway.kgateway.dev/v1alpha1/gatewayextensions               all-namespaces  complete  empty list cannot prove emptiness
+    l5   gateway.kgateway.dev/v1alpha1/gatewayparameters               all-namespaces  complete  empty list cannot prove emptiness
+    l6   gateway.kgateway.dev/v1alpha1/listenerpolicies                all-namespaces  complete  empty list cannot prove emptiness
+    l7   gateway.kgateway.dev/v1alpha1/trafficpolicies                 all-namespaces  complete  empty list cannot prove emptiness
+    l8   gateway.networking.k8s.io/v1/backendtlspolicies               all-namespaces  complete  empty list cannot prove emptiness
+    l9   gateway.networking.k8s.io/v1/grpcroutes                       all-namespaces  complete  empty list cannot prove emptiness
+    l13  gateway.networking.k8s.io/v1/listenersets                     all-namespaces  complete  empty list cannot prove emptiness
+    l14  gateway.networking.k8s.io/v1/referencegrants                  all-namespaces  complete  empty list cannot prove emptiness
+    l15  gateway.networking.k8s.io/v1/tcproutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l16  gateway.networking.k8s.io/v1/tlsroutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l17  gateway.networking.k8s.io/v1/udproutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l18  gateway.networking.x-k8s.io/v1alpha1/xbackends                all-namespaces  complete  empty list cannot prove emptiness
+    l19  gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies  all-namespaces  complete  empty list cannot prove emptiness
+    l20  gateway.networking.x-k8s.io/v1alpha1/xlistenersets            all-namespaces  complete  empty list cannot prove emptiness
+    l21  gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies       all-namespaces  complete  empty list cannot prove emptiness
+  Unknown facts (not gaps): none
+
+FINDINGS RECORDED AT CAPTURE
+  Check report: checked 2026-12-10 13:27:14 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  0 errors, 0 warnings, 0 info
+  No recorded findings.
+
+PROXIES (1)
+  kgateway-system/http-a  owner kgateway-system/http  uid 340fcd70-a8df-4b47-be9a-da157ecacf65
+    Config dump: usable · endpoints captured
+    Listener evidence: complete · used section 0, last 0
+    L0  listener~8080  active  last updated 2026-01-02T03:04:00Z
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+
+NOT EVALUATED BY THIS VERSION
+  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  Shown in coverage when not ok; never decides a finding.
+
+No findings; coverage complete.

@@ -143,16 +143,145 @@
           "valid": true,
           "clipped": false
         }
-      ]
+      ],
+      "lists": [
+        {
+          "id": "l1",
+          "resource": "gateway.kgateway.dev/v1alpha1/backends",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l2",
+          "resource": "gateway.kgateway.dev/v1alpha1/backendconfigpolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l3",
+          "resource": "gateway.kgateway.dev/v1alpha1/directresponses",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l4",
+          "resource": "gateway.kgateway.dev/v1alpha1/gatewayextensions",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l5",
+          "resource": "gateway.kgateway.dev/v1alpha1/gatewayparameters",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l6",
+          "resource": "gateway.kgateway.dev/v1alpha1/listenerpolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l7",
+          "resource": "gateway.kgateway.dev/v1alpha1/trafficpolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l8",
+          "resource": "gateway.networking.k8s.io/v1/backendtlspolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l9",
+          "resource": "gateway.networking.k8s.io/v1/grpcroutes",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l13",
+          "resource": "gateway.networking.k8s.io/v1/listenersets",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l14",
+          "resource": "gateway.networking.k8s.io/v1/referencegrants",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l15",
+          "resource": "gateway.networking.k8s.io/v1/tcproutes",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l16",
+          "resource": "gateway.networking.k8s.io/v1/tlsroutes",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l17",
+          "resource": "gateway.networking.k8s.io/v1/udproutes",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l18",
+          "resource": "gateway.networking.x-k8s.io/v1alpha1/xbackends",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l19",
+          "resource": "gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l20",
+          "resource": "gateway.networking.x-k8s.io/v1alpha1/xlistenersets",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l21",
+          "resource": "gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        }
+      ],
+      "unknownFacts": []
     },
     "recorded": {
       "usable": true,
       "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
       "producer": {
         "kgwctl": "v0.1.0",
-        "snellius": "v0.9.0"
+        "snellius": "v0.10.0"
       },
-      "generatedAt": "2026-12-02T07:53:48.640185Z",
+      "generatedAt": "2026-12-10T13:26:38.614443Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -161,7 +290,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-02T07:53:48.640185Z",
+        "generatedAt": "2026-12-10T13:26:38.614443Z",
         "installs": [
           {
             "install": {
@@ -228,7 +357,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-02T07:54:47.389031Z",
+                  "until": "2026-12-10T13:27:37.614462Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }
@@ -318,7 +447,7 @@
         ],
         "producer": {
           "kgwctl": "v0.1.0",
-          "snellius": "v0.9.0"
+          "snellius": "v0.10.0"
         }
       }
     },
@@ -326,7 +455,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "cc92a60f-4e39-40cd-b406-60ff3ea1066f",
+        "uid": "a4fb5ac5-ba06-466b-a15b-efa039d31f5f",
         "owner": "kgateway-system/http",
         "usable": false,
         "reason": "not committed",

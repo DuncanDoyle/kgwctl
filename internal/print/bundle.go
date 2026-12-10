@@ -281,6 +281,46 @@ func writeCoverage(b *strings.Builder, c bundleview.Coverage) {
 		rows = append(rows, []string{"Missing inputs (format 0):", cleanJoin(c.Missing)})
 	}
 	table(b, "  ", rows)
+	writeFacts(b, c)
+}
+
+// writeFacts prints the lists not proven and the unknown writer facts, after
+// the coverage table so its columns keep their width.
+func writeFacts(b *strings.Builder, c bundleview.Coverage) {
+	if c.Lists != nil {
+		fmt.Fprintf(b, "  Lists not proven (not gaps): %s\n", countOrNone(len(c.Lists)))
+		var rows [][]string
+		for i, l := range c.Lists {
+			if i == maxListed {
+				break
+			}
+			domain := clean(l.Domain)
+			if l.Namespace != "" {
+				domain += " " + clean(l.Namespace)
+			}
+			status := clean(l.Status)
+			if l.ListReason != "" {
+				status += " (" + clean(l.ListReason) + ")"
+			}
+			rows = append(rows, []string{clean(l.ID), clean(l.Resource), domain, status, clean(l.Reason)})
+		}
+		table(b, "    ", rows)
+		more(b, len(c.Lists))
+	}
+	fmt.Fprintf(b, "  Unknown facts (not gaps): %s\n", countOrNone(len(c.UnknownFacts)))
+	var rows [][]string
+	for _, f := range c.UnknownFacts {
+		fact := clean(f.Fact)
+		if f.Subject != "" {
+			fact += " " + clean(f.Subject)
+		}
+		reason := clean(f.Reason)
+		if f.Count > 0 {
+			reason += fmt.Sprintf(" (%d)", f.Count)
+		}
+		rows = append(rows, []string{fact, reason})
+	}
+	table(b, "    ", rows)
 }
 
 func countOrNone(n int) string {

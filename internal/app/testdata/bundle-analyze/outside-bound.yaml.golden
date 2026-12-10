@@ -46,6 +46,235 @@ item:
     finalization: complete
     gaps: []
     items: []
+    lists:
+    - domain: namespace
+      id: l1
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backends
+      status: complete
+    - domain: namespace
+      id: l2
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backends
+      status: complete
+    - domain: namespace
+      id: l3
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backendconfigpolicies
+      status: complete
+    - domain: namespace
+      id: l4
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backendconfigpolicies
+      status: complete
+    - domain: namespace
+      id: l5
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/directresponses
+      status: complete
+    - domain: namespace
+      id: l6
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/directresponses
+      status: complete
+    - domain: namespace
+      id: l7
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayextensions
+      status: complete
+    - domain: namespace
+      id: l8
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayextensions
+      status: complete
+    - domain: namespace
+      id: l9
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayparameters
+      status: complete
+    - domain: namespace
+      id: l10
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayparameters
+      status: complete
+    - domain: namespace
+      id: l11
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/listenerpolicies
+      status: complete
+    - domain: namespace
+      id: l12
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/listenerpolicies
+      status: complete
+    - domain: namespace
+      id: l13
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/trafficpolicies
+      status: complete
+    - domain: namespace
+      id: l14
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/trafficpolicies
+      status: complete
+    - domain: namespace
+      id: l15
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/backendtlspolicies
+      status: complete
+    - domain: namespace
+      id: l16
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/backendtlspolicies
+      status: complete
+    - domain: namespace
+      id: l17
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/grpcroutes
+      status: complete
+    - domain: namespace
+      id: l18
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/grpcroutes
+      status: complete
+    - domain: namespace
+      id: l19
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/gateways
+      status: complete
+    - domain: namespace
+      id: l23
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/httproutes
+      status: complete
+    - domain: namespace
+      id: l24
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/listenersets
+      status: complete
+    - domain: namespace
+      id: l25
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/listenersets
+      status: complete
+    - domain: namespace
+      id: l26
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/referencegrants
+      status: complete
+    - domain: namespace
+      id: l27
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/referencegrants
+      status: complete
+    - domain: namespace
+      id: l28
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tcproutes
+      status: complete
+    - domain: namespace
+      id: l29
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tcproutes
+      status: complete
+    - domain: namespace
+      id: l30
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tlsroutes
+      status: complete
+    - domain: namespace
+      id: l31
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tlsroutes
+      status: complete
+    - domain: namespace
+      id: l32
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/udproutes
+      status: complete
+    - domain: namespace
+      id: l33
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/udproutes
+      status: complete
+    - domain: namespace
+      id: l34
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackends
+      status: complete
+    - domain: namespace
+      id: l35
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackends
+      status: complete
+    - domain: namespace
+      id: l36
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies
+      status: complete
+    - domain: namespace
+      id: l37
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies
+      status: complete
+    - domain: namespace
+      id: l38
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xlistenersets
+      status: complete
+    - domain: namespace
+      id: l39
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xlistenersets
+      status: complete
+    - domain: namespace
+      id: l40
+      namespace: default
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies
+      status: complete
+    - domain: namespace
+      id: l41
+      namespace: kgateway-system
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies
+      status: complete
     memberLimit:
       limit: 200000
       refused: 0
@@ -80,6 +309,7 @@ item:
       replicas: 0
       status: ok
       valid: true
+    unknownFacts: []
     verdict: complete
   notEvaluated:
   - offline-checks
@@ -91,13 +321,13 @@ item:
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-02T07:54:02.895724Z"
+      generatedAt: "2026-12-10T13:26:54.012775Z"
       installs:
       - checks:
         - hold:
             count: 1
             reason: Waiting for backends to get ready endpoints
-            until: "2026-12-02T07:54:31.643305Z"
+            until: "2026-12-10T13:27:22.760961Z"
           name: backend endpoints
           ok: true
           pending: false
@@ -130,7 +360,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-02T07:55:01.643305Z"
+            until: "2026-12-10T13:27:52.760961Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -203,16 +433,16 @@ item:
         state: unknown
       producer:
         kgwctl: v0.1.0
-        snellius: v0.9.0
+        snellius: v0.10.0
     counts:
       error: 0
       info: 0
       warning: 0
-    generatedAt: "2026-12-02T07:54:02.895724Z"
+    generatedAt: "2026-12-10T13:26:54.012775Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0
-      snellius: v0.9.0
+      snellius: v0.10.0
     schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true
 kind: BundleAnalysis

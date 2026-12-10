@@ -88,6 +88,13 @@ item:
       replicas: 0
       truncated: false
       workloadNamespaces: 0
+    unknownFacts:
+    - fact: lists
+      reason: fact not guaranteed by the writer
+    - fact: install-detection
+      reason: fact not guaranteed by the writer
+    - fact: labels-marked
+      reason: fact not guaranteed by the writer
     verdict: incomplete
   notEvaluated:
   - offline-checks

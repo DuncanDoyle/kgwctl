@@ -1,0 +1,373 @@
+item:
+  bundle:
+    capture:
+      end: "2026-01-02T03:04:05Z"
+      start: "2026-01-02T03:04:05Z"
+    format: 1
+    producer:
+      commit: a1b2c3d
+      version: v0.1.0
+    scope:
+      allControllers: false
+      installs:
+      - chosen: flag
+        deployment: kgateway
+        discovery: all
+        namespace: kgateway-system
+      noEndpoints: false
+      workloadNamespaces:
+      - default
+      - kgateway-system
+  coverage:
+    collectors:
+    - name: resources
+      status: ok
+    - name: workloads
+      status: ok
+    - name: install
+      status: ok
+    - name: version
+      status: ok
+    - name: api
+      status: ok
+    - name: check
+      status: ok
+    - name: logs
+      status: ok
+    - name: controller-metrics
+      status: ok
+    - name: proxy-metrics
+      status: ok
+    - name: proxy-admin
+      status: ok
+    finalization: complete
+    gaps:
+    - count: 1
+      kind: records
+      reason: status not ok
+    - count: 1
+      kind: check-report
+      reason: incomplete
+      subject: check/check.json
+    items:
+    - path: controller/kgateway-system
+      reason: 500 Internal Server Error (InternalError)
+      status: failed
+    lists:
+    - domain: all-namespaces
+      id: l1
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backends
+      status: complete
+    - domain: all-namespaces
+      id: l2
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backendconfigpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l3
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/directresponses
+      status: complete
+    - domain: all-namespaces
+      id: l4
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayextensions
+      status: complete
+    - domain: all-namespaces
+      id: l5
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayparameters
+      status: complete
+    - domain: all-namespaces
+      id: l6
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/listenerpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l7
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/trafficpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l8
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/backendtlspolicies
+      status: complete
+    - domain: all-namespaces
+      id: l9
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/grpcroutes
+      status: complete
+    - domain: all-namespaces
+      id: l13
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/listenersets
+      status: complete
+    - domain: all-namespaces
+      id: l14
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/referencegrants
+      status: complete
+    - domain: all-namespaces
+      id: l15
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tcproutes
+      status: complete
+    - domain: all-namespaces
+      id: l16
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tlsroutes
+      status: complete
+    - domain: all-namespaces
+      id: l17
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/udproutes
+      status: complete
+    - domain: all-namespaces
+      id: l18
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackends
+      status: complete
+    - domain: all-namespaces
+      id: l19
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l20
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xlistenersets
+      status: complete
+    - domain: all-namespaces
+      id: l21
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies
+      status: complete
+    memberLimit:
+      limit: 200000
+      refused: 0
+    metadata:
+    - clipped: false
+      name: manifest.json
+      present: true
+      valid: true
+    - clipped: false
+      name: errors.txt
+      present: true
+      valid: true
+    - clipped: false
+      name: redactions.json
+      present: true
+      valid: true
+    - clipped: false
+      name: run.log
+      present: true
+      valid: true
+    omissions:
+      collectors: 0
+      discoverySelectors: 0
+      discoveryUnwatched: 0
+      installs: 0
+      items: 0
+      outsideBound: 0
+      replicas: 0
+      truncated: false
+      workloadNamespaces: 0
+    proxyInventory:
+      replicas: 1
+      status: ok
+      valid: true
+    unknownFacts:
+    - fact: install-detection
+      reason: install detection incomplete
+    verdict: incomplete
+  notEvaluated:
+  - offline-checks
+  - logs
+  - stats
+  - metrics
+  - proxy-admin
+  proxies:
+  - convergence: unknown
+    endpoints: captured
+    listeners:
+    - id: L0
+      lastUpdated: "2026-01-02T03:04:00Z"
+      name: listener~8080
+      status: active
+    namespace: kgateway-system
+    owner: kgateway-system/http
+    pod: http-a
+    routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
+    sections:
+      complete: true
+      decoded: true
+      eligible: true
+      last: 0
+      skipped: 0
+      used: 0
+    uid: 5b5392f6-6355-406e-b4d5-b863bbc54ad7
+    usable: true
+  recorded:
+    check:
+      context: ctx-0
+      generatedAt: "2026-12-10T13:27:11.038776Z"
+      incomplete:
+      - input: pods
+        reason: 500 Internal Server Error
+        state: failed
+      installs:
+      - checks:
+        - name: backend endpoints
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: backend status
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: 1 kinds not readable
+          name: cluster access
+          ok: false
+          pending: false
+          unavailable: ""
+        - name: computed views
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: controller pods
+          ok: true
+          pending: false
+          unavailable: ""
+        - detail: scope from Deployment template; no controller Pod running
+          name: controller scope
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: gateway ownership
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: 1 proxy not found yet
+          hold:
+            count: 1
+            reason: Waiting for proxy deployments to appear
+            until: "2026-12-10T13:28:09.786707Z"
+          name: gateway proxies
+          ok: false
+          pending: true
+          unavailable: ""
+        - name: probe failures
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: process restarts
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: 1 of 1 Gateways have no proxy stats.
+          name: proxy config warming
+          ok: false
+          pending: false
+          unavailable: not-observed
+        - error: 1 of 1 Gateways have no proxy stats.
+          name: proxy connection
+          ok: false
+          pending: false
+          unavailable: not-observed
+        - name: resource status
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: controller metrics unavailable
+          name: scope matches controller
+          ok: false
+          pending: false
+          unavailable: ""
+        - name: served kinds
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: status progress
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: stuck rollouts
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: version skew
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: watched namespaces
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: no ready controller pod to scrape
+          name: withheld config
+          ok: false
+          pending: false
+          unavailable: failing
+        - error: no ready controller pod to scrape
+          name: xDS rejects
+          ok: false
+          pending: false
+          unavailable: ""
+        counts:
+          error: 0
+          info: 3
+          warning: 0
+        findings:
+        - code: KGWUI-008
+          detail: no ready controller pod to scrape
+          group: f1-whuk3latj4ebrstftjtyg3kkd7
+          id: f1-i44vsvg27aflfxqijgobvmazjm
+          message: Could not check xDS rejects
+          severity: info
+          slug: signal-unavailable
+        - code: KGWUI-008
+          detail: 500 Internal Server Error
+          group: f1-whuk3latj4ebrstftjtyg3kkd7
+          id: f1-tih5rfsx7dknp3gb4gdnyjg7ye
+          message: No access to pods
+          severity: info
+          slug: signal-unavailable
+        - code: KGWUI-008
+          detail: controller metrics unavailable
+          group: f1-whuk3latj4ebrstftjtyg3kkd7
+          id: f1-ym4wesugh67nhljswyqoweuobj
+          message: Could not verify scope against the controller
+          severity: info
+          slug: signal-unavailable
+        groups:
+        - findings:
+          - f1-i44vsvg27aflfxqijgobvmazjm
+          - f1-ym4wesugh67nhljswyqoweuobj
+          - f1-tih5rfsx7dknp3gb4gdnyjg7ye
+          id: f1-whuk3latj4ebrstftjtyg3kkd7
+        install:
+          id: kgateway-system.kgateway
+          name: kgateway
+          namespace: kgateway-system
+          version: 2.5.0
+        state: unknown
+      producer:
+        kgwctl: v0.1.0
+        snellius: v0.10.0
+    counts:
+      error: 0
+      info: 3
+      warning: 0
+    generatedAt: "2026-12-10T13:27:11.038776Z"
+    incomplete: true
+    producer:
+      kgwctl: v0.1.0
+      snellius: v0.10.0
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
+    usable: true
+kind: BundleAnalysis
+schemaVersion: kgwctl.kgateway.dev/v1alpha2

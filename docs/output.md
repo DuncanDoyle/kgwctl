@@ -1269,6 +1269,31 @@ A field named in `unknown` is not recorded, so it reads as absent, not as its ze
 | `exclusions` | Exclusion[] | Objects left out on purpose. Shown, not gaps. |
 | `metadata` | object[] | `name`, `present`, `valid` and `clipped` for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`. `redactions.json` also has `partial` when an entry lists its file only in part. |
 | `missing` | string[] | Inputs a format 0 bundle lacks. |
+| `lists` | ListCoverage[] | The valid list outcomes that do not prove their population, in manifest order. Absent when the bundle has no usable list facts; `[]` when every list proves. Shown, not gaps. |
+| `unknownFacts` | UnknownFact[] | The writer facts the bundle does not establish. Always present. Shown, not gaps. |
+
+### ListCoverage
+
+A list proves its population as kgwbundle's `ProveList` decides: a `complete` or `filtered` outcome whose committed members and entries match its counts. An empty list proves its domain empty only for a few built-in kinds, so an empty custom-resource list is shown here too.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | The outcome's ID in the manifest. |
+| `resource` | string | The request: `group/version/resource`, or `version/resource` for the core group. |
+| `domain`, `namespace` | string | `namespace` (with `namespace`), `all-namespaces` or `cluster`. |
+| `status`, `listReason` | string | The writer's status and reason token. |
+| `reason` | string | Why the bundle does not prove the list. |
+
+### UnknownFact
+
+| `fact` | When |
+|---|---|
+| `lists` | The writer does not guarantee list outcomes and read windows (`reason: fact not guaranteed by the writer`), the facts are unreadable (a minimal manifest or a malformed field), outcomes were cut (`reason: cut`, with `count`), or some outcomes are invalid (`reason: invalid outcome`, with `count`). |
+| `install-detection` | kgwbundle's `InstallDetection` gives a reason: no guarantee, detection unknown or incomplete, found installs missing or cut, or rejected candidates. No competing install can then be ruled out. |
+| `labels-marked` | The writer does not guarantee that rewritten label values hold the marker. No discovery scope is then whole. |
+| `discovery` | `subject` names an install, selected or found, whose discovery scope is not whole: another mode than `all` or `selectors`, no selector, selectors omitted or clipped, or a selector redacted or not rendered. |
+
+Each has `fact` and `reason`, and `subject` and `count` when they apply.
 
 ### Gap
 

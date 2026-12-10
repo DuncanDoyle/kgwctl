@@ -29,9 +29,32 @@ COVERAGE: complete
   Finalization:           complete
   Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
+  Lists not proven (not gaps): 38
+    l1   gateway.kgateway.dev/v1alpha1/backends               namespace default          complete  empty list cannot prove emptiness
+    l2   gateway.kgateway.dev/v1alpha1/backends               namespace kgateway-system  complete  empty list cannot prove emptiness
+    l3   gateway.kgateway.dev/v1alpha1/backendconfigpolicies  namespace default          complete  empty list cannot prove emptiness
+    l4   gateway.kgateway.dev/v1alpha1/backendconfigpolicies  namespace kgateway-system  complete  empty list cannot prove emptiness
+    l5   gateway.kgateway.dev/v1alpha1/directresponses        namespace default          complete  empty list cannot prove emptiness
+    l6   gateway.kgateway.dev/v1alpha1/directresponses        namespace kgateway-system  complete  empty list cannot prove emptiness
+    l7   gateway.kgateway.dev/v1alpha1/gatewayextensions      namespace default          complete  empty list cannot prove emptiness
+    l8   gateway.kgateway.dev/v1alpha1/gatewayextensions      namespace kgateway-system  complete  empty list cannot prove emptiness
+    l9   gateway.kgateway.dev/v1alpha1/gatewayparameters      namespace default          complete  empty list cannot prove emptiness
+    l10  gateway.kgateway.dev/v1alpha1/gatewayparameters      namespace kgateway-system  complete  empty list cannot prove emptiness
+    l11  gateway.kgateway.dev/v1alpha1/listenerpolicies       namespace default          complete  empty list cannot prove emptiness
+    l12  gateway.kgateway.dev/v1alpha1/listenerpolicies       namespace kgateway-system  complete  empty list cannot prove emptiness
+    l13  gateway.kgateway.dev/v1alpha1/trafficpolicies        namespace default          complete  empty list cannot prove emptiness
+    l14  gateway.kgateway.dev/v1alpha1/trafficpolicies        namespace kgateway-system  complete  empty list cannot prove emptiness
+    l15  gateway.networking.k8s.io/v1/backendtlspolicies      namespace default          complete  empty list cannot prove emptiness
+    l16  gateway.networking.k8s.io/v1/backendtlspolicies      namespace kgateway-system  complete  empty list cannot prove emptiness
+    l17  gateway.networking.k8s.io/v1/grpcroutes              namespace default          complete  empty list cannot prove emptiness
+    l18  gateway.networking.k8s.io/v1/grpcroutes              namespace kgateway-system  complete  empty list cannot prove emptiness
+    l19  gateway.networking.k8s.io/v1/gateways                namespace default          complete  empty list cannot prove emptiness
+    l23  gateway.networking.k8s.io/v1/httproutes              namespace kgateway-system  complete  empty list cannot prove emptiness
+    ... and 18 more; -o json lists all
+  Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-02 07:54:02 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 13:26:54 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 

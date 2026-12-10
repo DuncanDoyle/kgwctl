@@ -251,10 +251,14 @@ type conformanceCase struct {
 	// dump is every proxy's config dump; empty means cleanDump.
 	dump string
 	args []string
+	// fixtures replace the healthy fixture when set.
+	fixtures []string
 	// yaml holds extra objects for the cluster, if any.
 	yaml string
 	// prepare edits the hooks and config; it may add rules to env.
 	prepare func(t *testing.T, env *testenv.Env, h *app.BundleTestHooks, cfg *app.Config)
+	// findings are the codes the recorded check report holds; most cases have none.
+	findings []string
 	// check asserts what makes the archive this case.
 	check func(t *testing.T, b *kgwbundle.Bundle)
 }
@@ -270,7 +274,7 @@ func TestConformanceFixtures(t *testing.T) {
 	for _, tc := range conformanceCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			data, b := conformanceBundle(t, tc)
-			noRecordedFindings(t, b)
+			recordedFindings(t, b, tc.findings)
 			apiThroughModule(t, b)
 			if tc.check != nil {
 				tc.check(t, b)
@@ -293,6 +297,9 @@ func conformanceBundle(t *testing.T, tc conformanceCase) ([]byte, *kgwbundle.Bun
 		pods = []string{"http-a"}
 	}
 	fixtures := []string{healthyFixture}
+	if tc.fixtures != nil {
+		fixtures = slices.Clone(tc.fixtures)
+	}
 	if len(pods) > 0 {
 		fixtures = append(fixtures, proxyPods(t, pods...))
 	}
@@ -319,6 +326,12 @@ func conformanceBundle(t *testing.T, tc conformanceCase) ([]byte, *kgwbundle.Bun
 		tc.prepare(t, env, &h, &cfg)
 	}
 	code := run(app.NewRootWithBundleHooks(cfg, h), append([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-"}, tc.args...)...)
+	// A failed case logs the run's stderr, which names a late or failed input.
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("bundle stderr: %s", errb.String())
+		}
+	})
 	b, err := kgwbundle.Read(bytes.NewReader(out.Bytes()), kgwbundle.ReadOptions{})
 	if err != nil {
 		t.Fatalf("exit %d, stderr %q: kgwbundle.Read: %v", code, errb.String(), err)
@@ -355,29 +368,23 @@ func TestBundleProxyInventory(t *testing.T) {
 	}
 }
 
-// noRecordedFindings fails unless the committed check report has no finding:
-// no fixture means to carry a recorded finding.
-func noRecordedFindings(t *testing.T, b *kgwbundle.Bundle) {
+// recordedFindings fails unless the recorded check report, read through
+// kgwbundle, is usable and its finding codes are exactly want, in order. Most
+// fixtures want none, so no finding masks a gap.
+func recordedFindings(t *testing.T, b *kgwbundle.Bundle, want []string) []kgwbundle.RecordedFinding {
 	t.Helper()
-	_, data, ok := b.Committed("check/check.json")
-	if !ok {
-		t.Fatal("no committed check/check.json")
+	fs, _, reason := kgwbundle.DecodeCheckFindings(b)
+	if reason != "" {
+		t.Fatalf("recorded check report: %s", reason)
 	}
-	var rep struct {
-		Item struct {
-			Installs []struct {
-				Findings []struct{ Code, Severity string } `json:"findings"`
-			} `json:"installs"`
-		} `json:"item"`
+	var codes []string
+	for _, f := range fs {
+		codes = append(codes, f.Code)
 	}
-	if err := kgwbundle.DecodeJSON(data, &rep, kgwbundle.DefaultJSONLimits); err != nil {
-		t.Fatal(err)
+	if !slices.Equal(codes, want) {
+		t.Errorf("recorded findings %v, want %v", codes, want)
 	}
-	for _, in := range rep.Item.Installs {
-		for _, f := range in.Findings {
-			t.Errorf("recorded finding %s (%s)", f.Code, f.Severity)
-		}
-	}
+	return fs
 }
 
 // apiThroughModule fails unless the format module reads served.json,
@@ -600,7 +607,7 @@ func conformanceCases() []conformanceCase {
 				t.Errorf("config dump identity %q, want changed", d.Record.Source.Identity)
 			}
 		}},
-	}, installCases()...)
+	}, slices.Concat(installCases(), contractCases())...)
 }
 
 // replacePod deletes pod and creates a Pod of the same name, so it has a new

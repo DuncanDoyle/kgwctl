@@ -79,6 +79,97 @@ item:
     - path: proxies/kgateway-system/http-a/stats.txt
       reason: 403 Forbidden (Forbidden)
       status: denied
+    lists:
+    - domain: all-namespaces
+      id: l1
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backends
+      status: complete
+    - domain: all-namespaces
+      id: l2
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backendconfigpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l3
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/directresponses
+      status: complete
+    - domain: all-namespaces
+      id: l4
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayextensions
+      status: complete
+    - domain: all-namespaces
+      id: l5
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayparameters
+      status: complete
+    - domain: all-namespaces
+      id: l6
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/listenerpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l7
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/trafficpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l8
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/backendtlspolicies
+      status: complete
+    - domain: all-namespaces
+      id: l9
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/grpcroutes
+      status: complete
+    - domain: all-namespaces
+      id: l13
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/listenersets
+      status: complete
+    - domain: all-namespaces
+      id: l14
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/referencegrants
+      status: complete
+    - domain: all-namespaces
+      id: l15
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tcproutes
+      status: complete
+    - domain: all-namespaces
+      id: l16
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tlsroutes
+      status: complete
+    - domain: all-namespaces
+      id: l17
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/udproutes
+      status: complete
+    - domain: all-namespaces
+      id: l18
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackends
+      status: complete
+    - domain: all-namespaces
+      id: l19
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l20
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xlistenersets
+      status: complete
+    - domain: all-namespaces
+      id: l21
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies
+      status: complete
     memberLimit:
       limit: 200000
       refused: 0
@@ -113,6 +204,7 @@ item:
       replicas: 1
       status: ok
       valid: true
+    unknownFacts: []
     verdict: incomplete
   notEvaluated:
   - offline-checks
@@ -131,12 +223,12 @@ item:
     routes: unknown
     routesReason: 'route joins are not decided from a bundle: redaction can make different
       names match'
-    uid: 80a5069b-6177-469d-9c09-85c316ed3ac7
+    uid: d404ec10-b86b-4fea-9641-558ca2d3695f
     usable: false
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-02T07:53:26.302675Z"
+      generatedAt: "2026-12-10T13:26:16.066211Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -171,7 +263,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-02T07:54:25.05116Z"
+            until: "2026-12-10T13:27:15.066153Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -244,16 +336,16 @@ item:
         state: unknown
       producer:
         kgwctl: v0.1.0
-        snellius: v0.9.0
+        snellius: v0.10.0
     counts:
       error: 0
       info: 0
       warning: 0
-    generatedAt: "2026-12-02T07:53:26.302675Z"
+    generatedAt: "2026-12-10T13:26:16.066211Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0
-      snellius: v0.9.0
+      snellius: v0.10.0
     schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true
 kind: BundleAnalysis

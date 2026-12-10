@@ -33,6 +33,10 @@ COVERAGE: incomplete, 13 gaps
   Finalization:           complete
   Format metadata:        manifest.json clipped, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
+  Unknown facts (not gaps): 3
+    lists              fact not guaranteed by the writer
+    install-detection  fact not guaranteed by the writer
+    labels-marked      fact not guaranteed by the writer
 
 FINDINGS RECORDED AT CAPTURE
   The check report is not usable (no record); no recorded finding is shown.

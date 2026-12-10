@@ -105,6 +105,44 @@ type Coverage struct {
 	Metadata   []Metadata  `json:"metadata"`
 	// Missing are the inputs the bundle's format lacks (format 0).
 	Missing []string `json:"missing,omitempty"`
+	// Lists are the valid list outcomes that do not prove their population,
+	// in manifest order; nil when the bundle has no usable list facts.
+	// Shown, not gaps.
+	Lists []ListCoverage `json:"lists,omitzero"`
+	// UnknownFacts are the writer facts (design §14) the bundle does not
+	// establish. Shown, not gaps.
+	UnknownFacts []UnknownFact `json:"unknownFacts"`
+}
+
+// ListCoverage is a list outcome that does not prove its population.
+type ListCoverage struct {
+	ID string `json:"id"`
+	// Resource is the request: group/version/resource, version/resource for the core group.
+	Resource  string `json:"resource"`
+	Domain    string `json:"domain"`
+	Namespace string `json:"namespace,omitempty"`
+	// Status and ListReason are the writer's status and reason token.
+	Status     string `json:"status"`
+	ListReason string `json:"listReason,omitempty"`
+	// Reason is why the bundle does not prove the list (kgwbundle.ProveList).
+	Reason string `json:"reason"`
+}
+
+// Writer facts an UnknownFact names.
+const (
+	FactLists            = "lists"
+	FactInstallDetection = "install-detection"
+	FactLabelsMarked     = "labels-marked"
+	FactDiscovery        = "discovery"
+)
+
+// UnknownFact is a writer fact the bundle does not establish.
+type UnknownFact struct {
+	Fact string `json:"fact"`
+	// Subject names the install of a discovery scope.
+	Subject string `json:"subject,omitempty"`
+	Reason  string `json:"reason"`
+	Count   int    `json:"count,omitempty"`
 }
 
 // ItemCoverage is one record that is not evidence.
@@ -240,6 +278,8 @@ func newCoverageFrom(b *kgwbundle.Bundle, replicaGaps []Gap, rec recordedResult)
 	for _, e := range m.Excluded {
 		c.Exclusions = append(c.Exclusions, Exclusion(e))
 	}
+	// Writer facts are shown only; they never decide the verdict (design §14.2).
+	c.Lists, c.UnknownFacts = listCoverage(b), unknownFacts(b)
 	c.Verdict = VerdictComplete
 	if len(c.Gaps) > 0 {
 		c.Verdict = VerdictIncomplete

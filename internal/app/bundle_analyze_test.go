@@ -735,7 +735,7 @@ func goldenFixtures(t *testing.T) []string {
 
 // bigFixtures are the fixtures whose JSON goldens would be megabytes, with
 // their count of coverage items (records that are not evidence).
-var bigFixtures = map[string]int{"bounded-manifest": 3621, "cut-manifest": 4096}
+var bigFixtures = map[string]int{"bounded-manifest": 3596, "cut-manifest": 4096}
 
 // TestBundleAnalyzeGoldens pins text, JSON and YAML on the conformance
 // fixtures. Goldens are reviewed, not just regenerated.
