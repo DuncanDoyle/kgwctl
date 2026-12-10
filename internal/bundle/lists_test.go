@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -585,14 +587,14 @@ func TestListsGuaranteed(t *testing.T) {
 	}
 }
 
-// TestManifestWireNewFields: the manifest of the new writer equals the old
-// one byte for byte once the added fields are taken out (§8).
+// TestManifestWireNewFields: the manifest of the new writer equals the v0.2.0
+// writer's byte for byte once the added fields are taken out (§8). The baseline
+// is what v0.2.0's WriteManifest wrote for populatedManifest, unchanged since.
 func TestManifestWireNewFields(t *testing.T) {
-	old := populatedManifest()
 	m := populatedManifest()
 	one := 1
 	yes := true
-	m.Guarantees = []string{kgwbundle.GuaranteeLabelsMarked, kgwbundle.GuaranteeLists}
+	m.Guarantees = []string{kgwbundle.GuaranteeLabelsMarked, kgwbundle.GuaranteeLists, kgwbundle.GuaranteeInstallDetection}
 	m.Lists = []kgwbundle.ListOutcome{{ID: "l1", Version: "v1", Resource: "pods", Kind: "Pod", Domain: kgwbundle.DomainNamespace, Namespace: "gw",
 		Shape: kgwbundle.ShapeObject, Status: kgwbundle.ListComplete, Pages: &one, BodyReceived: &yes, Listed: &one, Written: &one, Members: &one,
 		ListKind: "PodList", Observed: kgwbundle.Observed{Start: t0, End: t0}}}
@@ -600,17 +602,25 @@ func TestManifestWireNewFields(t *testing.T) {
 	m.Items = append([]Item{}, m.Items...)
 	m.Items[0].List = "l1"
 	m.Items[1].Observed = kgwbundle.Observed{Start: t0, End: t0.Add(time.Second)}
-	var got, want bytes.Buffer
+	m.Detection = &kgwbundle.Detection{Status: kgwbundle.DetectionComplete, Rejected: new(0), Observed: kgwbundle.Observed{Start: t0, End: t0},
+		WatchSelectors: []kgwbundle.WatchSelector{{Detector: "kgateway", Selector: "kgateway=kgateway"}}}
+	m.Found = []FoundInstall{{ID: "kgateway-system.kgateway", Namespace: "kgateway-system", Deployment: "kgateway", UID: "d1", Generation: 1,
+		Discovery: pb.DiscoveryScope{Mode: "all"}, ScopeSource: kgwbundle.ScopeAssumed}}
+	m.FoundOmitted = 1
+	want, err := os.ReadFile(filepath.Join("testdata", "manifest-v0.2.0.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got bytes.Buffer
 	mustWrite(t, WriteManifest(&got, m))
-	mustWrite(t, WriteManifest(&want, old))
-	if stripped := stripKeys(t, got.Bytes()); !bytes.Equal(stripped, want.Bytes()) {
-		t.Fatalf("manifest differs beyond the added fields:\ngot:\n%s\nwant:\n%s", stripped, want.Bytes())
+	if stripped := stripKeys(t, got.Bytes()); !bytes.Equal(stripped, want) {
+		t.Fatalf("manifest differs beyond the added fields:\ngot:\n%s\nwant:\n%s", stripped, want)
 	}
 }
 
 // stripKeys re-renders a manifest envelope, with the writer's indent,
-// without the fields this writer added: guarantees, lists, listsOmitted, and
-// each item's list and observed.
+// without the fields this writer added: guarantees, lists, listsOmitted, each
+// item's list and observed, and the scope's detection, found and foundOmitted.
 func stripKeys(t *testing.T, b []byte) []byte {
 	t.Helper()
 	drop := func(path []string, key string) bool {
@@ -619,6 +629,8 @@ func stripKeys(t *testing.T, b []byte) []byte {
 			return key == "guarantees" || key == "lists" || key == "listsOmitted"
 		case "item/items/[]":
 			return key == "list" || key == "observed"
+		case "item/scope":
+			return key == "detection" || key == "found" || key == "foundOmitted"
 		}
 		return false
 	}
