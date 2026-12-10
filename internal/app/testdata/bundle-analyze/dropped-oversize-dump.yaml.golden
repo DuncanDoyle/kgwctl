@@ -199,12 +199,12 @@ item:
     routes: unknown
     routesReason: 'route joins are not decided from a bundle: redaction can make different
       names match'
-    uid: 6a329760-f268-42d9-8bbc-2ff2940409e2
+    uid: 8869a6f7-e953-47f0-be13-5be5292bbf4c
     usable: false
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T16:46:11.307535Z"
+      generatedAt: "2026-12-10T17:17:11.970916Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -239,7 +239,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-10T16:47:10.055658Z"
+            until: "2026-12-10T17:18:10.718993Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -317,7 +317,7 @@ item:
       error: 0
       info: 0
       warning: 0
-    generatedAt: "2026-12-10T16:46:11.307535Z"
+    generatedAt: "2026-12-10T17:17:11.970916Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0

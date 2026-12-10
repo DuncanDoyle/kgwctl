@@ -9,8 +9,8 @@
         "commit": "a1b2c3d"
       },
       "capture": {
-        "start": "2026-12-10T17:46:53.270114+01:00",
-        "end": "2026-12-10T17:46:55.043603+01:00"
+        "start": "2026-12-10T18:17:52.340526+01:00",
+        "end": "2026-12-10T18:17:54.064081+01:00"
       },
       "scope": {
         "allControllers": false,
@@ -259,7 +259,7 @@
         "kgwctl": "v0.1.0",
         "snellius": "v0.10.0"
       },
-      "generatedAt": "2026-12-10T16:46:54.990073Z",
+      "generatedAt": "2026-12-10T17:17:54.061038Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -268,7 +268,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T16:46:54.990073Z",
+        "generatedAt": "2026-12-10T17:17:54.061038Z",
         "installs": [
           {
             "install": {
@@ -335,7 +335,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-10T16:47:53.738341Z",
+                  "until": "2026-12-10T17:18:52.809084Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }
@@ -433,7 +433,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "16ae0234-b777-47a8-a831-0dc04488353e",
+        "uid": "7734220b-4d8b-4129-abc0-54b0c8dd4582",
         "owner": "kgateway-system/http",
         "usable": true,
         "sections": {

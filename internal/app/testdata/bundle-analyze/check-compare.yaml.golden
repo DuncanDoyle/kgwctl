@@ -206,12 +206,12 @@ item:
     routes: unknown
     routesReason: 'route joins are not decided from a bundle: redaction can make different
       names match'
-    uid: b81a3c04-97e3-4965-bb95-fbdde2b69f22
+    uid: 0787b1fa-2107-478e-8c3b-3344d5200983
     usable: false
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T16:45:43.395089Z"
+      generatedAt: "2026-12-10T17:16:44.042218Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -360,7 +360,7 @@ item:
       error: 1
       info: 2
       warning: 0
-    generatedAt: "2026-12-10T16:45:43.395089Z"
+    generatedAt: "2026-12-10T17:16:44.042218Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0

@@ -180,7 +180,7 @@ item:
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T16:46:18.815204Z"
+      generatedAt: "2026-12-10T17:17:18.924729Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -215,7 +215,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-10T16:47:17.56267Z"
+            until: "2026-12-10T17:18:17.923669Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -293,7 +293,7 @@ item:
       error: 0
       info: 0
       warning: 0
-    generatedAt: "2026-12-10T16:46:18.815204Z"
+    generatedAt: "2026-12-10T17:17:18.924729Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0
