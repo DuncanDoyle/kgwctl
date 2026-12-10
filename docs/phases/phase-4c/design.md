@@ -476,6 +476,7 @@ After `kgwbundle.Read` and the 4c.3 view, on the same `*kgwbundle.Bundle`:
    **Clearance rule** *(our call)*: kgwctl keeps a `cleared-offline` only when both hold, else it shows that difference as `undecided-offline` with a `reason`:
    - the report's producer has `module` `github.com/DuncanDoyle/kgwctl` and `registry: stock` (`reason: producer not stock` otherwise, every format-0 and `v0.2.x` report included);
    - the recorded install's `uid` equals the UID of the controller Deployment the offline run assessed (`reason: subject not the same object` when they differ, `reason: subject UID not recorded` when the report has none). The assessed UID is the UID of the archived controller copy `install/<namespace>/<deployment>.yaml`: Snellius decides 005 and the controller 021 only for an unconflicted Deployment, whose copies agree on UID and `resourceVersion` (Snellius design §5.4, §6.2), so that copy is the one assessed.
+   - Known limit *(our call, r8)*: without that member (`--skip install`, or a failed install GET) there is no assessed UID, so a valid clearance shows as `undecided-offline` with `reason: subject UID not recorded`. This errs toward undecided, never toward a false clearance.
 
    The other classes stay as Snellius gives them.
 5. **Versions.** `Result.Snellius` is `offline.Version()` (`version.go:15`): the Snellius dependency's version in a release build. The header already shows the recorded report's producer; kgwctl shows both and claims no parity between different Snellius versions.
