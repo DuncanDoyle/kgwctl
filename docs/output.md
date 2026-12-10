@@ -1027,11 +1027,11 @@ The facts of install detection, with no verdict. kgwctl does not decide whether 
 
 ### FoundInstall
 
-One install as detection saw it. Selectors and `podTemplateHash` get the pattern pass, so a rewritten label value holds `[redacted]`.
+One install as detection saw it. The ID, selectors and `podTemplateHash` get the pattern pass, so a rewritten label value holds `[redacted]`.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | string | The install ID detection resolved: the detector's custom ID, else `<namespace>.<name>`. `--install` and the recorded check report name the install by it. A found install without it is invalid. |
+| `id` | string | The install ID detection resolved: the detector's custom ID, else `<namespace>.<name>`. `--install` and the recorded check report name the install by it. It gets the pattern pass, as the check report does; an ID that holds `[redacted]` cannot join check findings. Two found installs can share an ID, as a downstream detector's custom ID that equals another Deployment's default ID; the ID then names neither, and `--install` with it is a usage error. A found install without it is invalid. |
 | `namespace` | string | Namespace of the controller Deployment. |
 | `deployment` | string | Name of the controller Deployment. |
 | `uid` | string | The Deployment's UID. |

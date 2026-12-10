@@ -496,3 +496,20 @@ func TestFoundSharedID(t *testing.T) {
 		t.Errorf("--install with a shared ID: %v, want a usage error naming both Deployments", err)
 	}
 }
+
+// TestFoundIDRedacted: a custom install ID that matches a credential pattern
+// gets the pattern pass, as the check report does, and the reader reads it
+// as unusable.
+func TestFoundIDRedacted(t *testing.T) {
+	id := "sk-" + strings.Repeat("abcdefgh", 2)
+	sc, det, found := detectFixture{reg: acmeRegistry(acmeDetector{id: id}, nil), deps: []*appsv1.Deployment{acmeDep("acme-system", "acme")}}.
+		facts(t, &Flags{}, false)
+	b := readFacts(t, sc, det, found)
+	_, got := wantDetection(t, b, kgwbundle.ReasonFoundIDRedacted)
+	if f := foundBy(t, got, "acme-system", "acme"); f.ID != "sk-"+kgwbundle.RedactionMarker {
+		t.Errorf("ID %q, want sk-%s", f.ID, kgwbundle.RedactionMarker)
+	}
+	if found[0].ID != id {
+		t.Errorf("the writer changed the caller's found install: %q", found[0].ID)
+	}
+}

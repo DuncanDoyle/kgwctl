@@ -409,9 +409,11 @@ func capStrings(m *Manifest) {
 		m.Scope.Installs = ins
 	}
 	// Found holds label values too: selectors and pod-template-hash get the pattern pass.
+	// So does the ID, as in the recorded check report, so the two agree.
 	found := slices.Clone(m.Found)
 	for i := range found {
 		f := &found[i]
+		f.ID = redact.Pattern(f.ID)
 		capSelectors(&f.Discovery)
 		f.PodSelector = redact.Pattern(f.PodSelector)
 		if f.Pods != nil {
