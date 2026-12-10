@@ -311,7 +311,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "209e6914-e223-4618-a18b-01f6e945ab0a",
+        "uid": "4208ac90-d899-4c67-a06c-8caa4678f03b",
         "owner": "kgateway-system/http",
         "usable": true,
         "sections": {

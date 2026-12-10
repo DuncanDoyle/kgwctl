@@ -1,7 +1,7 @@
 BUNDLE
   Format:                1
   Written by:            kgwctl v0.1.0 (commit a1b2c3d)
-  Captured:              2026-12-10 15:43:55 to 2026-12-10 15:43:56 UTC
+  Captured:              2026-12-10 16:11:40 to 2026-12-10 16:11:42 UTC
   Namespace:             all namespaces
   Controllers:           the selected installs
   Endpoints:             captured
@@ -51,12 +51,12 @@ COVERAGE: complete
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 15:43:56 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 16:11:42 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid 0c35eb08-9c06-4c3c-8f12-3a68aa992542
+  kgateway-system/http-a  owner kgateway-system/http  uid f74ed865-33da-4781-9e5a-5ba509eb28e7
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z

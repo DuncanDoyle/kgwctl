@@ -57,7 +57,7 @@ COVERAGE: incomplete, 4 gaps
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 15:42:47 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 16:10:30 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   1 error, 0 warnings, 2 info
   Install kgateway-system/kgateway · state: error
     error  KGWUI-005  Deployment kgateway-system/kgateway  Controller not ready (0 of 1 replicas)
@@ -65,7 +65,7 @@ FINDINGS RECORDED AT CAPTURE
     info   KGWUI-008                                       Could not verify scope against the controller
 
 PROXIES (1)
-  kgateway-system/http-6f7c9d8b4-ax0  uid 25946caf-c3cd-4f21-aab2-ec53bea5324e
+  kgateway-system/http-6f7c9d8b4-ax0  uid 51e9b0f7-3837-404a-9bba-19bc2c985028
     Config dump: not usable (no record)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 

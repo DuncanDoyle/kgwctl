@@ -1,7 +1,7 @@
 BUNDLE
   Format:                1
   Written by:            kgwctl v0.1.0 (commit a1b2c3d)
-  Captured:              2026-12-10 15:43:53 to 2026-12-10 15:43:54 UTC
+  Captured:              2026-12-10 16:11:38 to 2026-12-10 16:11:40 UTC
   Namespace:             all namespaces
   Controllers:           the selected installs
   Endpoints:             captured
@@ -51,13 +51,13 @@ COVERAGE: complete
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 15:43:54 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-10 16:11:40 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   1 error, 0 warnings, 0 info
   Install kgateway-system/kgateway · state: error
     error  KGWUI-024  Gateway kgateway-system/http  Proxies get no config updates, because referenced clusters are missing
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid 8213d4e7-fe0e-465d-b001-c90f069ba5b0
+  kgateway-system/http-a  owner kgateway-system/http  uid 769d4b9c-a75e-4c17-a6ef-9cd8ad5aac73
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z

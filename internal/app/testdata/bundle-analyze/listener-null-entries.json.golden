@@ -265,7 +265,7 @@
         "kgwctl": "v0.1.0",
         "snellius": "v0.10.0"
       },
-      "generatedAt": "2026-12-10T15:43:03.362683Z",
+      "generatedAt": "2026-12-10T16:10:47.455645Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -274,7 +274,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T15:43:03.362683Z",
+        "generatedAt": "2026-12-10T16:10:47.455645Z",
         "installs": [
           {
             "install": {
@@ -341,7 +341,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-10T15:44:02.110145Z",
+                  "until": "2026-12-10T16:11:46.203887Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }
@@ -439,7 +439,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "00b2442f-5373-4666-b981-5f988330ed65",
+        "uid": "7227de72-ee60-4bbd-b46c-d58bf5d2c030",
         "owner": "kgateway-system/http",
         "usable": true,
         "reason": "listener entries skipped",

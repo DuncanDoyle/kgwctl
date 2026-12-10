@@ -298,7 +298,7 @@
         "kgwctl": "v0.1.0",
         "snellius": "v0.10.0"
       },
-      "generatedAt": "2026-12-10T15:43:38.002977Z",
+      "generatedAt": "2026-12-10T16:11:23.575768Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -307,7 +307,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T15:43:38.002977Z",
+        "generatedAt": "2026-12-10T16:11:23.575768Z",
         "installs": [
           {
             "install": {
@@ -551,7 +551,7 @@
                 "unavailable": "",
                 "error": "3 resources are being processed by the controller",
                 "hold": {
-                  "until": "2026-12-10T15:44:36.752045Z",
+                  "until": "2026-12-10T16:12:22.574363Z",
                   "count": 3,
                   "reason": "Waiting for the controller to process resources"
                 }
@@ -617,7 +617,7 @@
       {
         "namespace": "team-a",
         "pod": "web-6f7c9d8b4-ax0",
-        "uid": "51f9cba3-790b-44ae-84a3-5cea39800f34",
+        "uid": "cbcccc1f-8b82-4e22-a623-086728c9f7c0",
         "usable": false,
         "reason": "no record",
         "listeners": [],
