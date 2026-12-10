@@ -946,7 +946,7 @@ A read window on kgwctl's clock, the clock of `start` and `capturedAt`, in UTC.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `start` | string | RFC3339 time the request was sent: at the HTTP transport for LIST pages, GETs, log streams, metrics scrapes and discovery (the first request of `served.json`), and at the first write on the open tunnel for admin captures and `server_info.json`. |
+| `start` | string | RFC3339 time the request was written to the wire, for a retried request by the attempt that was answered: at the HTTP transport for LIST pages, GETs, log streams, metrics scrapes and discovery (the first request of `served.json`), and at the first write on the open tunnel for admin captures and `server_info.json`. |
 | `end` | string | RFC3339 time the last byte of the response body was read, before decoding and staging. |
 
 ### MemberLimit
