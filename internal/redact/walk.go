@@ -120,16 +120,19 @@ func (w *walker) walk(n *node, at, key string, z zone) {
 	}
 }
 
-// literal redacts a number or boolean that is a credential or a sensitive
-// pair's value; null stays.
+// literal redacts a number or boolean that is a sensitive pair's value, and a
+// number that is a credential; null stays, and so does a boolean under a
+// credential-named key, since one bit holds no credential.
 func (w *walker) literal(n *node, at, key string, z zone) {
-	if string(n.lit) == "null" {
+	lit := string(n.lit)
+	if lit == "null" {
 		return
 	}
 	switch {
 	case z&zPair != 0:
 		n.kind = kindString
 		w.set(n, RuleHeaderPair, at)
+	case lit == "true" || lit == "false":
 	case sensitiveKey(key), z&zKeyName != 0 && !refKey(key):
 		n.kind = kindString
 		w.set(n, RuleKeyName, at)
