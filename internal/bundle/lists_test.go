@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"strings"
@@ -793,5 +795,74 @@ func TestRequestWindow(t *testing.T) {
 	}
 	if _, q := NewRequest(bg, nil); q.Window() != (ReadWindow{}) || q.Sent() {
 		t.Errorf("a Request without the seam has a window")
+	}
+}
+
+// clockReads is a Reads seam with only a clock the test sets.
+type clockReads struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *clockReads) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+func (c *clockReads) set(t time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = t
+}
+func (*clockReads) List(ListSpec) *ListRun    { return nil }
+func (*clockReads) Window(ReadWindow) pb.Sink { return nil }
+
+// tracedTransport calls the request's trace hooks as net/http does, moving
+// the clock first: writes lists each WroteRequest's error and time, then
+// answered says whether response headers arrive, at the answered time.
+type tracedTransport struct {
+	c        *clockReads
+	writes   []error
+	at       []time.Time
+	answered time.Time
+}
+
+func (tt *tracedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	trace := httptrace.ContextClientTrace(req.Context())
+	for i, err := range tt.writes {
+		tt.c.set(tt.at[i])
+		trace.WroteRequest(httptrace.WroteRequestInfo{Err: err})
+	}
+	if tt.answered.IsZero() {
+		return nil, errors.New("connection reset before the response")
+	}
+	tt.c.set(tt.answered)
+	if trace.GotFirstResponseByte != nil {
+		trace.GotFirstResponseByte()
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: req}, nil
+}
+
+// TestRequestLastWrite: a transport that writes the request twice before one
+// response, as Go's does when it retries on another connection after an
+// HTTP/2 GOAWAY or replays an HTTP/1.1 GET, starts the window at the second write.
+func TestRequestLastWrite(t *testing.T) {
+	c := &clockReads{t: t0}
+	tt := &tracedTransport{c: c, writes: []error{nil, nil}, at: []time.Time{t0.Add(time.Second), t0.Add(2 * time.Second)},
+		answered: t0.Add(3 * time.Second)}
+	ctx, q := NewRequest(bg, c)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://api/apis/apps/v1/namespaces/a/deployments/d", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := (&observer{next: tt}).RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := q.Window(), (ReadWindow{Start: t0.Add(2 * time.Second), End: t0.Add(3 * time.Second)}); got != want {
+		t.Errorf("window %+v, want %+v", got, want)
 	}
 }

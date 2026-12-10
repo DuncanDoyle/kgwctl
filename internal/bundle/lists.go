@@ -501,9 +501,13 @@ type pageRecorder struct {
 	raw      bytes.Buffer
 }
 
-// attempt is one attempt of a request: when it was written to the wire and
-// when its last body byte, or its failure, was read.
-type attempt struct{ sent, last time.Time }
+// attempt is one attempt of a request: when it was last written to the wire
+// before its response headers arrived, whether they arrived, and when its
+// last body byte, or its failure, was read.
+type attempt struct {
+	sent, last time.Time
+	answered   bool
+}
 
 // begin starts an attempt of req, replacing an earlier attempt of the same
 // request, which client-go retries only after the server turned it away.
@@ -518,16 +522,25 @@ func (r *pageRecorder) begin(req *http.Request) *attempt {
 	return a
 }
 
-// markSent notes that a was written to the wire.
+// markSent notes that a was written to the wire. A later write before the
+// headers, as Go's transport makes when it retries on another connection,
+// replaces it: the answered write starts the window.
 func (r *pageRecorder) markSent(a *attempt) {
 	if r.now == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if a.sent.IsZero() {
+	if !a.answered {
 		a.sent = r.now()
 	}
+}
+
+// markAnswered notes that a's response headers arrived.
+func (r *pageRecorder) markAnswered(a *attempt) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	a.answered = true
 }
 
 // markRead notes a body read of a: a byte, or a failure or EOF before any
@@ -630,6 +643,7 @@ func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
 				rec.markSent(a)
 			}
 		},
+		GotFirstResponseByte: func() { rec.markAnswered(a) },
 	}))
 	resp, err := o.next.RoundTrip(req)
 	if err != nil {
