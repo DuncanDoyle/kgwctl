@@ -61,6 +61,8 @@ type Result struct {
 	Model  *engine.Model
 	Served []kinds.Served
 	Inputs map[schema.GroupVersionResource]Input
+	// Detectors names the detector that returned each install of Model.
+	Detectors Detectors
 }
 
 // Unavailable returns the inputs that are not ok, sorted by Resource.
@@ -175,12 +177,14 @@ func Load(ctx context.Context, c Clients, reg *extension.Registry, needs Needs) 
 	}
 	// Compute does no I/O here, so it runs on what loaded even past the deadline (§4.4).
 	cfg.Engine.Snapshots = fixedSnapshot{snap}
+	dets := Detectors{}
+	cfg.Engine.Detectors = Recording(cfg.Engine.Detectors, dets)
 	cfg.Engine.Logger = needs.Logger
 	if cfg.Engine.Logger == nil {
 		cfg.Engine.Logger = slog.New(slog.DiscardHandler)
 	}
 	m := engine.New(cfg.Engine).Compute()
-	return &Result{Model: m, Served: cfg.Engine.Served, Inputs: inputs}, nil
+	return &Result{Model: m, Served: cfg.Engine.Served, Inputs: inputs, Detectors: dets}, nil
 }
 
 // resolveServed runs discovery so Load can return at ctx's end: client-go runs

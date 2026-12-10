@@ -379,7 +379,7 @@ func foundInstalls(reg *extension.Registry, res *load.Result) []ib.FoundInstall 
 			Discovery: discoveryScope(r.Scope, nsReadable, res.Model.Snapshot.Namespaces)}
 		if dep := r.Deployment; dep != nil {
 			f.UID, f.Generation, f.ObservedGeneration = string(dep.UID), dep.Generation, dep.Status.ObservedGeneration
-			f.PodSelector, f.Detector = deploymentSelector(dep.Spec.Selector), detectorOf(reg.Detectors, dep)
+			f.PodSelector, f.Detector = deploymentSelector(dep.Spec.Selector), res.Detectors[r.ID()]
 		}
 		f.ScopeSource, f.ScopeProvider = scopeSource(reg.ImplFor(r.Install).Scope, r.Scope.Source)
 		for _, p := range r.Pods {
@@ -402,18 +402,6 @@ func markSelected(found []ib.FoundInstall, sc pb.Scope) {
 			return in.Namespace == found[i].Namespace && in.Deployment == found[i].Deployment
 		})
 	}
-}
-
-// detectorOf names the detector that claims dep, as install.Discover picks it.
-func detectorOf(ds []install.Detector, dep *appsv1.Deployment) string {
-	for _, d := range ds {
-		if d.ControllerSelector().Matches(labels.Set(dep.Labels)) {
-			if _, ok := d.Detect(dep); ok {
-				return d.Name()
-			}
-		}
-	}
-	return ""
 }
 
 // deploymentSelector renders a Deployment's spec.selector; a nil one selects

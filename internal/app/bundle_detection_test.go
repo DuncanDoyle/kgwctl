@@ -131,7 +131,8 @@ func (fx detectFixture) result(t *testing.T) (*extension.Registry, *load.Result)
 			snap.Pods = append(snap.Pods, p)
 		}
 	}
-	found, errs := install.Discover(snap, reg.Detectors)
+	dets := load.Detectors{}
+	found, errs := install.Discover(snap, load.Recording(reg.Detectors, dets))
 	m := &engine.Model{Snapshot: snap}
 	for _, err := range errs {
 		m.Rejected = append(m.Rejected, err.Error())
@@ -150,7 +151,7 @@ func (fx detectFixture) result(t *testing.T) (*extension.Registry, *load.Result)
 		}
 		inputs[gvr] = load.Input{Resource: gvr.Resource, GVR: gvr, State: st}
 	}
-	return reg, &load.Result{Model: m, Inputs: inputs}
+	return reg, &load.Result{Model: m, Inputs: inputs, Detectors: dets}
 }
 
 // facts runs detection and foundInstalls over fx's load, selecting with f.
@@ -421,5 +422,32 @@ func TestFoundInstallID(t *testing.T) {
 		if f := foundBy(t, got, tc.ns, tc.name); f.ID != tc.id {
 			t.Errorf("%s/%s: ID %q, want %q", tc.ns, tc.name, f.ID, tc.id)
 		}
+	}
+}
+
+// copyingDetector claims Deployments labelled copy=me and returns an edited
+// copy without that label, as Snellius permits.
+type copyingDetector struct{ acmeDetector }
+
+func (copyingDetector) Name() string { return "copying" }
+func (copyingDetector) ControllerSelector() labels.Selector {
+	return labels.SelectorFromSet(labels.Set{"copy": "me"})
+}
+func (copyingDetector) Detect(dep *appsv1.Deployment) (install.Install, bool) {
+	c := dep.DeepCopy()
+	delete(c.Labels, "copy")
+	return install.Install{Namespace: dep.Namespace, Name: dep.Name, Deployment: c}, true
+}
+
+// TestDetectorOfEditedCopy: the recorded detector is the one whose Detect
+// returned the install, though its copy no longer carries the claimed label.
+func TestDetectorOfEditedCopy(t *testing.T) {
+	reg := extension.New(extension.WithPack(extension.Pack{Name: "copying", Detectors: []install.Detector{copyingDetector{}}}))
+	dep := acmeDep("copy-system", "copy")
+	dep.Labels = map[string]string{"copy": "me"}
+	reg, res := detectFixture{reg: reg, deps: []*appsv1.Deployment{dep}}.result(t)
+	found := foundInstalls(reg, res)
+	if len(found) != 1 || found[0].Detector != "copying" {
+		t.Errorf("found %+v, want the copying detector", found)
 	}
 }

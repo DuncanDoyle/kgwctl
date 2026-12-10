@@ -1038,7 +1038,7 @@ One install as detection saw it. Selectors and `podTemplateHash` get the pattern
 | `generation` | integer | The Deployment's `metadata.generation`. |
 | `observedGeneration` | integer | The Deployment's `status.observedGeneration`. |
 | `podSelector` | string | The Deployment's `spec.selector`, rendered like `selectors` in DiscoveryScope. |
-| `detector` | string | The detector that claimed the Deployment. |
+| `detector` | string | The detector whose `Detect` returned the install during discovery. |
 | `controllerNames` | string[] | The GatewayClass controller names the detector claims for the install. |
 | `selected` | boolean | True for an install in the scope's `installs`. Absent otherwise. |
 | `discovery` | DiscoveryScope | The install's resolved scope. |
