@@ -194,6 +194,7 @@ func (r *ListRun) Check(p *Page, l *unstructured.UnstructuredList, err error) er
 	undecodable := err != nil && p.rec.wholeBody()
 	if err == nil {
 		n, kind, cerr := checkPage(p.rec, l, r.st.spec)
+		p.rec.release()
 		if cerr == nil {
 			p.n, p.listKind, p.end = n, kind, r.s.w.now()
 			return nil
@@ -399,8 +400,11 @@ type timedReader struct {
 
 func (t *timedReader) Read(p []byte) (int, error) {
 	n, err := t.r.Read(p)
-	now := t.now()
-	t.c.lastRead.Store(&now)
+	// A stalled body that fails keeps its last byte's time; an empty one ends at EOF.
+	if n > 0 || err == io.EOF && t.c.lastRead.Load() == nil {
+		now := t.now()
+		t.c.lastRead.Store(&now)
+	}
 	return n, err
 }
 
@@ -420,6 +424,13 @@ func (r *pageRecorder) bodyByte() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.body
+}
+
+// release drops the raw page once it is checked.
+func (r *pageRecorder) release() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.raw = bytes.Buffer{}
 }
 
 func (r *pageRecorder) wholeBody() bool {
@@ -499,7 +510,8 @@ func checkPage(rec *pageRecorder, l *unstructured.UnstructuredList, spec ListSpe
 		return 0, "", errors.New("no list")
 	}
 	rec.mu.Lock()
-	seen, raw := rec.seen, slices.Clone(rec.raw.Bytes())
+	// client-go has read the whole body, so the transport writes no more.
+	seen, raw := rec.seen, rec.raw.Bytes()
 	rec.mu.Unlock()
 	if !seen {
 		items := make([]typeMeta, len(l.Items))

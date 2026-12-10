@@ -919,7 +919,7 @@ The writer's status rules:
 - `complete`: every page answered, nothing excluded, no `since` filter, and every member placed with `written` equal to `listed`. A `keep` filter that excluded nothing still gives `complete`.
 - `filtered`: as `complete`, but something was excluded or the `since` filter applied, and `written` plus the exclusions equals `listed`. Events are always `filtered`.
 - `incomplete`: every page answered, but a member was not placed (reason `dropped`, or `late` when the seal came first) or objects were lost.
-- `denied`: a page got a 403. `failed`: another error or the deadline. Reason `no-body` when no page was accounted and no successful response sent a body byte; `error-after-page` after an accounted page; `undecodable` for a page that failed its checks; `in-flight` when the seal came while a page was in flight or between pages.
+- `denied`: a page got a 403. `failed`: another error or the deadline. Reason `no-body` when no page was accounted and no successful response sent a body byte; `error-after-page` after an accounted page; `undecodable` for a page that failed its checks; `in-flight` when the seal came while a page was in flight or between pages. A `failed` list may carry no reason: a successful response whose body was cut off mid-page, with `bodyReceived: true`.
 - `not-attempted`: registered, never sent.
 
 A reader may fall back to another read of the same objects only for `denied` or `failed` with reason `no-body`, `pages: 0` and `bodyReceived: false`, and only through the error item that names the outcome.

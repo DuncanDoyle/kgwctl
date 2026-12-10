@@ -519,7 +519,7 @@ func TestReadWindows(t *testing.T) {
 	h := newListHarness(t)
 	metrics := pb.Path{pb.ControllerDir, "ns", "p", pb.MetricsFile}
 	start := h.s.Now()
-	// The body arrives in three reads, each a clock step later than the request.
+	// The body arrives in two reads with bytes, each a clock step after the last; an empty read and EOF follow.
 	mustWrite(t, h.s.Window(ReadWindow{Start: start}).(*sink).Prometheus(bg, metrics,
 		&chunks{parts: []string{"# TYPE up gauge\n", "up 1\n", ""}}, pb.Source{}))
 
@@ -542,8 +542,8 @@ func TestReadWindows(t *testing.T) {
 	bd := h.read(t)
 
 	w, ok := bd.ReadWindow(metrics.String())
-	if !ok || !w.Start.Equal(start) || w.End.Sub(start) < 3*time.Second {
-		t.Errorf("metrics window %+v (%v), want from %v to after its last read", w, ok, start)
+	if !ok || !w.Start.Equal(start) || w.End.Sub(start) != 2*time.Second {
+		t.Errorf("metrics window %+v (%v), want from %v to its last byte", w, ok, start)
 	}
 	wa, _ := bd.ReadWindow(a.String())
 	wb, _ := bd.ReadWindow(b.String())
@@ -685,4 +685,42 @@ func copyDropping(dec *json.Decoder, out *bytes.Buffer, path []string, drop func
 	}
 	out.WriteString(map[json.Delim]string{'{': "}", '[': "]"}[d])
 	return nil
+}
+
+// stalled returns its part, then reads the clock as a stall would let time
+// pass, and fails.
+type stalled struct {
+	part string
+	s    *sink
+	at   time.Time
+}
+
+func (r *stalled) Read(p []byte) (int, error) {
+	if r.part != "" {
+		n := copy(p, r.part)
+		r.part = ""
+		return n, nil
+	}
+	r.at = r.s.Now()
+	return 0, errors.New("stream reset")
+}
+
+// TestReadWindowStalledBody: a body that stalls and then fails ends its
+// window at its last byte, not at the failure (§14.4).
+func TestReadWindowStalledBody(t *testing.T) {
+	h := newListHarness(t)
+	p := pb.Path{pb.ProxiesDir, "ns", "p", pb.LogsDir, "envoy.log"}
+	r := &stalled{part: "line one\n", s: h.s}
+	start := h.s.Now()
+	_ = h.s.Window(ReadWindow{Start: start}).Text(bg, p, r, pb.Source{})
+	if err := h.w.Finalize([]string{"c"}, Manifest{}); err != nil {
+		t.Fatal(err)
+	}
+	it := itemByPath(h.w.Committed().Items, p.String())
+	if len(it) != 1 {
+		t.Fatalf("items %+v", it)
+	}
+	if w := it[0].Observed; !w.Start.Equal(start) || !w.End.After(start) || !w.End.Before(r.at) {
+		t.Errorf("window %+v, want it to end after %v and before the stall at %v", w, start, r.at)
+	}
 }
