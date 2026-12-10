@@ -146,7 +146,7 @@ func collectNamespaces(ctx context.Context, env pb.Env, s pb.Sink) error {
 		}()
 		if err != nil {
 			// Namespaces are cluster-scoped, so the source names no namespace.
-			get.sink().Error(pb.Path{pb.WorkloadsDir, ns, pb.NamespaceFile}, pb.Source{Operation: pb.OpList}, err)
+			get.errSink().Error(pb.Path{pb.WorkloadsDir, ns, pb.NamespaceFile}, pb.Source{Operation: pb.OpList}, err)
 			continue
 		}
 		if err := writeNamespace(ctx, get.sink(), u); err != nil {

@@ -436,6 +436,16 @@ func (q *Request) Window() ReadWindow {
 	return ReadWindow{Start: start, End: end}
 }
 
+// Sent reports whether the Observe transport saw the request sent.
+func (q *Request) Sent() bool {
+	if q.rec == nil {
+		return false
+	}
+	q.rec.mu.Lock()
+	defer q.rec.mu.Unlock()
+	return !q.rec.sent.IsZero()
+}
+
 // recorderKey carries a request's recorder in its context.
 type recorderKey struct{}
 

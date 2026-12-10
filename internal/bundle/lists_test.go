@@ -782,3 +782,16 @@ func TestErrorKeepsWindow(t *testing.T) {
 		}
 	}
 }
+
+// TestRequestWindow: a GET's window falls back to the caller's clock without
+// the Observe transport, and Sent tells such a request from one it saw sent.
+func TestRequestWindow(t *testing.T) {
+	h := newListHarness(t)
+	_, q := NewRequest(bg, h.s)
+	if w := q.Window(); q.Sent() || !w.Start.Before(w.End) {
+		t.Errorf("window %+v, sent %v; want the fallback and not sent", w, q.Sent())
+	}
+	if _, q := NewRequest(bg, nil); q.Window() != (ReadWindow{}) || q.Sent() {
+		t.Errorf("a Request without the seam has a window")
+	}
+}

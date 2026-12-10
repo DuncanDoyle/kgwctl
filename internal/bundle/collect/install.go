@@ -80,7 +80,7 @@ func (installCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) erro
 		u, err := env.Dynamic.Resource(deploymentsGVR).Namespace(in.Namespace).Get(rctx, in.Deployment, metav1.GetOptions{})
 		cancel()
 		if err != nil {
-			get.sink().Error(p, src, err)
+			get.errSink().Error(p, src, err)
 			continue
 		}
 		u.SetGroupVersionKind(deploymentsGVR.GroupVersion().WithKind("Deployment"))

@@ -49,6 +49,15 @@ func (g getRead) sink() pb.Sink {
 	return windowed(g.s, w.Start, w.End)
 }
 
+// errSink returns the Sink for the GET's error record: with its window only
+// when the transport saw the request sent.
+func (g getRead) errSink() pb.Sink {
+	if !g.q.Sent() {
+		return g.s
+	}
+	return g.sink()
+}
+
 // listing is one LIST through the writer's seam; run is nil without it.
 type listing struct {
 	s   pb.Sink
