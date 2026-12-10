@@ -540,3 +540,93 @@ func TestGetWithoutWriteHasNoWindow(t *testing.T) {
 		t.Errorf("window %+v, want unknown", w)
 	}
 }
+
+// lateWrite is a transport that reports response headers and returns, then
+// reports the request write during the body's first read, as HTTP/2 can
+// when its read loop beats the writer; with noWrite it never reports one.
+type lateWrite struct{ noWrite bool }
+
+func (l lateWrite) RoundTrip(req *http.Request) (*http.Response, error) {
+	trace := httptrace.ContextClientTrace(req.Context())
+	if trace != nil && trace.GotFirstResponseByte != nil {
+		trace.GotFirstResponseByte()
+	}
+	body := "2026-12-10T09:00:00Z started\n"
+	if strings.HasSuffix(req.URL.Path, "/proxy/metrics") {
+		body = "# TYPE up gauge\nup 1\n"
+	}
+	var write func()
+	if !l.noWrite && trace != nil && trace.WroteRequest != nil {
+		write = func() { trace.WroteRequest(httptrace.WroteRequestInfo{}) }
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: &firstRead{ReadCloser: io.NopCloser(strings.NewReader(body)), first: write},
+		Request: req}, nil
+}
+
+// firstRead calls first, if set, before its first read.
+type firstRead struct {
+	io.ReadCloser
+	once  sync.Once
+	first func()
+}
+
+func (f *firstRead) Read(p []byte) (int, error) {
+	f.once.Do(func() {
+		if f.first != nil {
+			f.first()
+		}
+	})
+	return f.ReadCloser.Read(p)
+}
+
+// TestStreamWindowAtCommit: a metrics scrape and a log stream whose request
+// write is reported only while the body is read have a window once
+// committed; without any reported write they have none.
+func TestStreamWindowAtCommit(t *testing.T) {
+	for _, noWrite := range []bool{false, true} {
+		cfg := ib.Observe(ib.Guard(&rest.Config{Host: "http://api.invalid", Transport: lateWrite{noWrite: noWrite}}))
+		sc, err := collect.StatusScraper(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kube, err := kubernetes.NewForConfig(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rs := []pb.Replica{proxyReplica("a", corev1.PodRunning, true)}
+		b := runReadReplicas(t, pb.Env{Kube: podsOf(rs...), Replicas: rs, RequestTimeout: 5 * time.Second},
+			collect.ProxyMetrics(sc), collect.Logs(collect.KubeLogSource(kube)))
+		for _, p := range []string{"proxies/gw/a/metrics.txt", "proxies/gw/a/logs/kgateway-proxy.log"} {
+			if rs := b.Records(p); len(rs) != 1 || rs[0].Status != kgwbundle.ItemOK {
+				t.Fatalf("%s records %+v, want one ok record", p, rs)
+			}
+			if _, ok := b.ReadWindow(p); ok == noWrite {
+				t.Errorf("no write %v: %s window known %v", noWrite, p, ok)
+			}
+		}
+	}
+}
+
+// runReadReplicas is runRead with env's replicas inventoried in the
+// manifest, so a replica's items can be evidence.
+func runReadReplicas(t *testing.T, env pb.Env, cs ...pb.Collector) *kgwbundle.Bundle {
+	t.Helper()
+	l, err := ib.DefaultLimits(ib.MinSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp, err := ib.NewSpool(t.TempDir(), l.RAM, l.MaxSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	w := ib.NewWriter(ib.Stdout(&buf), sp, "kgwctl-bundle-test", l, redact.Options{}, "", time.Now)
+	if _, err := ib.Run(context.Background(), cs, env, w, ib.Manifest{Replicas: env.Replicas}, ib.RunOptions{Workers: 1}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := kgwbundle.Read(bytes.NewReader(buf.Bytes()), kgwbundle.ReadOptions{MaxTotal: l.MaxSize})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

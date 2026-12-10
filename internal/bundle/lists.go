@@ -45,6 +45,9 @@ type Reads interface {
 // stream the Sink reads, whose window ends at the last byte it reads.
 type ReadWindow struct {
 	Start, End time.Time
+	// From, if set, gives the start when the item is committed, after its
+	// body was read: From's Start then. The window ends at the last body byte.
+	From *Request
 }
 
 // ListSpec is one built-in LIST: the request, its domain and shape, and the
@@ -153,7 +156,7 @@ func (s *sink) Now() time.Time { return s.w.now() }
 
 // Window implements Reads.
 func (s *sink) Window(r ReadWindow) pb.Sink {
-	return &sink{w: s.w, name: s.name, read: read{start: r.Start, end: r.End}}
+	return &sink{w: s.w, name: s.name, read: read{start: r.Start, end: r.End, from: r.From}}
 }
 
 // Sink returns a Sink whose writes name the list, each holding objects
@@ -369,12 +372,17 @@ type read struct {
 	objects int // listed objects in each write
 	start   time.Time
 	end     time.Time // zero: the last body byte read
+	from    *Request  // set: the start is from's Start at commit
 }
 
 // observed is c's read window, ending at the last body byte read when the
 // read set no end; zero when c has no valid window.
 func (c *call) observed() kgwbundle.Observed {
 	r := c.read
+	if r.from != nil {
+		// Read at commit: HTTP/2 can report the request write while the body is read.
+		r.start, r.end = r.from.Start(), time.Time{}
+	}
 	if r.start.IsZero() {
 		return kgwbundle.Observed{}
 	}
@@ -393,7 +401,7 @@ func (c *call) observed() kgwbundle.Observed {
 // timed returns r, noting the time of each read in c when c's window ends
 // at its last body byte.
 func (w *Writer) timed(c *call, r io.Reader) io.Reader {
-	if c.read.start.IsZero() || !c.read.end.IsZero() {
+	if c.read.from == nil && (c.read.start.IsZero() || !c.read.end.IsZero()) {
 		return r
 	}
 	return &timedReader{r: r, c: c, now: w.now}

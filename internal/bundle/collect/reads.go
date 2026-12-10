@@ -53,7 +53,10 @@ func (g getRead) errSink() pb.Sink {
 // streamSink returns the Sink for a streamed body: its window starts when the
 // request was sent and ends at the last byte the Sink reads.
 func (g getRead) streamSink() pb.Sink {
-	return windowed(g.s, g.q.Start(), time.Time{})
+	if r, ok := g.s.(ib.Reads); ok && g.q != nil {
+		return r.Window(ib.ReadWindow{From: g.q})
+	}
+	return g.s
 }
 
 // listing is one LIST through the writer's seam; run is nil without it.
