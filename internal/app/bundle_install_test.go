@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/snellius/pkg/extension"
@@ -289,6 +290,10 @@ func installCases() []conformanceCase {
 					!slices.Equal(f.ControllerNames, []string{"example.com/acme"}) {
 					t.Errorf("competing install %+v, want kgateway-system watched, whole, claiming example.com/acme", f)
 				}
+				sel := foundInstall(t, installDetected(t, b), "kgateway-system", "kgateway")
+				if !sel.Selected || !b.SelectorsWhole(sel.Discovery) || !slices.Equal(sel.ControllerNames, []string{install.UpstreamControllerName}) {
+					t.Errorf("selected install %+v, want selected, whole, claiming kgateway's name", sel)
+				}
 			}},
 		// The same overlap with kgateway's controller name: both installs claim
 		// the Gateway's class, which the recorded report flags as KGWUI-009.
@@ -445,5 +450,24 @@ func TestInstallFixtures(t *testing.T) {
 			recordedFindings(t, b, tc.findings)
 			tc.check(t, b)
 		})
+	}
+}
+
+// TestDetectionSlowEndpoints: a slow EndpointSlices list, well inside
+// --timeout, never makes detection late: no timeout item, warning or loading reason.
+func TestDetectionSlowEndpoints(t *testing.T) {
+	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io"},
+		testenv.Action{Delay: 2 * time.Second})
+	b, r := readBundle(t, env, nil, "--timeout", "2m")
+	d, _, reason := b.InstallDetection()
+	if reason != "" || d.Status != kgwbundle.DetectionComplete {
+		t.Errorf("InstallDetection %q, detection %+v; want usable and complete", reason, d)
+	}
+	if rs := b.Records("inventory/detection"); len(rs) != 0 {
+		t.Errorf("detection records %+v, want none", rs)
+	}
+	if strings.Contains(r.stderr, "install detection timed out") {
+		t.Errorf("stderr %q warns of a detection timeout", r.stderr)
 	}
 }

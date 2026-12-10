@@ -319,3 +319,18 @@ func TestLoadRequestedNotLoaded(t *testing.T) {
 		t.Fatalf("err = %v, want a non-timeout error", err)
 	}
 }
+
+// TestLoadWaitsForEndpoints: slow Services and EndpointSlices watches are
+// waited for, so no input reads loading before the deadline (Snellius setup doc).
+func TestLoadWaitsForEndpoints(t *testing.T) {
+	env := testenv.New(t, testenv.Options{Fixtures: []string{healthy}})
+	for _, res := range []string{"services", "endpointslices.discovery.k8s.io"} {
+		env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: res}, testenv.Action{Delay: 2 * time.Second})
+	}
+	r := mustLoad(t, env, 20*time.Second, load.Needs{})
+	for gvr, in := range r.Inputs {
+		if in.State == load.StateLoading {
+			t.Errorf("%s is loading before the deadline", gvr)
+		}
+	}
+}

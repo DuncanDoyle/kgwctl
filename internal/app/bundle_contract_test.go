@@ -92,6 +92,8 @@ func contract024(t *testing.T, b *kgwbundle.Bundle, withheld bool) {
 	if r := ev.Record; !ok || r.Membership != kgwbundle.MembershipIndependent || r.Source.Identity != "verified" {
 		t.Fatalf("%s: window %+v (%v), record %+v; want its own window, identity verified", contractMetrics, w, ok, r)
 	}
+	// creationTimestamp has one-second precision and is rounded down, so this
+	// order check is loose by up to a second.
 	created, err := time.Parse(time.RFC3339, gw.Metadata.CreationTimestamp)
 	if err != nil || created.IsZero() || created.After(w.Start) {
 		t.Errorf("Gateway created %v, sample read %v to %v; want a creation time no later than the read", created, w.Start, w.End)
@@ -164,10 +166,10 @@ func downstreamFacts(t *testing.T, b *kgwbundle.Bundle) {
 			t.Errorf("a list outcome for the downstream kind: %+v", l.Outcome)
 		}
 	}
-	for _, c := range b.Collectors() {
-		if c.Name == "widgets" && c.Status != kgwbundle.CollectorOK {
-			t.Errorf("widgets collector %s", c.Status)
-		}
+	if !slices.ContainsFunc(b.Collectors(), func(c kgwbundle.CollectorEntry) bool {
+		return c.Name == "widgets" && c.Status == kgwbundle.CollectorOK
+	}) {
+		t.Errorf("collectors %+v, want widgets ok", b.Collectors())
 	}
 }
 

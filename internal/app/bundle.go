@@ -238,12 +238,14 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			detStart := now()
 			res, err := loadBundle(dctx, reg, dc)
 			detObserved := kgwbundle.Observed{Start: detStart.UTC(), End: now().UTC()}
+			// Read before dcancel: detection is late only when its deadline ended the load.
+			detEnded := dctx.Err() != nil
 			dcancel()
 			// An interrupt aborts; any other detection failure is sealed without cluster data (D-030).
 			if err != nil && cmd.Context().Err() != nil {
 				return &ExitError{Code: 2, Err: loadError(cmd.Context(), err, rc.Host)}
 			}
-			detectLate := res != nil && stillLoading(res)
+			detectLate := res != nil && detEnded && stillLoading(res)
 			// Detection's facts are taken before an --install that names no install drops res (design §14.6).
 			det := detection(reg.Detectors, res, err, detectLate, detObserved)
 			var found []ib.FoundInstall
@@ -475,8 +477,9 @@ func detectionError(err error, outcome, host string) error {
 	return loadError(context.Background(), err, host)
 }
 
-// stillLoading reports whether detection ended with inputs still loading,
-// which happens only when its context ended first.
+// stillLoading reports whether the load returned with inputs still loading.
+// An input Load does not wait for can also read loading, so the caller
+// checks that the detection context ended too.
 func stillLoading(res *load.Result) bool {
 	for _, in := range res.Inputs {
 		if in.State == load.StateLoading {
