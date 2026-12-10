@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"regexp"
 	"slices"
 	"sync"
@@ -571,7 +572,14 @@ func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
 	if rec == nil {
 		return o.next.RoundTrip(req)
 	}
-	rec.markSent()
+	// Sent once the request is written to the wire; a dial that fails sent nothing.
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
+		WroteRequest: func(i httptrace.WroteRequestInfo) {
+			if i.Err == nil {
+				rec.markSent()
+			}
+		},
+	}))
 	resp, err := o.next.RoundTrip(req)
 	if err != nil {
 		rec.mu.Lock()

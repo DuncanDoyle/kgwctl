@@ -48,12 +48,13 @@ func (c *phaseClock) set(t time.Time) {
 
 var w0 = time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 
-// stamp is request i's time at phase k: 1 sent, 2 body served, 3 body closed.
+// stamp is request i's time at phase k: 1 sent, 2 body read, 3 body closed.
 func stamp(i, k int) time.Time { return w0.Add(time.Duration(i*10+k) * time.Second) }
 
-// phasedTransport moves the clock to phase 1 as request i is sent and to
-// phase 3 when its body is closed, after it was decoded. It runs one request
-// at a time, from its send to its close, so concurrent requests keep their phases.
+// phasedTransport moves the clock to phase 1 as request i is sent, to phase
+// 2 as its body is first read and to phase 3 when the body is closed, after it
+// was decoded. It runs one request at a time, from its send to its close, so
+// concurrent requests keep their phases.
 type phasedTransport struct {
 	next  http.RoundTripper
 	c     *phaseClock
@@ -75,7 +76,7 @@ func (p *phasedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return resp, err
 	}
 	var once sync.Once
-	resp.Body = &closeHook{ReadCloser: resp.Body, close: func() {
+	resp.Body = &closeHook{ReadCloser: resp.Body, first: func() { p.c.set(stamp(i, 2)) }, close: func() {
 		once.Do(func() { p.c.set(stamp(i, 3)); p.gate.Unlock() })
 	}}
 	return resp, nil
@@ -104,7 +105,13 @@ func (p *phasedTransport) index(t *testing.T, path string) int {
 
 type closeHook struct {
 	io.ReadCloser
-	close func()
+	read         sync.Once
+	first, close func()
+}
+
+func (h *closeHook) Read(p []byte) (int, error) {
+	h.read.Do(h.first)
+	return h.ReadCloser.Read(p)
 }
 
 func (h *closeHook) Close() error {
@@ -145,7 +152,6 @@ func TestGetAndListWindowsAtTransport(t *testing.T) {
 	c := &phaseClock{t: w0}
 	pt := &phasedTransport{c: c}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c.set(stamp(pt.index(t, r.URL.Path), 2))
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case deploymentPath:
@@ -266,7 +272,6 @@ func TestProxyAdminWindowAtRequest(t *testing.T) {
 func phasedServer(t *testing.T, c *phaseClock, pt *phasedTransport, reply http.HandlerFunc) *rest.Config {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c.set(stamp(pt.index(t, r.URL.Path), 2))
 		reply(w, r)
 	}))
 	t.Cleanup(srv.Close)
@@ -385,5 +390,24 @@ func TestServerInfoWindowAtRequest(t *testing.T) {
 		if got := manifestItem(t, m, p).Observed; got != requestWindow(0) {
 			t.Errorf("%s window %+v, want %+v", p, got, requestWindow(0))
 		}
+	}
+}
+
+// TestUnsentGetHasNoWindow: a GET whose connection is refused never reached
+// the wire, so its error record has no window.
+func TestUnsentGetHasNoWindow(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	host := srv.URL
+	srv.Close() // nothing listens: the dial is refused before the request is written
+	d, err := dynamic.NewForConfig(ib.Observe(ib.Guard(&rest.Config{Host: host})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := pb.Env{Dynamic: d, Discovery: widgetDiscovery(), RequestTimeout: 5 * time.Second,
+		Scope: pb.Scope{Installs: []pb.Install{{Namespace: "kgateway-system", Deployment: "kgateway"}}}}
+	m := clockedRun(t, &phaseClock{t: w0}, env, collect.Install())
+	it := manifestItem(t, m, "install/kgateway-system/kgateway.yaml")
+	if it.Status == pb.ItemOK || it.Observed != (kgwbundle.Observed{}) {
+		t.Errorf("item %+v, want an error record without a window", it)
 	}
 }
