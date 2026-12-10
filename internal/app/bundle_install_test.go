@@ -95,7 +95,8 @@ func TestDetectionTwoInstalls(t *testing.T) {
 		team := "team-" + strings.TrimPrefix(ns, "kgw-")
 		if f.Selected != sel || f.ScopeSource != kgwbundle.ScopeFromPod || !b.SelectorsWhole(f.Discovery) ||
 			!slices.Equal(f.Discovery.Selectors, []string{"kubernetes.io/metadata.name=" + team}) || len(f.Pods) != 1 ||
-			!strings.HasSuffix(f.Discovery.Source, " "+f.Pods[0].Name+" uid "+f.Pods[0].UID) {
+			f.ScopePod == nil || *f.ScopePod != (kgwbundle.PodRef{Name: f.Pods[0].Name, UID: f.Pods[0].UID}) ||
+			f.Discovery.Source != "snellius M-4 (interim): KGW_DISCOVERY_NAMESPACE_SELECTORS on pod" {
 			t.Errorf("found %+v, want selected %v, scope %s read from its Pod", f, sel, team)
 		}
 	}

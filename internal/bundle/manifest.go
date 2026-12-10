@@ -128,6 +128,7 @@ type FoundInstall struct {
 	Selected                       bool
 	Discovery                      pb.DiscoveryScope
 	ScopeSource, ScopeProvider     string
+	ScopePod                       *kgwbundle.PodRef
 	Pods                           []kgwbundle.FoundPod
 }
 
@@ -222,7 +223,8 @@ func wireDiscovery(d pb.DiscoveryScope) kgwbundle.DiscoveryScope {
 func wireFound(f FoundInstall) kgwbundle.FoundInstall {
 	return kgwbundle.FoundInstall{Namespace: f.Namespace, Deployment: f.Deployment, UID: f.UID, Generation: f.Generation,
 		ObservedGeneration: f.ObservedGeneration, PodSelector: f.PodSelector, Detector: f.Detector, ControllerNames: f.ControllerNames,
-		Selected: f.Selected, Discovery: wireDiscovery(f.Discovery), ScopeSource: f.ScopeSource, ScopeProvider: f.ScopeProvider, Pods: f.Pods}
+		Selected: f.Selected, Discovery: wireDiscovery(f.Discovery), ScopeSource: f.ScopeSource, ScopeProvider: f.ScopeProvider,
+		ScopePod: f.ScopePod, Pods: f.Pods}
 }
 
 func wireReplica(r pb.Replica) kgwbundle.Replica {

@@ -36,6 +36,7 @@ var docTypes = map[string]reflect.Type{
 	"WatchSelector":    reflect.TypeFor[kgwbundle.WatchSelector](),
 	"FoundInstall":     reflect.TypeFor[kgwbundle.FoundInstall](),
 	"FoundPod":         reflect.TypeFor[kgwbundle.FoundPod](),
+	"PodRef":           reflect.TypeFor[kgwbundle.PodRef](),
 }
 
 func jsonFields(t reflect.Type) []string {

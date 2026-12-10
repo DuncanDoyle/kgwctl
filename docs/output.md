@@ -1006,7 +1006,7 @@ The facts of install detection, with no verdict. kgwctl does not decide whether 
 |---|---|---|
 | `status` | string | `complete` when the Deployment and Pod inputs of detection were read whole and detection settled before its deadline, else `incomplete`. |
 | `reason` | string | Why detection is incomplete: `denied` (an input got a 403), `failed` (another error) or `loading` (an input or the load was cut by the deadline). A denial is named over a failure, and a failure over a deadline. |
-| `rejected` | integer | Candidates detection rejected though their reads succeeded, such as an install with an invalid ID. Their errors are not recorded, since they can quote cluster data. `0` when detection failed. |
+| `rejected` | integer | Candidates detection rejected though their reads succeeded, such as an install with an invalid ID. Their errors are not recorded, since they can quote cluster data. Absent when detection is incomplete, since the count is then unknown. |
 | `observed` | Observed | From the loader's start to detection settling. Every fact in `found` was read inside it. |
 | `watchSelectors` | WatchSelector[] | The controller Pod watch selectors that fed detection, one per detector. The Pods detection saw match at least one of them. |
 
@@ -1032,10 +1032,18 @@ One install as detection saw it. Selectors and `podTemplateHash` get the pattern
 | `detector` | string | The detector that claimed the Deployment. |
 | `controllerNames` | string[] | The GatewayClass controller names the detector claims for the install. |
 | `selected` | boolean | True for an install in the scope's `installs`. Absent otherwise. |
-| `discovery` | DiscoveryScope | The install's resolved scope. When `scopeSource` is `pod`, `source` ends with `pod <name> uid <uid>`, the Pod it was read from. |
+| `discovery` | DiscoveryScope | The install's resolved scope. |
 | `scopeSource` | string | Where the scope came from: `pod` (a controller Pod's env), `template` (the Deployment's Pod template, when the loader held no Pod), `assumed` (no scope provider, so all namespaces) or `provider` (another registered scope provider). |
 | `scopeProvider` | string | The provider's name, for `provider`. |
+| `scopePod` | PodRef | The Pod the scope was read from, for `pod`; it is one of `pods`. A found install with source `pod` and no `scopePod` is invalid. |
 | `pods` | FoundPod[] | The Pods the loader held for the Deployment: those in its namespace that its `spec.selector` matches, among the Pods a watch selector matched. |
+
+### PodRef
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Pod name. |
+| `uid` | string | Pod UID. |
 
 ### FoundPod
 

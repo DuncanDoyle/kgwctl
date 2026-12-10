@@ -312,7 +312,7 @@ var detectorInputs = []schema.GroupVersionResource{cache.DeploymentsGVR, cache.P
 // load, or nil when it failed with err; late is a load cut by its deadline.
 // It records facts only, no verdict on the scopes detection found.
 func detection(ds []install.Detector, res *load.Result, err error, late bool, obs kgwbundle.Observed) *kgwbundle.Detection {
-	d := &kgwbundle.Detection{Status: kgwbundle.DetectionComplete, Rejected: new(int), Observed: obs, WatchSelectors: watchSelectors(ds)}
+	d := &kgwbundle.Detection{Status: kgwbundle.DetectionComplete, Observed: obs, WatchSelectors: watchSelectors(ds)}
 	if res == nil {
 		d.Status, d.Reason = kgwbundle.DetectionIncomplete, kgwbundle.DetectionFailed
 		switch ib.ItemStatus(err) {
@@ -323,7 +323,7 @@ func detection(ds []install.Detector, res *load.Result, err error, late bool, ob
 		}
 		return d
 	}
-	*d.Rejected = len(res.Model.Rejected)
+	d.Rejected = new(len(res.Model.Rejected))
 	var denied, failed, loading bool
 	for _, gvr := range detectorInputs {
 		in, ok := res.Inputs[gvr]
@@ -339,6 +339,10 @@ func detection(ds []install.Detector, res *load.Result, err error, late bool, ob
 		d.Status, d.Reason = kgwbundle.DetectionIncomplete, kgwbundle.DetectionFailed
 	case loading || late:
 		d.Status, d.Reason = kgwbundle.DetectionIncomplete, kgwbundle.DetectionLoading
+	}
+	// Over incomplete inputs the count is partial, so it is left unknown.
+	if d.Status != kgwbundle.DetectionComplete {
+		d.Rejected = nil
 	}
 	return d
 }
@@ -383,7 +387,7 @@ func foundInstalls(reg *extension.Registry, res *load.Result) []ib.FoundInstall 
 				Ready: podReady(p), Terminating: p.DeletionTimestamp != nil})
 			// The scope's Pod by name and UID, since a rollout can hold Pods with other scopes.
 			if f.ScopeSource == kgwbundle.ScopeFromPod && r.Scope.Source == "pod "+p.Name {
-				f.Discovery.Source += " " + p.Name + " uid " + string(p.UID)
+				f.ScopePod = &kgwbundle.PodRef{Name: p.Name, UID: string(p.UID)}
 			}
 		}
 		out = append(out, f)
@@ -432,6 +436,7 @@ func scopeSource(p install.ScopeProvider, source string) (string, string) {
 	case core && source == install.SourceDeploymentTemplate:
 		return kgwbundle.ScopeFromTemplate, ""
 	}
+	// Also kgateway's provider with neither a Pod nor a template, which a detected install never has.
 	return kgwbundle.ScopeFromProvider, p.Name()
 }
 

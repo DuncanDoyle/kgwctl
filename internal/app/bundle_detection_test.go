@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -292,8 +291,8 @@ func TestDetectionIncomplete(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			sc, det, found := tc.fx.facts(t, &Flags{}, tc.late)
 			d, _ := wantDetection(t, readFacts(t, sc, det, found), tc.want)
-			if d == nil || d.Status != tc.status || d.Reason != tc.reason {
-				t.Errorf("detection %+v, want %s %q", d, tc.status, tc.reason)
+			if d == nil || d.Status != tc.status || d.Reason != tc.reason || (d.Rejected == nil) != (tc.status != kgwbundle.DetectionComplete) {
+				t.Errorf("detection %+v, want %s %q, a rejected count only when complete", d, tc.status, tc.reason)
 			}
 		})
 	}
@@ -308,7 +307,7 @@ func TestDetectionIncomplete(t *testing.T) {
 		errors.New("no route to host"): kgwbundle.DetectionFailed} {
 		d, found := wantDetection(t, readFacts(t, pb.Scope{}, detection(extension.New().Detectors, nil, err, false, kgwbundle.Observed{}), nil),
 			kgwbundle.ReasonDetectionIncomplete)
-		if d == nil || d.Reason != reason || found != nil || *d.Rejected != 0 {
+		if d == nil || d.Reason != reason || found != nil || d.Rejected != nil {
 			t.Errorf("%v: detection %+v, found %+v; want %q and no Found", err, d, found, reason)
 		}
 	}
@@ -338,7 +337,8 @@ func TestFoundPodsAndScopeSource(t *testing.T) {
 		}
 		// Snellius reads the scope from the first Ready Pod, which is terminating here.
 		if f.Generation != 2 || f.ObservedGeneration != 1 || !slices.Equal(f.Pods, want) || f.ScopeSource != kgwbundle.ScopeFromPod ||
-			!strings.HasSuffix(f.Discovery.Source, " on pod kgateway-a-0 uid uid-kgateway-a-0") {
+			f.ScopePod == nil || *f.ScopePod != (kgwbundle.PodRef{Name: "kgateway-a-0", UID: "uid-kgateway-a-0"}) ||
+			f.Discovery.Source != discoverySource+" on pod" {
 			t.Errorf("found %+v", f)
 		}
 	})
@@ -380,4 +380,33 @@ func TestFoundPodsAndScopeSource(t *testing.T) {
 			t.Errorf("found %+v, want the acme-scope provider's selectors", f)
 		}
 	})
+}
+
+// greedyDetector claims every Deployment labelled kgateway=kgateway, like
+// kgateway's own detector, so two detectors match one Deployment.
+type greedyDetector struct{ acmeDetector }
+
+func (greedyDetector) Name() string { return "greedy" }
+func (greedyDetector) ControllerSelector() labels.Selector {
+	return labels.SelectorFromSet(labels.Set{"kgateway": "kgateway"})
+}
+
+// TestDetectorOfMatchesDiscover: when two detectors match one Deployment, the
+// recorded detector is the one Snellius's Discover picked, in either order.
+func TestDetectorOfMatchesDiscover(t *testing.T) {
+	for _, greedyFirst := range []bool{true, false} {
+		reg := extension.New(extension.WithPack(extension.Pack{Name: "greedy", Detectors: []install.Detector{greedyDetector{}}}))
+		if !greedyFirst {
+			reg.Detectors = []install.Detector{reg.Detectors[1], reg.Detectors[0]}
+		}
+		reg, res := detectFixture{reg: reg, deps: []*appsv1.Deployment{kgwDep("kgw-a", "kgateway", "")}}.result(t)
+		if len(res.Model.Installs) != 1 {
+			t.Fatalf("installs %+v", res.Model.Installs)
+		}
+		// Discover's choice shows in the pack stamped on the install.
+		want := map[string]string{"greedy": "greedy", "kgateway": "kgateway"}[res.Model.Installs[0].Resolved.Impl]
+		if got := foundInstalls(reg, res)[0].Detector; got != want || (want == "greedy") != greedyFirst {
+			t.Errorf("greedy first %v: detector %q, Discover picked %q", greedyFirst, got, want)
+		}
+	}
 }
