@@ -444,7 +444,7 @@ func (q *Request) Sent() bool {
 	}
 	q.rec.mu.Lock()
 	defer q.rec.mu.Unlock()
-	return !q.rec.sent.IsZero()
+	return !q.rec.firstSent().IsZero()
 }
 
 // Start is when the transport sent the request; without the Observe
@@ -456,10 +456,10 @@ func (q *Request) Start() time.Time {
 	}
 	q.rec.mu.Lock()
 	defer q.rec.mu.Unlock()
-	if q.rec.sent.IsZero() {
-		return q.rec.created
+	if t := q.rec.firstSent(); !t.IsZero() {
+		return t
 	}
-	return q.rec.sent
+	return q.rec.created
 }
 
 // Transport returns next with q's recorder in each request's context, for a
@@ -492,32 +492,82 @@ type pageRecorder struct {
 	now     func() time.Time // nil records no times
 	page    bool             // keep a 2xx body for the page checks
 	created time.Time        // when the caller made the recorder
-	sent    time.Time        // the first attempt sent
-	last    time.Time        // the last body byte read, or the failure
-	seen    bool             // a 2xx response reached the transport
-	body    bool             // a 2xx body delivered a byte
-	eof     bool             // the 2xx body was read to its end
-	raw     bytes.Buffer
+	// attempts holds each request's latest attempt, by method and URL: a
+	// retry replaces the attempt the server turned away.
+	attempts map[string]*attempt
+	seen     bool // a 2xx response reached the transport
+	body     bool // a 2xx body delivered a byte
+	eof      bool // the 2xx body was read to its end
+	raw      bytes.Buffer
 }
 
-// markSent notes the first attempt's send; a retry keeps it.
-func (r *pageRecorder) markSent() {
+// attempt is one attempt of a request: when it was written to the wire and
+// when its last body byte, or its failure, was read.
+type attempt struct{ sent, last time.Time }
+
+// begin starts an attempt of req, replacing an earlier attempt of the same
+// request, which client-go retries only after the server turned it away.
+func (r *pageRecorder) begin(req *http.Request) *attempt {
+	a := &attempt{}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.attempts == nil {
+		r.attempts = map[string]*attempt{}
+	}
+	r.attempts[req.Method+" "+req.URL.String()] = a
+	return a
+}
+
+// markSent notes that a was written to the wire.
+func (r *pageRecorder) markSent(a *attempt) {
 	if r.now == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.sent.IsZero() {
-		r.sent = r.now()
+	if a.sent.IsZero() {
+		a.sent = r.now()
 	}
 }
 
-// markRead notes a body read: a byte, or a failure or EOF before any byte.
-func (r *pageRecorder) markRead(n int, err error) {
-	if r.now == nil || n == 0 && (err == nil || !r.last.IsZero()) {
+// markRead notes a body read of a: a byte, or a failure or EOF before any
+// byte. The caller holds r.mu.
+func (r *pageRecorder) markRead(a *attempt, n int, err error) {
+	if r.now == nil || n == 0 && (err == nil || !a.last.IsZero()) {
 		return
 	}
-	r.last = r.now()
+	a.last = r.now()
+}
+
+// sentSpan is the window of the latest attempts that were sent: from the
+// first send to the last read. ok is false when none was sent. The caller
+// holds r.mu.
+func (r *pageRecorder) sentSpan() (start, end time.Time, ok bool) {
+	for _, a := range r.attempts {
+		if a.sent.IsZero() {
+			continue
+		}
+		if !ok || a.sent.Before(start) {
+			start = a.sent
+		}
+		if !ok || a.last.After(end) {
+			end = a.last
+		}
+		ok = true
+	}
+	return start, end, ok && !end.IsZero()
+}
+
+// firstSent is the earliest send of the latest attempts; zero when none was
+// sent. The caller holds r.mu.
+func (r *pageRecorder) firstSent() time.Time {
+	var t time.Time
+	for _, a := range r.attempts {
+		if !a.sent.IsZero() && (t.IsZero() || a.sent.Before(t)) {
+			t = a.sent
+		}
+	}
+	return t
 }
 
 // window is the request's read window. Without the Observe transport, as
@@ -525,10 +575,10 @@ func (r *pageRecorder) markRead(n int, err error) {
 func (r *pageRecorder) window(now func() time.Time) (time.Time, time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.sent.IsZero() || r.last.IsZero() {
-		return r.created, now()
+	if start, end, ok := r.sentSpan(); ok {
+		return start, end
 	}
-	return r.sent, r.last
+	return r.created, now()
 }
 
 func (r *pageRecorder) bodyByte() bool {
@@ -573,17 +623,18 @@ func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
 		return o.next.RoundTrip(req)
 	}
 	// Sent once the request is written to the wire; a dial that fails sent nothing.
+	a := rec.begin(req)
 	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{
 		WroteRequest: func(i httptrace.WroteRequestInfo) {
 			if i.Err == nil {
-				rec.markSent()
+				rec.markSent(a)
 			}
 		},
 	}))
 	resp, err := o.next.RoundTrip(req)
 	if err != nil {
 		rec.mu.Lock()
-		rec.markRead(0, err)
+		rec.markRead(a, 0, err)
 		rec.mu.Unlock()
 		return resp, err
 	}
@@ -595,7 +646,7 @@ func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
 		rec.eof = false
 		rec.mu.Unlock()
 	}
-	resp.Body = &recordedBody{ReadCloser: resp.Body, rec: rec, data: data}
+	resp.Body = &recordedBody{ReadCloser: resp.Body, rec: rec, a: a, data: data}
 	return resp, nil
 }
 
@@ -603,6 +654,7 @@ func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
 type recordedBody struct {
 	io.ReadCloser
 	rec  *pageRecorder
+	a    *attempt
 	data bool
 }
 
@@ -610,7 +662,7 @@ func (b *recordedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.rec.mu.Lock()
 	defer b.rec.mu.Unlock()
-	b.rec.markRead(n, err)
+	b.rec.markRead(b.a, n, err)
 	if !b.data {
 		return n, err
 	}

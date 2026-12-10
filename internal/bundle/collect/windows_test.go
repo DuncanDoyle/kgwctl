@@ -411,3 +411,67 @@ func TestUnsentGetHasNoWindow(t *testing.T) {
 		t.Errorf("item %+v, want an error record without a window", it)
 	}
 }
+
+// TestRetriedWindowsAtTransport: API Priority and Fairness answers the first
+// attempt of a GET and of a LIST page with 429 and Retry-After, and client-go
+// retries. Each window is the answered attempt's, not the rejected one's.
+func TestRetriedWindowsAtTransport(t *testing.T) {
+	c := &phaseClock{t: w0}
+	pt := &phasedTransport{c: c}
+	var (
+		mu   sync.Mutex
+		hits = map[string]int{}
+	)
+	cfg := phasedServer(t, c, pt, func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		first := hits[r.URL.Path] == 1
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if first {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"TooManyRequests","code":429}`)
+			return
+		}
+		switch r.URL.Path {
+		case deploymentPath:
+			_, _ = io.WriteString(w, `{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"kgateway","namespace":"kgateway-system","uid":"d1"}}`)
+		case classesPath:
+			_, _ = io.WriteString(w, `{"apiVersion":"gateway.networking.k8s.io/v1","kind":"GatewayClassList","metadata":{},`+
+				`"items":[{"apiVersion":"gateway.networking.k8s.io/v1","kind":"GatewayClass","metadata":{"name":"gc","uid":"g1"}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	d, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := pb.Env{Dynamic: d, Discovery: widgetDiscovery(), RequestTimeout: 5 * time.Second,
+		Scope: pb.Scope{Installs: []pb.Install{{Namespace: "kgateway-system", Deployment: "kgateway"}}}}
+	m := clockedRun(t, c, env, collect.Install())
+	// The answered attempt is the second request to each path.
+	answered := func(path string) int {
+		pt.mu.Lock()
+		defer pt.mu.Unlock()
+		n := 0
+		for i, q := range pt.paths {
+			if q == path {
+				if n++; n == 2 {
+					return i
+				}
+			}
+		}
+		t.Fatalf("no retry of %s in %v", path, pt.paths)
+		return -1
+	}
+	if got, want := manifestItem(t, m, "install/kgateway-system/kgateway.yaml").Observed, requestWindow(answered(deploymentPath)); got != want {
+		t.Errorf("Deployment window %+v, want %+v", got, want)
+	}
+	for _, o := range m.Lists {
+		if want := requestWindow(answered(classesPath)); o.Resource == "gatewayclasses" && o.Observed != want {
+			t.Errorf("gatewayclasses window %+v, want %+v", o.Observed, want)
+		}
+	}
+}
