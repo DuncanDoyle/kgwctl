@@ -106,6 +106,7 @@ type Writer struct {
 	excl        map[Exclusion]int // Count is zero in keys
 	granted     map[grantKey]bool // grants denied items need, per namespace
 	frozen      []Exclusion
+	lists       []*listState // in registration order until commit numbers them
 	runLog      []string
 	runLogN     int64
 	runLogCut   bool
@@ -157,7 +158,8 @@ func (w *Writer) Log(line string) {
 // them, with a truncation line and its open PEM block's pem-tail finding
 // unless it was fully read; a kept Pod item gets
 // reread-failed, as its pending re-read is discarded. Any other late result
-// is not written. Exclude counts are frozen. Later Sink calls return ErrSealed.
+// is not written. Exclude counts and list outcomes are frozen. Later Sink
+// calls return ErrSealed.
 func (w *Writer) Seal() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -187,6 +189,7 @@ func (w *Writer) Seal() {
 		c.late = true
 	}
 	w.frozen = w.exclusions()
+	w.sealLists()
 }
 
 // exclusions returns the counts sorted by kind then reason; the caller holds w.mu.

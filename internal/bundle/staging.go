@@ -13,7 +13,7 @@ import (
 // begin registers a Sink write after checking the seal, the path, the source
 // and exact duplicates within the collector. Case variants and path
 // conflicts are resolved at commit. ctx bounds the Pod re-read.
-func (w *Writer) begin(ctx context.Context, collector string, p pb.Path, ctype string, src pb.Source, text bool) (*call, error) {
+func (w *Writer) begin(ctx context.Context, collector string, rd read, p pb.Path, ctype string, src pb.Source, text bool) (*call, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.sealed {
@@ -22,11 +22,11 @@ func (w *Writer) begin(ctx context.Context, collector string, p pb.Path, ctype s
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	c := &call{ctx: ctx, collector: collector, path: p, ctype: ctype, src: src, text: text}
+	c := &call{ctx: ctx, collector: collector, path: p, ctype: ctype, src: src, text: text, read: rd}
 	if pb.ValidatePath(p) != nil {
 		it := c.item(w)
 		it.Path, it.Status, it.Reason = safePath(p), pb.ItemFailed, ReasonInvalidPath
-		w.addRecord(collector, it, nil, nil)
+		w.addCallRecord(c, it, nil)
 		// ValidatePath's error quotes the bad component, so it is not returned.
 		return nil, fmt.Errorf("%w: %s", pb.ErrInvalidPath, safePath(p))
 	}
@@ -35,7 +35,7 @@ func (w *Writer) begin(ctx context.Context, collector string, p pb.Path, ctype s
 		it := c.item(w)
 		it.Source.Identity = ""
 		it.Status, it.Reason = pb.ItemFailed, ReasonInvalidSource
-		w.addRecord(collector, it, nil, nil)
+		w.addCallRecord(c, it, nil)
 		return nil, fmt.Errorf("%w: source", pb.ErrInvalidPath)
 	}
 	c.key = p.String()
@@ -54,7 +54,7 @@ func (w *Writer) duplicate(c *call) error {
 	w.sp.release(&c.e)
 	it := c.item(w)
 	it.Status, it.Reason = pb.ItemDropped, ReasonDuplicate
-	w.addRecord(c.collector, it, nil, nil)
+	w.addCallRecord(c, it, nil)
 	return fmt.Errorf("%w: %s", pb.ErrDuplicate, c.path)
 }
 
@@ -71,7 +71,7 @@ func (w *Writer) stage(c *call, reason string) (*record, error) {
 	it.Status, it.Reason = pb.ItemOK, reason
 	it.Redactions = c.found.total
 	e := c.e
-	r := w.addRecord(c.collector, it, nil, &e)
+	r := w.addCallRecord(c, it, &e)
 	r.findings, r.fomit = c.found.list, c.found.omitted
 	return r, nil
 }
@@ -81,7 +81,7 @@ func (w *Writer) fail(c *call, status pb.ItemStatus, reason string, err error) e
 	w.sp.release(&c.e)
 	it := c.item(w)
 	it.Status, it.Reason = status, reason
-	w.addRecord(c.collector, it, nil, nil)
+	w.addCallRecord(c, it, nil)
 	return err
 }
 
@@ -156,7 +156,7 @@ func (w *Writer) reread(ctx context.Context, src pb.Source) pb.CaptureIdentity {
 // structured reads a body up to limit, redacts it with fn and stages it. A
 // redacted body that fails check, if set, is dropped as over a structural limit.
 func (w *Writer) structured(c *call, r io.Reader, limit int64, fn func([]byte, redact.Options) ([]byte, []redact.Finding, error), check func([]byte) error) error {
-	body, err := io.ReadAll(io.LimitReader(r, limit+1))
+	body, err := io.ReadAll(io.LimitReader(w.timed(c, r), limit+1))
 	if err != nil {
 		return w.finish(c, outcome{status: ItemStatus(err), reason: w.errorText(err), err: err})
 	}

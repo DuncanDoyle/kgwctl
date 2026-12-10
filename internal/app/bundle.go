@@ -168,7 +168,8 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			}
 			// Every bundle-owned client, install detection included, goes through the guard (§6.1).
 			// Collectors list per kind and namespace, so they get install detection's throttle.
-			grc := load.ThrottleDefaults(ib.Guard(rc))
+			// Observe lets the writer see each list page's status and raw body (phase 4c §14.3).
+			grc := load.ThrottleDefaults(ib.Observe(ib.Guard(rc)))
 			// Server Warning headers are dropped: their text never reaches stderr (§7.1).
 			grc.WarningHandler, grc.WarningHandlerWithContext = rest.NoWarnings{}, rest.NoWarnings{}
 			kube, err := kubernetes.NewForConfig(grc)

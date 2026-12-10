@@ -4,6 +4,8 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
@@ -18,6 +20,9 @@ type record struct {
 	fomit     int // distinct findings past maxFileFindings
 	e         *entry
 	omit      bool // an intentional omission: never degrades or reaches errors.txt
+	// list is the list whose objects the item holds, objects how many.
+	list    *listState
+	objects int
 }
 
 // maxFileFindings caps the distinct findings kept per item.
@@ -71,6 +76,9 @@ type call struct {
 	// done marks a text item fully read and awaiting its re-read, with its reason.
 	done       bool
 	doneReason string
+	// read is the write's list or read window; lastRead the time of its last body read.
+	read     read
+	lastRead atomic.Pointer[time.Time]
 }
 
 // safePath renders p for a record, with every component that fails
@@ -116,6 +124,19 @@ func (w *Writer) addRecord(collector string, it Item, fs []redact.Finding, e *en
 	return r
 }
 
+// addCallRecord records c's outcome as it, linked to c's list; the caller
+// holds w.mu. A member write of a list counts as ended either way.
+func (w *Writer) addCallRecord(c *call, it Item, e *entry) *record {
+	r := w.addRecord(c.collector, it, nil, e)
+	if l := c.read.list; l != nil {
+		l.ended++
+		if r != nil {
+			r.list, r.objects = l, c.read.objects
+		}
+	}
+	return r
+}
+
 // addOmission appends an omission record; the caller holds w.mu. Omissions
 // have their own maxFailRecords bound per collector, apart from failures.
 func (w *Writer) addOmission(collector string, it Item) {
@@ -129,7 +150,7 @@ func (w *Writer) addOmission(collector string, it Item) {
 }
 
 func (c *call) item(w *Writer) Item {
-	return Item{Path: c.path.String(), ContentType: c.ctype, CapturedAt: w.now(), Source: safeSource(c.src)}
+	return Item{Path: c.path.String(), ContentType: c.ctype, CapturedAt: w.now(), Source: safeSource(c.src), Observed: c.observed()}
 }
 
 // uidRe is a Kubernetes UID: hex digits and dashes.

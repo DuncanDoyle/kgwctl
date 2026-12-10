@@ -880,7 +880,66 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 | `truncated` | boolean | True for the minimal manifest. Absent otherwise. |
 | `memberLimit` | MemberLimit | The archive member limit and the items refused for it. Kept in the minimal manifest. |
 | `proxyInventory` | ProxyInventory | The outcome of the proxy Pod list. Absent when no inventory ran, for example when install detection failed, and in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
-| `guarantees` | string[] | Facts the writer vouches for. A fact without its guarantee is unknown. The writer always gives `labels-marked`: every `metadata.labels` value that redaction rewrote holds `[redacted]`, any other value is the API server's, and no label key is removed or renamed. It also covers `selectorsClipped`. Absent in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
+| `guarantees` | string[] | Facts the writer vouches for. A fact without its guarantee is unknown. The writer always gives `labels-marked`: every `metadata.labels` value that redaction rewrote holds `[redacted]`, any other value is the API server's, and no label key is removed or renamed. It also covers `selectorsClipped`. The writer always gives `lists` too: `lists`, each item's `list` and each item's `observed` are recorded, so a bundle that lists nothing is told apart from an earlier writer's. Absent in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
+| `lists` | ListOutcome[] | One outcome per built-in LIST. Absent in bundles of earlier writers, and in the minimal and placeholder manifests. |
+| `listsOmitted` | integer | Outcomes left out of `lists`. |
+
+### ListOutcome
+
+One outcome per built-in LIST that produces a population: resources, workloads (Deployments, Pods, Services, EndpointSlices, Events), the Namespace list in all-namespace mode, GatewayClasses in the install collector, and the CRD list. The proxy Pod list has `proxyInventory` instead. A GET, such as a Namespace under `-n` or an install's Deployment, is an independent read: its item has its own `observed`.
+
+An outcome is registered before the first request, accounted per page, and frozen when the collection deadline seals the bundle. Its status says what the writer placed, not what survives in the manifest: a reader that needs the population checks the committed items that name the list (kgwbundle `ProveList`). An empty custom-resource list never proves its domain empty.
+
+Before client-go's decoding is trusted, each page body is checked: `items` is an array, `metadata.continue` is absent or a string, `apiVersion` is the requested group version, `kind` is `<Kind>List` for a built-in kind (any other kind for a custom resource), and each item's `apiVersion` and `kind`, when present, are the requested ones. A page that fails fails the list with reason `undecodable`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | Unique in the bundle: `l1`, `l2`, …, in collector order. Items name it in `list`. |
+| `group` | string | The requested API group. Absent for the core group. |
+| `version` | string | The requested version. |
+| `resource` | string | The requested resource, plural. |
+| `kind` | string | The kind discovery gave for the resource. |
+| `domain` | string | `namespace` (one namespace), `all-namespaces` (a namespaced kind listed cluster-wide) or `cluster` (a cluster-scoped kind). |
+| `namespace` | string | The listed namespace, for `domain: namespace`. |
+| `shape` | string | `object` (whole objects), or `projection` for the Namespace files (name and labels) and `crds.json` (metadata only). |
+| `status` | string | `complete`, `filtered`, `incomplete`, `denied`, `failed` or `not-attempted`. |
+| `reason` | string | Why an incomplete, denied or failed list fell short: `dropped`, `late`, `in-flight`, `no-body`, `undecodable` or `error-after-page`. |
+| `pages` | integer | Pages accounted before the seal. |
+| `bodyReceived` | boolean | Whether a successful response delivered any body byte, even one that did not decode. |
+| `listed` | integer | Objects in the accounted pages. |
+| `written` | integer | Objects in the members placed in the archive. |
+| `members` | integer | Members due for the list, empty files included, fixed before the first is written. |
+| `excluded` | ListExclusion[] | Objects the writer's filters left out, per namespace and reason. |
+| `filters` | string[] | Filters applied, even when nothing matched: `keep`, `since` (Events, with `window.since`), `gateway-api-crds`. |
+| `listKind` | string | The `kind` of the list envelope the server returned. |
+| `observed` | Observed | From the first page's request to the last accounted page's answer. Absent when no page was accounted. |
+
+The writer's status rules:
+
+- `complete`: every page answered, nothing excluded, no `since` filter, and every member placed with `written` equal to `listed`. A `keep` filter that excluded nothing still gives `complete`.
+- `filtered`: as `complete`, but something was excluded or the `since` filter applied, and `written` plus the exclusions equals `listed`. Events are always `filtered`.
+- `incomplete`: every page answered, but a member was not placed (reason `dropped`, or `late` when the seal came first) or objects were lost.
+- `denied`: a page got a 403. `failed`: another error or the deadline. Reason `no-body` when no page was accounted and no successful response sent a body byte; `error-after-page` after an accounted page; `undecodable` for a page that failed its checks; `in-flight` when the seal came while a page was in flight or between pages.
+- `not-attempted`: registered, never sent.
+
+A reader may fall back to another read of the same objects only for `denied` or `failed` with reason `no-body`, `pages: 0` and `bodyReceived: false`, and only through the error item that names the outcome.
+
+### ListExclusion
+
+| Field | Type | Meaning |
+|---|---|---|
+| `namespace` | string | The namespace of the left-out objects. Absent for a cluster-scoped kind. |
+| `reason` | string | `ownership` or `scope` for the `keep` filter, `since` for Events outside the window, `gateway-api-crds` for other CRDs. |
+| `count` | integer | Objects left out. |
+
+### Observed
+
+A read window on kgwctl's clock, the clock of `start` and `capturedAt`, in UTC.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `start` | string | RFC3339 time the request was sent. |
+| `end` | string | RFC3339 time the last byte of the response body was read, before staging. |
 
 ### MemberLimit
 
@@ -1024,6 +1083,8 @@ Values appear only for `-A`, `--all-controllers`, `--since`, `--tail`, `--timeou
 | `status` | string | `ok`, `skipped`, `denied`, `disabled`, `failed`, `timeout` or `dropped`. |
 | `reason` | string | Why the item has its status, such as `no install`, `timeout` or `missing kind`. |
 | `redactions` | integer | Values redacted in the file. |
+| `list` | string | The `id` of the list outcome whose objects the item holds. An error item of a failed LIST names it too. Absent for other items. |
+| `observed` | Observed | The item's own read window: a GET, a log, a metrics scrape, a config dump, stats, certs, `server_info.json` and `served.json`. Absent for an item of a list, which uses its list's window, for computed items such as `check.json` and `version.json`, and for items of downstream collectors. |
 
 Some items stand for a file that was not written:
 

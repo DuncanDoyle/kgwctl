@@ -29,6 +29,9 @@ var docTypes = map[string]reflect.Type{
 	"Window":           reflect.TypeFor[kgwbundle.Window](),
 	"Replica":          reflect.TypeFor[kgwbundle.Replica](),
 	"ReplicaContainer": reflect.TypeFor[kgwbundle.Container](),
+	"ListOutcome":      reflect.TypeFor[kgwbundle.ListOutcome](),
+	"ListExclusion":    reflect.TypeFor[kgwbundle.ListExclusion](),
+	"Observed":         reflect.TypeFor[kgwbundle.Observed](),
 }
 
 func jsonFields(t reflect.Type) []string {
@@ -90,6 +93,8 @@ func TestBundleManifestDocMatchesSchema(t *testing.T) {
 		{"ManifestItem", "status", []string{"ok", "skipped", "denied", "disabled", "failed", "timeout", "dropped"}},
 		{"Exclusion", "reason", reasonValues()},
 		{"ItemSource", "identity", identityValues()},
+		{"ListOutcome", "status", []string{"complete", "filtered", "incomplete", "denied", "failed", "not-attempted"}},
+		{"ListOutcome", "reason", []string{"dropped", "late", "in-flight", "no-body", "undecodable", "error-after-page"}},
 	}
 	for _, e := range enums {
 		row := regexp.MustCompile("(?m)^\\| `" + e.field + "` \\|.*$").FindString(subs[e.sub])

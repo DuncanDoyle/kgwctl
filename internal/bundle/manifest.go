@@ -72,6 +72,11 @@ type Item struct {
 	Status      pb.ItemStatus `json:"status"`
 	Reason      string        `json:"reason,omitempty"`
 	Redactions  int           `json:"redactions,omitempty"`
+	// List names the list outcome whose objects the item holds, or whose LIST
+	// failed; set at commit.
+	List string `json:"list,omitempty"`
+	// Observed is the item's own read window; an item of a list uses its list's.
+	Observed kgwbundle.Observed `json:"observed,omitzero"`
 }
 
 // Manifest is the content of manifest.json.
@@ -102,6 +107,9 @@ type Manifest struct {
 	// Guarantees are the facts the writer vouches for, such as
 	// kgwbundle.GuaranteeLabelsMarked; they survive bounding too.
 	Guarantees []string `json:"guarantees,omitempty"`
+	// Lists are the outcomes of the built-in LISTs, under GuaranteeLists.
+	Lists        []kgwbundle.ListOutcome `json:"lists,omitempty"`
+	ListsOmitted int                     `json:"listsOmitted,omitempty"`
 }
 
 // WriteManifest writes m, converted to the wire types at the current format
@@ -150,6 +158,8 @@ func toWire(m Manifest) kgwbundle.Manifest {
 		MemberLimit:       m.MemberLimit,
 		ProxyInventory:    m.ProxyInventory,
 		Guarantees:        m.Guarantees,
+		Lists:             m.Lists,
+		ListsOmitted:      m.ListsOmitted,
 	}
 }
 
@@ -204,7 +214,7 @@ func wireItem(it Item) kgwbundle.Item {
 		ws.Operation = s.Operation.String()
 	}
 	return kgwbundle.Item{Path: it.Path, Size: it.Size, ContentType: it.ContentType, CapturedAt: it.CapturedAt, Source: ws,
-		Status: kgwbundle.ItemStatus(it.Status), Reason: it.Reason, Redactions: it.Redactions}
+		Status: kgwbundle.ItemStatus(it.Status), Reason: it.Reason, Redactions: it.Redactions, List: it.List, Observed: it.Observed}
 }
 
 type countWriter struct{ n int64 }
@@ -246,7 +256,7 @@ func cutEscaped(s string, n int) string {
 
 // Bound limits m so that its encoding is at most max bytes (no limit when max
 // is not positive). It drops list entries in this order, recording each drop
-// in an omitted count: items, replicas, workload namespaces, outside-bound
+// in an omitted count: items, list outcomes, replicas, workload namespaces, outside-bound
 // namespaces, unwatched namespace names, selectors, installs, collectors. When that is not enough it
 // replaces m with a minimal manifest marked Truncated. Every field of the
 // minimal manifest is capped, so it stays under 1 MiB, below the smallest
@@ -262,6 +272,10 @@ func Bound(m *Manifest, max int64) {
 	items, itemsOm := m.Items, m.ItemsOmitted
 	fit(m, max, len(items), func(k int) {
 		m.Items, m.ItemsOmitted = items[:k], itemsOm+len(items)-k
+	})
+	lists, listsOm := m.Lists, m.ListsOmitted
+	fit(m, max, len(lists), func(k int) {
+		m.Lists, m.ListsOmitted = lists[:k], listsOm+len(lists)-k
 	})
 	reps, repsOm := m.Replicas, m.ReplicasOmitted
 	fit(m, max, len(reps), func(k int) {
@@ -420,6 +434,7 @@ func minimal(m Manifest) Manifest {
 		ReplicasOmitted:   m.ReplicasOmitted + len(m.Replicas),
 		CollectorsOmitted: m.CollectorsOmitted + len(m.Collectors),
 		ItemsOmitted:      m.ItemsOmitted + len(m.Items),
+		ListsOmitted:      m.ListsOmitted + len(m.Lists),
 		Truncated:         true,
 		MemberLimit:       m.MemberLimit,
 		ProxyInventory:    m.ProxyInventory,

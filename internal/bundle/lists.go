@@ -1,0 +1,569 @@
+package bundle
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"slices"
+	"sync"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/rest"
+
+	"github.com/DuncanDoyle/kgwbundle"
+	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
+)
+
+// Reads is the writer's internal seam for list outcomes and read windows
+// (phase 4c design §14.3, §14.4). Every Sink from Writer.Sink implements it;
+// built-in collectors reach it by type assertion. List and Window take types
+// only this module can name, so a downstream collector's items carry
+// neither a list nor a window.
+type Reads interface {
+	// List registers a list outcome for spec, not-attempted until its first
+	// page is sent. It returns nil once sealed or for a spec with an invalid
+	// name; a nil ListRun records nothing.
+	List(spec ListSpec) *ListRun
+	// Now reads the writer's clock, the clock of every read window.
+	Now() time.Time
+	// Window returns a Sink whose writes carry the read window r.
+	Window(r ReadWindow) pb.Sink
+}
+
+// ReadWindow is a read window on the writer's clock. Start is when the
+// request was sent; End when the last body byte was read, or zero for a
+// stream the Sink reads, whose window ends at the last byte it reads.
+type ReadWindow struct {
+	Start, End time.Time
+}
+
+// ListSpec is one built-in LIST: the request, its domain and shape, and the
+// filters the collector applies.
+type ListSpec struct {
+	GVR schema.GroupVersionResource
+	// Kind is the kind discovery gave for GVR.
+	Kind string
+	// Namespace is the one namespace listed. Empty lists all namespaces, or a
+	// cluster-scoped kind when Cluster is set.
+	Namespace string
+	Cluster   bool
+	// Projection marks the Namespace files and crds.json.
+	Projection bool
+	// BuiltIn marks a built-in kind, whose list envelope kind is <Kind>List.
+	BuiltIn bool
+	Filters []kgwbundle.ListFilter
+}
+
+// listPhase is where a list stands.
+type listPhase int
+
+const (
+	listRegistered listPhase = iota // no page sent
+	listSending                     // a page in flight, or between pages
+	listDone                        // last page accounted, members fixed
+	listFailed                      // an error or a page that failed the checks
+)
+
+// listState is one list outcome; the writer's mutex guards it, and seal
+// freezes it.
+type listState struct {
+	spec      ListSpec
+	collector string
+	seq       int
+	id        string // numbered at commit
+
+	phase      listPhase
+	status     kgwbundle.ListStatus // denied or failed, when listFailed
+	reason     kgwbundle.ListReason
+	pages      int
+	listed     int
+	body       bool          // a 2xx body delivered a byte
+	cur        *pageRecorder // the page in flight
+	listKind   string
+	start, end time.Time
+	members    int
+	excluded   []kgwbundle.ListExclusion
+
+	ended   int  // member writes recorded
+	late    bool // seal came before every member write was recorded
+	placed  int  // members placed at commit
+	written int  // objects in placed members
+}
+
+// ListRun is one registered list. Its methods are safe to call concurrently
+// with Seal: once sealed they change nothing.
+type ListRun struct {
+	s  *sink
+	st *listState
+}
+
+// Page is one page request of a ListRun.
+type Page struct {
+	rec      *pageRecorder
+	n        int
+	listKind string
+	end      time.Time
+}
+
+// nameRe bounds a version or resource name taken from discovery.
+var nameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
+
+// List implements Reads.
+func (s *sink) List(spec ListSpec) *ListRun {
+	group := pb.Core
+	if spec.GVR.Group != "" {
+		group = spec.GVR.Group
+	}
+	_, gerr := pb.Name(pb.Group, group)
+	_, kerr := pb.Name(pb.Kind, spec.Kind)
+	if gerr != nil || kerr != nil || !nameRe.MatchString(spec.GVR.Version) || !nameRe.MatchString(spec.GVR.Resource) {
+		return nil
+	}
+	if spec.Namespace != "" {
+		if _, err := pb.Name(pb.Namespace, spec.Namespace); err != nil || spec.Cluster {
+			return nil
+		}
+	}
+	s.w.mu.Lock()
+	defer s.w.mu.Unlock()
+	if s.w.sealed {
+		return nil
+	}
+	s.w.seq++
+	st := &listState{spec: spec, collector: s.name, seq: s.w.seq}
+	st.spec.Filters = slices.Clone(spec.Filters)
+	s.w.lists = append(s.w.lists, st)
+	return &ListRun{s: s, st: st}
+}
+
+// Now implements Reads.
+func (s *sink) Now() time.Time { return s.w.now() }
+
+// Window implements Reads.
+func (s *sink) Window(r ReadWindow) pb.Sink {
+	return &sink{w: s.w, name: s.name, read: read{start: r.Start, end: r.End}}
+}
+
+// Sink returns a Sink whose writes name the list, each holding objects
+// listed objects. An error record it writes names the list too.
+func (r *ListRun) Sink(objects int) pb.Sink {
+	return &sink{w: r.s.w, name: r.s.name, read: read{list: r.st, objects: objects}}
+}
+
+// Send starts a page request: the first sets the window's start. The request
+// must be sent with the returned context, whose recorder the Observe
+// transport fills.
+func (r *ListRun) Send(ctx context.Context) (context.Context, *Page) {
+	rec := &pageRecorder{}
+	if r == nil {
+		return ctx, &Page{rec: rec}
+	}
+	w := r.s.w
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.sealed && (r.st.phase == listRegistered || r.st.phase == listSending) {
+		if r.st.phase == listRegistered {
+			r.st.phase, r.st.start = listSending, w.now()
+		}
+		r.st.cur = rec
+	}
+	return context.WithValue(ctx, recorderKey{}, rec), &Page{rec: rec}
+}
+
+// errUndecodable fails a page that fails the checks of §14.3.
+var errUndecodable = errors.New("list page undecodable")
+
+// Check takes the answer to page p. It checks a page against the request
+// before client-go's decoding is trusted, and returns nil for a good page.
+// Otherwise it records the list as denied or failed and returns the error,
+// for the collector's error record.
+func (r *ListRun) Check(p *Page, l *unstructured.UnstructuredList, err error) error {
+	if r == nil {
+		return err
+	}
+	// A whole 2xx body that client-go could not decode is undecodable too.
+	undecodable := err != nil && p.rec.wholeBody()
+	if err == nil {
+		n, kind, cerr := checkPage(p.rec, l, r.st.spec)
+		if cerr == nil {
+			p.n, p.listKind, p.end = n, kind, r.s.w.now()
+			return nil
+		}
+		err, undecodable = fmt.Errorf("%w: %s", errUndecodable, cerr), true
+	}
+	w := r.s.w
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	st := r.st
+	if w.sealed || st.phase != listSending {
+		return err
+	}
+	st.phase, st.cur, st.status = listFailed, nil, kgwbundle.ListFailed
+	if apierrors.IsForbidden(err) {
+		st.status = kgwbundle.ListDenied
+	}
+	st.body = st.body || p.rec.bodyByte() || undecodable
+	switch {
+	case undecodable:
+		st.reason = kgwbundle.ListReasonUndecodable
+	case st.pages > 0:
+		st.reason = kgwbundle.ListReasonErrorAfterPage
+	case !st.body:
+		st.reason = kgwbundle.ListReasonNoBody
+	}
+	return err
+}
+
+// Page accounts p, a checked page with a continuation.
+func (r *ListRun) Page(p *Page) { r.account(p, false, 0, nil) }
+
+// Done accounts p, the last checked page, and fixes the members due for the
+// list and the objects its filters left out, before any member is written.
+func (r *ListRun) Done(p *Page, members int, excluded []kgwbundle.ListExclusion) {
+	r.account(p, true, members, excluded)
+}
+
+func (r *ListRun) account(p *Page, last bool, members int, excluded []kgwbundle.ListExclusion) {
+	if r == nil {
+		return
+	}
+	w := r.s.w
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	st := r.st
+	if w.sealed || st.phase != listSending {
+		return
+	}
+	st.pages++
+	st.listed += p.n
+	st.body = true
+	st.listKind, st.end, st.cur = p.listKind, p.end, nil
+	if last {
+		st.phase, st.members = listDone, members
+		st.excluded = slices.Clone(excluded)
+		slices.SortFunc(st.excluded, func(a, b kgwbundle.ListExclusion) int {
+			return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Reason, b.Reason))
+		})
+	}
+}
+
+// sealLists freezes every outcome at seal; the caller holds w.mu.
+func (w *Writer) sealLists() {
+	for _, st := range w.lists {
+		if st.phase == listSending && st.cur != nil {
+			st.body = st.body || st.cur.bodyByte()
+		}
+		if st.phase == listDone && st.ended < st.members {
+			st.late = true
+		}
+	}
+}
+
+// settleLists counts each list's placed members and written objects,
+// numbers the outcomes in collector order and names each record's list; the
+// caller holds w.mu, after place.
+func (w *Writer) settleLists() []kgwbundle.ListOutcome {
+	rank := func(c string) int {
+		if i := slices.Index(w.order, c); i >= 0 {
+			return i
+		}
+		return len(w.order)
+	}
+	slices.SortStableFunc(w.lists, func(a, b *listState) int {
+		return cmp.Or(cmp.Compare(rank(a.collector), rank(b.collector)), cmp.Compare(a.collector, b.collector), cmp.Compare(a.seq, b.seq))
+	})
+	for i, st := range w.lists {
+		st.id, st.placed, st.written = fmt.Sprintf("l%d", i+1), 0, 0
+	}
+	for _, r := range w.records {
+		if r.list == nil {
+			continue
+		}
+		r.item.List = r.list.id
+		if r.e != nil {
+			r.list.placed++
+			r.list.written += r.objects
+		}
+	}
+	out := make([]kgwbundle.ListOutcome, len(w.lists))
+	for i, st := range w.lists {
+		out[i] = st.outcome()
+	}
+	return out
+}
+
+// outcome renders st under the writer status rules of §14.3.
+func (st *listState) outcome() kgwbundle.ListOutcome {
+	sp := st.spec
+	o := kgwbundle.ListOutcome{ID: st.id, Group: sp.GVR.Group, Version: sp.GVR.Version, Resource: sp.GVR.Resource, Kind: sp.Kind,
+		Domain: kgwbundle.DomainAllNamespaces, Shape: kgwbundle.ShapeObject, Filters: sp.Filters, ListKind: st.listKind}
+	switch {
+	case sp.Cluster:
+		o.Domain = kgwbundle.DomainCluster
+	case sp.Namespace != "":
+		o.Domain, o.Namespace = kgwbundle.DomainNamespace, sp.Namespace
+	}
+	if sp.Projection {
+		o.Shape = kgwbundle.ShapeProjection
+	}
+	if st.phase == listRegistered {
+		o.Status = kgwbundle.ListNotAttempted
+		return o
+	}
+	pages, listed, body := st.pages, st.listed, st.body
+	o.Pages, o.Listed, o.BodyReceived = &pages, &listed, &body
+	if st.pages > 0 {
+		o.Observed = kgwbundle.Observed{Start: st.start.UTC(), End: st.end.UTC()}
+	}
+	switch st.phase {
+	case listSending:
+		o.Status, o.Reason = kgwbundle.ListFailed, kgwbundle.ListReasonInFlight
+		return o
+	case listFailed:
+		o.Status, o.Reason = st.status, st.reason
+		return o
+	}
+	members, written := st.members, st.written
+	o.Members, o.Written, o.Excluded = &members, &written, st.excluded
+	excl, since := 0, slices.Contains(sp.Filters, kgwbundle.FilterSince)
+	for _, e := range st.excluded {
+		excl += e.Count
+	}
+	switch {
+	case st.placed < st.members:
+		o.Status, o.Reason = kgwbundle.ListIncomplete, kgwbundle.ListReasonDropped
+		if st.late {
+			o.Reason = kgwbundle.ListReasonLate
+		}
+	case written+excl < listed:
+		o.Status, o.Reason = kgwbundle.ListIncomplete, kgwbundle.ListReasonDropped
+	case excl == 0 && !since:
+		o.Status = kgwbundle.ListComplete
+	default:
+		o.Status = kgwbundle.ListFiltered
+	}
+	return o
+}
+
+// read is what a Sink's writes record: the list they belong to, or a read
+// window.
+type read struct {
+	list    *listState
+	objects int // listed objects in each write
+	start   time.Time
+	end     time.Time // zero: the last body byte read
+}
+
+// observed is c's read window, ending at the last body byte read when the
+// read set no end; zero when c has no valid window.
+func (c *call) observed() kgwbundle.Observed {
+	r := c.read
+	if r.start.IsZero() {
+		return kgwbundle.Observed{}
+	}
+	end := r.end
+	if end.IsZero() {
+		if t := c.lastRead.Load(); t != nil {
+			end = *t
+		}
+	}
+	if end.IsZero() || end.Before(r.start) {
+		return kgwbundle.Observed{}
+	}
+	return kgwbundle.Observed{Start: r.start.UTC(), End: end.UTC()}
+}
+
+// timed returns r, noting the time of each read in c when c's window ends
+// at its last body byte.
+func (w *Writer) timed(c *call, r io.Reader) io.Reader {
+	if c.read.start.IsZero() || !c.read.end.IsZero() {
+		return r
+	}
+	return &timedReader{r: r, c: c, now: w.now}
+}
+
+type timedReader struct {
+	r   io.Reader
+	c   *call
+	now func() time.Time
+}
+
+func (t *timedReader) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	now := t.now()
+	t.c.lastRead.Store(&now)
+	return n, err
+}
+
+// recorderKey carries a page's recorder in a request context.
+type recorderKey struct{}
+
+// pageRecorder is what the Observe transport saw of one page request.
+type pageRecorder struct {
+	mu   sync.Mutex
+	seen bool // a 2xx response reached the transport
+	body bool // a 2xx body delivered a byte
+	eof  bool // the 2xx body was read to its end
+	raw  bytes.Buffer
+}
+
+func (r *pageRecorder) bodyByte() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.body
+}
+
+func (r *pageRecorder) wholeBody() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.seen && r.eof
+}
+
+// Observe returns a copy of cfg whose transport records, for a request sent
+// with a ListRun page's context, whether a 2xx response delivered a body byte
+// and the body itself, so the writer tells no response from a bad one and
+// checks the raw page (§14.3). Other requests pass unchanged.
+func Observe(cfg *rest.Config) *rest.Config {
+	c := rest.CopyConfig(cfg)
+	c.Wrap(func(rt http.RoundTripper) http.RoundTripper { return &observer{next: rt} })
+	return c
+}
+
+type observer struct{ next http.RoundTripper }
+
+// WrappedRoundTripper lets client-go find the inner transport.
+func (o *observer) WrappedRoundTripper() http.RoundTripper { return o.next }
+
+func (o *observer) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := o.next.RoundTrip(req)
+	rec, _ := req.Context().Value(recorderKey{}).(*pageRecorder)
+	if rec == nil || err != nil || resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return resp, err
+	}
+	rec.mu.Lock()
+	rec.seen = true
+	rec.raw.Reset() // a retried request keeps only its last body
+	rec.eof = false
+	rec.mu.Unlock()
+	resp.Body = &recordedBody{ReadCloser: resp.Body, rec: rec}
+	return resp, nil
+}
+
+type recordedBody struct {
+	io.ReadCloser
+	rec *pageRecorder
+}
+
+func (b *recordedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	b.rec.mu.Lock()
+	defer b.rec.mu.Unlock()
+	if n > 0 {
+		b.rec.body = true
+		b.rec.raw.Write(p[:n])
+	}
+	if err == io.EOF {
+		b.rec.eof = true
+	}
+	return n, err
+}
+
+// rawList is the part of a raw list page the checks read.
+type rawList struct {
+	APIVersion *string          `json:"apiVersion"`
+	Kind       *string          `json:"kind"`
+	Metadata   *json.RawMessage `json:"metadata"`
+	Items      json.RawMessage  `json:"items"`
+}
+
+// typeMeta is an item's apiVersion and kind, when present.
+type typeMeta struct {
+	APIVersion *string `json:"apiVersion"`
+	Kind       *string `json:"kind"`
+}
+
+// checkPage checks a page against spec, on the raw body when the Observe
+// transport saw it, else on client-go's decoding (a client without the
+// transport, as in tests). It returns the objects and the envelope kind.
+func checkPage(rec *pageRecorder, l *unstructured.UnstructuredList, spec ListSpec) (int, string, error) {
+	if l == nil {
+		return 0, "", errors.New("no list")
+	}
+	rec.mu.Lock()
+	seen, raw := rec.seen, slices.Clone(rec.raw.Bytes())
+	rec.mu.Unlock()
+	if !seen {
+		items := make([]typeMeta, len(l.Items))
+		for i := range l.Items {
+			v, k := l.Items[i].GetAPIVersion(), l.Items[i].GetKind()
+			items[i] = typeMeta{&v, &k}
+		}
+		kind := l.GetKind()
+		if err := checkEnvelope(l.GetAPIVersion(), kind, items, spec); err != nil {
+			return 0, "", err
+		}
+		return len(l.Items), kind, nil
+	}
+	var p rawList
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return 0, "", errors.New("not a JSON object")
+	}
+	if t := bytes.TrimSpace(p.Items); len(t) == 0 || t[0] != '[' {
+		return 0, "", errors.New("items is not an array")
+	}
+	if p.Metadata != nil {
+		var md struct {
+			Continue *json.RawMessage `json:"continue"`
+		}
+		if json.Unmarshal(*p.Metadata, &md) != nil {
+			return 0, "", errors.New("metadata is not an object")
+		}
+		if md.Continue != nil {
+			if t := bytes.TrimSpace(*md.Continue); len(t) == 0 || t[0] != '"' {
+				return 0, "", errors.New("metadata.continue is not a string")
+			}
+		}
+	}
+	var items []typeMeta
+	if err := json.Unmarshal(p.Items, &items); err != nil {
+		return 0, "", errors.New("an item is not an object")
+	}
+	if p.APIVersion == nil || p.Kind == nil {
+		return 0, "", errors.New("no apiVersion or kind")
+	}
+	if err := checkEnvelope(*p.APIVersion, *p.Kind, items, spec); err != nil {
+		return 0, "", err
+	}
+	if len(items) != len(l.Items) {
+		return 0, "", errors.New("item count differs from the decoded list")
+	}
+	return len(items), *p.Kind, nil
+}
+
+// checkEnvelope checks that a page names what spec asked for: its
+// apiVersion, a <Kind>List for a built-in kind or another valid kind for a
+// custom resource, and each item's apiVersion and kind when present.
+func checkEnvelope(apiVersion, kind string, items []typeMeta, spec ListSpec) error {
+	gv := spec.GVR.GroupVersion().String()
+	if apiVersion != gv {
+		return errors.New("apiVersion differs from the request")
+	}
+	if _, err := pb.Name(pb.Kind, kind); err != nil || kind == spec.Kind || spec.BuiltIn && kind != spec.Kind+"List" {
+		return errors.New("kind is not a list of the requested kind")
+	}
+	for _, it := range items {
+		if it.APIVersion != nil && *it.APIVersion != "" && *it.APIVersion != gv || it.Kind != nil && *it.Kind != "" && *it.Kind != spec.Kind {
+			return errors.New("an item is not of the requested kind")
+		}
+	}
+	return nil
+}
