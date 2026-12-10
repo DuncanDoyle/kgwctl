@@ -124,61 +124,73 @@ Alert flags dropped (D-038); the number is kept so later task numbers don't chan
 
 ## Sub-phase 4c.4 — Offline recompute (design §15; D-043 proposed, not approved)
 
-r1, 2026-12-10. Status: **proposed with D-043, not approved.** Builds on 4c.5 (branch `duncandoyle/bundleAnalyze`), Snellius `v0.10.0` and kgwbundle `v0.3.0` (local `replace` until its tag, 4c.5 Task 20). The cases for KGWUI-004, 023, 024, the proxy 021, version skew and parity follow Snellius's promotion minors (D-041).
+r2, 2026-12-10 (takes the Codex review [`reviews/4c.4-design-codex.md`](reviews/4c.4-design-codex.md)). Status: **proposed with D-043, not approved.** Builds on 4c.5 (branch `duncandoyle/bundleAnalyze`), Snellius `v0.10.0` and kgwbundle `v0.3.0` (local `replace` until its tag, 4c.5 Task 20). The cases for KGWUI-004, 023, 024, the proxy 021, version skew and parity follow Snellius's promotion minors (D-041).
+
+**Prerequisite:** the 4c.5 redaction fix for numbers under a credential-named key (pending owner approval: a number is masked only when its own key is credential-like) gates Task 25 and the release (§15.1). Tasks 21–24 and envtest cases without a projected token do not wait on it.
 
 Global Constraints above apply, plus:
-- No kgwbundle change and no writer change. Test-only seams in `internal/app` are allowed (Task 23).
+- No kgwbundle change and no writer change. Test-only seams in `internal/app` and `internal/bundleview` are allowed (Tasks 21, 23).
 - Recorded and recomputed findings stay in separate fields; kgwctl renders Snellius's result and adds no finding logic (§15.1).
-- Snellius is called only as §15.2 says: `frombundle.Input`, `offline.Run` with the `check` registry, `DecodeCheckFindings` through the `CompareState` adapter, `offline.Compare` only for a usable report.
+- Snellius is called only as §15.2 says: `frombundle.Input`, `offline.Run` with the `check` registry, the recorded findings flattened from the 4c.3 `DecodeCheck` result through the `CompareState` adapter, `offline.Compare` only for a usable report.
 - An offline failure is a gap, never a crash, and never removes a 4c.3 section (§15.2).
-- No exit code goes down; an exit code changes only by the §15.5 rule. Every existing fixture keeps its exit code except `writer/downstream-collector` (0 → 2).
-- Envelope changes are additive in `v1alpha2`; `docs/output.md` changes in the same task as the shape.
+- Exit codes change only by §15.6: 1 stays 1, 2 can become 1, 0 can become 1 or 2, nothing becomes 0. Every existing fixture keeps its exit code except `writer/downstream-collector` (0 → 2).
+- Every offline gap also sets `coverage.verdict` to `incomplete`.
+- Envelope changes are additive in `v1alpha2`; no existing value changes meaning; `docs/output.md` changes in the same task as the shape.
 - Acceptance fixtures are writer-produced; hand-edited archives only test the adapter's mapping (D-161).
+- In the live check, `--context` goes on cluster-facing calls only; `bundle analyze` runs with no kubeconfig.
 - Tasks 22 and 24 touch more than 5 files (AGENTS §6); approval of D-043 covers it.
 
 Review Focus for 4c.4:
-1. A recorded 005 whose evidence shows a Ready controller: `cleared-offline`, and the exit code stays 1.
+1. A recorded 005 whose archived evidence shows a Ready controller: `cleared-offline`, and the exit code stays 1.
 2. An `unusable` `compare`: never the legacy match; `undecided-offline` (and `new-offline` for the decided twin).
-3. A Snellius error or panic: the `run` gap, the envelope still printed, exit 2 when nothing else is found.
-4. A downstream-collector bundle: the evaluated branches could not check, so an offline gap.
-5. The evaluated set equals the decided branches on `writer/clean`; a Snellius bump that changes it fails a test.
+3. A Snellius error or panic: the `run` gap, one envelope, exit 2 when nothing else is found.
+4. A clean capture: exit 0 with the unsupported branches visible; a downstream-collector bundle: an offline gap.
+5. An opaque install ID: joined through `Found`, or selection unknown with the exit code unchanged.
+6. The evaluated set equals the decided branches on `writer/clean`; a Snellius bump that changes it fails a test.
 
 ### Task 21: Offline adapter
-**Files:** `internal/bundleview/offline.go` *(new)*, `offline_test.go` *(new)*, `view.go`; `internal/app/bundle_analyze.go`, `bundle.go` (pass the registry to `analyze`).
-- [ ] `newBundleAnalyzeCmd` takes the registry `check` uses; `bundleview.New` takes it and runs the chain of §15.2: `frombundle.Input`, `offline.Run(ctx, in, offline.Options{Registry: reg})`, `DecodeCheckFindings`, the adapter, `offline.Compare` when the report is usable.
-- [ ] Adapter `recordedFor([]kgwbundle.RecordedFinding) []offline.Recorded`: `present` → key and reason; `absent` → empty; `unusable` → the fixed token. Unit test `TestRecordedAdapter` per state, asserting the token does not parse as a comparison key (Compare returns `Key == ""`).
-- [ ] No capture end → no `Run`, the `run` gap. A test seam (`runOffline`, package variable in a `_test`-only export) replaces `offline.Run`; tests `TestOfflineRunError` and `TestOfflineRunPanic` → the `run` gap with the reason, no panic escapes.
-- [ ] `TestEvaluatedSetPinned`: on `writer/clean`, the decided branches in the result are exactly `controller pods/not-ready` and `stuck rollouts/controller`.
+**Files:** `internal/bundleview/offline.go` *(new)*, `offline_test.go` *(new)*, `view.go`, `recorded.go`; `internal/app/bundle_analyze.go`, `bundle.go` (pass the registry to `analyze`).
+- [ ] `newBundleAnalyzeCmd` takes the registry `check` uses; `bundleview.New` takes it and runs the chain of §15.2: `frombundle.Input`, `offline.Run(ctx, in, offline.Options{Registry: reg})`, the adapter, `offline.Compare` when the report is usable.
+- [ ] `decodeRecorded` keeps the `kgwbundle.CheckReport` from `DecodeCheck`; the adapter flattens its installs (no second decode). Per finding: `present` → key and reason; `absent` → empty; `unusable` → the fixed token. `TestRecordedAdapter` per state, including one `absent` finding in a current report, asserting the token does not parse as a comparison key (Compare returns `Key == ""`).
+- [ ] Selection join of §15.3: through `Found` (selected, ID without the marker, namespace and Deployment equal) when `install-detection` is guaranteed; else the default ID; else `unknown`. `TestSelectionJoin`: default ID, `Found` with an opaque ID, `Found` redacted or cut, an older bundle with an opaque ID (unknown).
+- [ ] No capture end → no `Run`, the `run` gap. A test seam (`runOffline`, exported only to tests) replaces `offline.Run`; `TestOfflineRunError` and `TestOfflineRunPanic` → the `run` gap with the reason, no panic escapes.
+- [ ] `TestEvaluatedSetPinned`: on `writer/clean`, the decided branches are exactly `controller pods/not-ready` and `stuck rollouts/controller`. A comment on the list says to review it on each Snellius bump with a fixture for each promoted branch (§15.4).
 - [ ] `make -C <worktree> test` green.
 
-### Task 22: View fields, offline gaps, exit codes
-**Files:** `internal/bundleview/offline.go`, `coverage.go` (gap kind `offline`), `view.go` (`HasFinding`, `ExitCode`), tests.
-- [ ] `Analysis.Recomputed` and `Analysis.Differences` with the §15.4 fields; recomputed findings mapped from `health.Finding` (no next steps); `selected` from the manifest's `scope.installs`; `differences` absent when not compared.
-- [ ] Gap kind `offline` with the four subjects of §15.5; `notEvaluated` keeps `offline-checks` with its narrowed meaning.
+### Task 22: View fields, offline gaps, verdict, exit codes
+**Files:** `internal/bundleview/offline.go`, `coverage.go` (gap kind `offline`, verdict), `view.go` (`HasFinding`, `ExitCode`), tests.
+- [ ] `Analysis.Recomputed` and `Analysis.Differences` with the §15.5 fields; recomputed findings mapped from `health.Finding` with `evidence` through the `check` projection (`internal/view/check.go:345-350`, shared, not copied), no next steps; `differences` omitted when not compared, `[]` when compared with none.
+- [ ] Gap kind `offline` with the four subjects of §15.6 (`adapter-rejections` from `Input.Rejections` only; run notes shown in `recomputed.coverage`); the verdict is computed after the offline gaps are added (`coverage.go:281` today finalizes it earlier).
+- [ ] `notEvaluated`: `offline-checks` when the run did not run; `offline-branches-unsupported` in its place when it ran.
 - [ ] `HasFinding` counts recomputed warning and error findings; a cleared or undecided recorded finding still counts.
-- [ ] `TestExitCodesUnchanged`: for every fixture under `testdata/conformance` (writer, reader, payload), the 4c.4 exit code equals the 4c.3 exit code recorded in a table in the test, except `writer/downstream-collector` (0 → 2, gap `<install> controller pods/not-ready`).
-- [ ] Exit tests: a recomputed error with no recorded report → 1; an offline gap alone → 2; a recorded warning beside the `run` gap → 1; a selected install missing from the result → 2; a rejection on an otherwise complete hand-made input → 2.
+- [ ] `TestExitCodesUnchanged`: for every fixture under `testdata/conformance` (writer, reader, payload), the 4c.4 exit code equals the 4c.3 exit code in a table in the test, except `writer/downstream-collector` (0 → 2, gap `<install> controller pods/not-ready`).
+- [ ] Exit tests: `writer/clean` → 0 with unsupported branches `could-not-check` in `recomputed`; a recomputed error with no usable report → 1; a recomputed error beside a 4c.3 gap → 1 with `verdict: incomplete`; an offline gap alone → 2; a recorded warning beside the `run` gap → 1; a selected install missing from the result → 2; an adapter rejection on an otherwise complete hand-made input → 2; selection unknown → no gap of its own.
 
 ### Task 23: Acceptance fixtures
-**Files:** `internal/app/bundle_check_test.go`, `bundle.go` (test-only hook in `bundleTestHooks`, if needed), `testdata/check/*.yaml`, kgwbundle `testdata/conformance/writer` (fixtures written through `KGWBUNDLE_CONFORMANCE_DIR`, no kgwbundle code change).
-- [ ] First, a test that shows the writer's read order with one worker: `resources`, `workloads`, `install` before `check` (`internal/bundle/run.go:105-131`, `bundle.go:76`) *(inferred)*. If it does not hold, stop and take O12 to the owner.
-- [ ] `writer/check-005-cleared`: the controller Deployment is Ready for detection, `workloads/` and `install/`, then set not Ready (status only, generation unchanged) by a test-only hook before the `check` collector; the recorded report holds a real KGWUI-005 with `compare` `present`. Expect: `cleared-offline` on the exact key, recomputed 005 decided with no finding, exit 1.
+**Files:** `internal/app/bundle_check_test.go`, `bundle.go` (test-only `Workers` and `BeforeCollector` in `bundleTestHooks`), `testdata/check/*.yaml`, kgwbundle `testdata/conformance/writer` (fixtures written through `KGWBUNDLE_CONFORMANCE_DIR`, no kgwbundle code change).
+- [ ] `bundleTestHooks` gains `Workers` (passed to `RunOptions.Workers`, `internal/bundle/run.go:18`) and `BeforeCollector func(name string)`; production leaves both zero.
+- [ ] `writer/check-005-cleared`: one worker; `BeforeCollector("check")` updates the controller Deployment's `/status` to not Ready (generation unchanged). Assert: the archived `install/` and `workloads/` copies agree on `resourceVersion` and show Ready; the recorded report holds KGWUI-005 with `compare` `present`; `bundle analyze` reports `cleared-offline` on its key, and exits 1.
 - [ ] `writer/check-compare` (exists): no difference for 005; exit 1 unchanged.
-- [ ] `writer/check-021-controller`: controller Deployment with `Progressing=False`, reason `ProgressDeadlineExceeded`, one ready replica, `observedGeneration == generation`. Expect: recorded 021 with `compare` `present`, recomputed 021 with the same key and reason, no difference, exit 1. A variant with `observedGeneration < generation`: 021 and 005 could not check (`controller Deployment status not current`), offline gaps. The live check still records 021, because its extractor accepts a stale deadline reason (Snellius design §7.2) *(inferred; the test confirms)*, so the exit code stays 1 and the gaps show in coverage.
-- [ ] Adapter cases on hand-edited copies of `writer/clean` and `writer/check-compare` (as `.agents-tmp/snellius-rc` does): a rewritten key, `compare: null`, no key, a wrong-typed key → `undecided-offline` with `Key == ""`, and `new-offline` for the decided 005 on `check-compare`; a legacy report (no `compare`) → `cleared-offline` on `clean` and `undecided-offline` on `check-compare`. And `writer/v0.2.x`: runs, decides, `compareState: absent`.
-- [ ] Offline-run failure on a real fixture: `writer/clean` with the `runOffline` seam returning an error → exit 2, `recomputed.ran: false`, every 4c.3 section unchanged.
+- [ ] `writer/check-021-controller`: `Progressing=False`, reason `ProgressDeadlineExceeded`, one ready replica, `observedGeneration == generation`. Expect: recorded 021 with `compare` `present`; recomputed 021 with the same key and reason and its `evidence`; no difference; exit 1. Variant `observedGeneration < generation`: the live check still records 021 (`pkg/process/kube.go:116`); offline 005 and 021 could not check (`controller Deployment status not current`); offline gaps, exit 1.
+- [ ] Comparison classes: the reverse of the cleared case (the controller not Ready for the evidence reads, `BeforeCollector("check")` sets it Ready, so the valid report has no 005) → `new-offline`, exit 1; a hand-edited `check-compare` copy with another reason token, same severity → `changed`; a copy whose evidence facts differ, key, severity and reason equal → no difference. JSON and YAML: `differences` omitted (report unusable) and `[]` (`writer/clean`).
+- [ ] Adapter cases on hand-edited copies of `writer/clean` and `writer/check-compare`: a rewritten key, `compare: null`, no key, a wrong-typed key → `undecided-offline` with `Key == ""`, and `new-offline` for the decided 005 on `check-compare`.
+- [ ] Legacy: a genuine capture by a released `v0.2.x` kgwctl with a recorded 005 (envtest, the released binary or its tag in a test module) → `absent`, then `undecided-offline` (still down) or `cleared-offline` (Ready in evidence). `writer/v0.2.x`: the run decides both branches without the 4c.5 facts. `writer/v0.1.1`: `missing-input` gaps kept, both branches could not check, a recorded 005 never `cleared-offline`.
+- [ ] Selection: a downstream detector with an opaque install ID on a capture (joined through `Found`); `--install` on a cluster with two installs (the other shown, no gap).
+- [ ] Writer to analyzer: a controller and a proxy Pod with a projected `serviceAccountToken` volume → both branches decide (red before the 4c.5 fix, green after).
+- [ ] Failure at the CLI boundary on `writer/clean`: the `runOffline` seam returning an error, panicking, and a manifest without a capture end → one envelope, `recomputed.ran: false`, the `run` gap, every 4c.3 section unchanged, exit 2; on `writer/check-compare` → exit 1.
 
 ### Task 24: Output and docs
 **Files:** `internal/print/bundle.go`, `internal/app/testdata/bundle-analyze/*`, `docs/output.md`, `README.md`.
-- [ ] Text sections "Findings recomputed offline" and "Differences" (§15.4); notes grouped by reason; text through `print.Clean`.
-- [ ] `docs/output.md`: `Recomputed`, `RecomputedInstall`, `RecomputedFinding`, `Difference`, the `offline` gap kind, the new exit clauses, the meaning of `offline-checks`.
-- [ ] Goldens regenerated for every fixture, text, JSON and YAML, with `recomputed.snellius` normalized; a separate test asserts it equals `offline.Version()`. Each golden diff is read: only `recomputed`, `differences`, offline gaps and the two text sections change.
+- [ ] Text sections "Findings recomputed offline" and "Differences" (§15.5); notes grouped by reason; evidence shown; text through `print.Clean`.
+- [ ] Closing summary (`analysisSummary`, `internal/print/bundle.go:472`) counts recomputed warning and error findings, so a recomputed-only exit 1 never ends with "No findings".
+- [ ] `docs/output.md`: `Recomputed`, `RecomputedInstall`, `RecomputedFinding`, `Difference`, the `offline` gap kind, the new exit clauses and precedence, `offline-branches-unsupported`.
+- [ ] Goldens regenerated for every fixture, text, JSON and YAML, with `recomputed.snellius` normalized; a separate test asserts it equals `offline.Version()`. Each golden diff is read: only `recomputed`, `differences`, offline gaps, the verdict where an offline gap adds one, `notEvaluated`, the two text sections and the summary change; `writer/downstream-collector` shows `verdict: incomplete`.
 
-### Task 25: Bounds, live check, release preparation
-**Files:** `internal/bundleview/memory_test.go`, `hack/live-check.sh`, `CHANGELOG` or release notes draft.
-- [ ] Peak-heap guard for the offline step on a writer-shaped bundle at scale (for example 5 000 HTTPRoutes and 5 000 Services); record the measured peak and set the guard above it (§15.7).
-- [ ] `hack/live-check.sh bundle-analyze` on kind `kgwctl-live` (`--context` on every call): capture, analyze, assert `recomputed.ran` and both evaluated branches `decided`; scale the controller to 0, capture, analyze: recorded and recomputed 005 match (`scaled-to-zero`), no difference, exit 1; scale back.
-- [ ] Release preparation only: kgwctl's next minor ships 4c.4 together with the 4c.5 fields (owner, O8). It waits on kgwbundle `v0.3.0` tagged and pinned (no `replace`), and on the release gate (AGENTS §23). No tag, no merge, no issue in this sub-phase.
+### Task 25: Bounds, live check, release preparation (waits on the 4c.5 number fix)
+**Files:** `internal/app/bundle_analyze_memory_test.go` *(new)*, `hack/live-check.sh`, release notes draft.
+- [ ] End-to-end heap: a writer-shaped capture of 5 000 HTTPRoutes, 5 000 Services and 5 000 EndpointSlices that reaches snapshot assembly; measure `bundle analyze` from read through JSON output; peak under 512 MiB (§15.8); record the number in the test. Over budget: stop and go to the owner.
+- [ ] `hack/live-check.sh bundle-analyze` on kind `kgwctl-live`: `ANALYZE_EXIT` also counts recomputed warning and error findings and reads the offline gaps through `coverage.verdict`; `--context` on `kubectl` and `kgwctl bundle` only, `bundle analyze` with `KUBECONFIG=/nonexistent` as today. Healthy capture: `recomputed.ran`, both evaluated branches `decided`. Controller scaled to 0: recorded and recomputed 005 match (`scaled-to-zero`), no difference, exit 1; scale back.
+- [ ] Release preparation only: kgwctl's next minor ships 4c.4 together with the 4c.5 fields (owner, O8). It waits on the 4c.5 number fix, kgwbundle `v0.3.0` tagged and pinned (no `replace`), and the release gate (AGENTS §23). No tag, no merge, no issue in this sub-phase.
 
 ## Sub-phase 4c.5 — Bundle writer fields (D-042; design §14)
 
