@@ -334,3 +334,24 @@ func TestLoadWaitsForEndpoints(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadEndpointsDenied: a 403 on EndpointSlices settles the watch, so Load
+// returns long before its deadline with the input denied and none loading.
+func TestLoadEndpointsDenied(t *testing.T) {
+	env := testenv.New(t, testenv.Options{Fixtures: []string{healthy}})
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io"},
+		testenv.Action{Status: http.StatusForbidden})
+	start := time.Now()
+	r := mustLoad(t, env, time.Minute, load.Needs{})
+	if took := time.Since(start); took > 20*time.Second {
+		t.Errorf("Load took %v, want it to return once the denial settles", took)
+	}
+	if in := input(t, r, cache.EndpointSlicesGVR); in.State != load.StateDenied {
+		t.Errorf("endpointslices = %+v, want denied", in)
+	}
+	for gvr, in := range r.Inputs {
+		if in.State == load.StateLoading {
+			t.Errorf("%s is loading", gvr)
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/DuncanDoyle/kgwbundle"
+	"github.com/DuncanDoyle/snellius/pkg/cache"
 	"github.com/DuncanDoyle/snellius/pkg/extension"
 	"github.com/DuncanDoyle/snellius/pkg/install"
 	"github.com/spf13/cobra"
@@ -245,7 +246,10 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			if err != nil && cmd.Context().Err() != nil {
 				return &ExitError{Code: 2, Err: loadError(cmd.Context(), err, rc.Host)}
 			}
-			detectLate := res != nil && detEnded && stillLoading(res)
+			// The detection fact reads only detection's inputs. Scope, the timeout item and
+			// warnings read every input but the endpoint watches, as before.
+			detectLate := res != nil && detEnded && stillLoading(res, isDetectorInput)
+			loadLate := res != nil && detEnded && stillLoading(res, notEndpoints)
 			// Detection's facts are taken before an --install that names no install drops res (design §14.6).
 			det := detection(reg.Detectors, res, err, detectLate, detObserved)
 			var found []ib.FoundInstall
@@ -274,11 +278,11 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				proxyInv *kgwbundle.ProxyInventory
 			)
 			if res != nil {
-				scope, gws, keep, warns, err = resolveScope(f, explicitNs, detectLate, res)
+				scope, gws, keep, warns, err = resolveScope(f, explicitNs, loadLate, res)
 				if errors.Is(err, errNoSuchInstall) {
 					// With detection cut, the pinned install may just not have loaded yet.
 					detectItem, notStarted, noData = errNoSuchInstall, errNoSuchInstall.Error(), err
-					if detectLate {
+					if loadLate {
 						detectItem, notStarted = errDetectionTimeout, msgDetectionTimeout
 						noData = errors.New(msgDetectionTimeout + " before the --install install was found")
 					}
@@ -294,7 +298,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 					warns = append(warns, e.Error())
 				}
 			}
-			if detectLate && res != nil {
+			if loadLate {
 				warns = append([]string{"install detection timed out; installs and Gateways may be missing"}, warns...)
 			}
 			for _, w := range warns {
@@ -313,7 +317,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			// The writer hides the real host in error text; the manifest only gets the placeholder.
 			w := ib.NewWriter(dest, sp, root, limits, redact.Options{ExtraHeaders: redactHeaders, MaxSize: limits.MaxSize}, rc.Host, now)
 			inv := w.Sink(inventoryName)
-			if detectItem == nil && detectLate {
+			if detectItem == nil && loadLate {
 				// Detection ended at a deadline: installs and Gateways may be missing.
 				detectItem = errDetectionTimeout
 			}
@@ -354,7 +358,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				logs = collect.KubeLogSource(kube)
 			}
 			// A cut detection or an unread detection input leaves an absent install unknown.
-			noInstall := res != nil && installsAbsent(res, detectLate)
+			noInstall := res != nil && installsAbsent(res, loadLate)
 			cs = append(builtinCollectors(reg, build, collectorDeps{f: f, rc: grc, res: res, dialer: dialer, logs: logs, scrape: scrape,
 				noEndpoints: noEndpoints, noInstall: noInstall}, hooks), extra...)
 			ro := ib.RunOptions{Skip: skipSet, Deadline: deadline}
@@ -378,7 +382,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			if !holdsClusterData(w, m) {
 				if noData == nil {
 					noData = errors.New("no collector wrote cluster data")
-					if detectLate {
+					if loadLate {
 						noData = errors.New(msgDetectionTimeout + "; no collector wrote cluster data")
 					}
 				}
@@ -477,16 +481,26 @@ func detectionError(err error, outcome, host string) error {
 	return loadError(context.Background(), err, host)
 }
 
-// stillLoading reports whether the load returned with inputs still loading.
-// An input Load does not wait for can also read loading, so the caller
-// checks that the detection context ended too.
-func stillLoading(res *load.Result) bool {
-	for _, in := range res.Inputs {
-		if in.State == load.StateLoading {
+// stillLoading reports whether an input that keep accepts was still loading
+// when the load returned. Callers also check that the deadline ended.
+func stillLoading(res *load.Result, keep func(schema.GroupVersionResource) bool) bool {
+	for gvr, in := range res.Inputs {
+		if keep(gvr) && in.State == load.StateLoading {
 			return true
 		}
 	}
 	return false
+}
+
+// isDetectorInput selects the inputs detection reads (Deployments, Pods).
+func isDetectorInput(gvr schema.GroupVersionResource) bool {
+	return slices.Contains(detectorInputs, gvr)
+}
+
+// notEndpoints selects every input but the endpoint watches, which neither
+// installs nor Gateways depend on.
+func notEndpoints(gvr schema.GroupVersionResource) bool {
+	return gvr != cache.ServicesGVR && gvr != cache.EndpointSlicesGVR
 }
 
 // loadError classifies a failed install detection: interrupted, no reachable

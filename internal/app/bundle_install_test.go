@@ -471,3 +471,28 @@ func TestDetectionSlowEndpoints(t *testing.T) {
 		t.Errorf("stderr %q warns of a detection timeout", r.stderr)
 	}
 }
+
+// TestDetectionEndpointsPastDeadline: the cluster-wide EndpointSlices list
+// outlasts the detection deadline while Deployments and Pods load. Detection
+// does not read endpoints, so it is complete; the check report, whose own load
+// meets the same slow list, records the endpoint input as not loaded.
+func TestDetectionEndpointsPastDeadline(t *testing.T) {
+	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io",
+		Path: "/apis/discovery.k8s.io/v1/endpointslices"}, testenv.Action{Delay: time.Minute})
+	b, r := readBundle(t, env, nil, "--request-timeout", "3s", "--timeout", "2m")
+	d, _, reason := b.InstallDetection()
+	if reason != "" || d.Status != kgwbundle.DetectionComplete {
+		t.Errorf("InstallDetection %q, detection %+v; want usable and complete", reason, d)
+	}
+	if rs := b.Records("inventory/detection"); len(rs) != 0 {
+		t.Errorf("detection records %+v, want none", rs)
+	}
+	if strings.Contains(r.stderr, "install detection timed out") {
+		t.Errorf("stderr %q warns of a detection timeout", r.stderr)
+	}
+	rep, _, creason := kgwbundle.DecodeCheck(b)
+	if creason != "" || rep.Incomplete == 0 || !bytes.Contains(rep.Item, []byte("endpointslices")) {
+		t.Errorf("check report %q, incomplete %d, item %s; want endpointslices not loaded", creason, rep.Incomplete, rep.Item)
+	}
+}
