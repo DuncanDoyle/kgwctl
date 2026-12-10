@@ -80,6 +80,14 @@ type CheckFinding struct {
 	Evidence  json.RawMessage `json:"evidence,omitempty"`
 	NextSteps []NextStep      `json:"nextSteps,omitempty"`
 	Fix       *Fix            `json:"fix,omitempty"`
+	// Compare lets offline analysis match this finding with a recomputed one.
+	Compare *Compare `json:"compare,omitempty"`
+}
+
+// Compare is a finding's comparison key and reason, as the engine built them.
+type Compare struct {
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
 }
 
 // NextStep is a command that helps to learn more about a finding.
@@ -346,6 +354,9 @@ func checkFinding(f *health.Finding, in diagnose.Input, cmds diagnose.Commands, 
 		for _, s := range diagnose.Steps(diagnose.Group{Members: []int{0}}, fs, in, cmds, nil) {
 			cf.NextSteps = append(cf.NextSteps, NextStep{Description: s.Title, Command: s.Command, Note: s.Note})
 		}
+	}
+	if f.Compare != nil {
+		cf.Compare = &Compare{Key: f.Compare.Key, Reason: f.Compare.Reason}
 	}
 	if fx := diagnose.Fix(f); fx != nil {
 		cf.Fix = &Fix{Title: fx.Title, Target: fx.Target, Create: fx.Create, Path: fx.Path, YAML: fx.YAML, Basis: fx.Basis}

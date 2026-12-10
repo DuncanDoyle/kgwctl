@@ -420,6 +420,14 @@ Text from the cluster (finding message and detail, evidence, check error and det
 | `evidence` | object | Typed evidence with a `kind` tag, passed through from the engine; absent when none. |
 | `nextSteps` | NextStep[] | Commands to learn more, with the kube context filled in; absent when none. |
 | `fix` | Fix | The one change the evidence leaves, when there is one. |
+| `compare` | Compare | Comparison key and reason, so offline analysis can match this finding with a recomputed one; absent when the engine gives none. |
+
+### Compare
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | string | The engine's comparison key. The report passes through redaction, so a key can hold the redaction marker. |
+| `reason` | string | The engine's reason token. |
 
 ### CheckGroup
 

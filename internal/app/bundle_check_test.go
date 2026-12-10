@@ -31,6 +31,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/app"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/print"
@@ -670,5 +671,69 @@ func TestBundleCheckRecordsProducer(t *testing.T) {
 	r := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
 	if strings.Contains(r.stdout, `"producer"`) {
 		t.Errorf("check -o json has a producer:\n%s", r.stdout)
+	}
+}
+
+// TestBundleCheckRecordsCompare: a recorded KGWUI-005 keeps the exact compare
+// key and reason of `check -o json` through the archive and the pattern pass,
+// and kgwbundle reads it as present. With KGWBUNDLE_CONFORMANCE_DIR set, the
+// archive is also written there as a conformance fixture.
+func TestBundleCheckRecordsCompare(t *testing.T) {
+	env := checkEnv(t, checkInstall, checkControllerDown)
+	reg := statsRegistry(fakeStats{})
+	live := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
+	var doc struct {
+		Item struct {
+			Installs []struct {
+				Findings []struct {
+					Code    string
+					Compare *struct{ Key, Reason string }
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(live.stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var wantKey, wantReason string
+	for _, in := range doc.Item.Installs {
+		for _, f := range in.Findings {
+			if f.Code == "KGWUI-005" && f.Compare != nil {
+				wantKey, wantReason = f.Compare.Key, f.Compare.Reason
+			}
+		}
+	}
+	if wantKey == "" || wantReason == "" {
+		t.Fatalf("check -o json has no KGWUI-005 with compare key and reason:\n%s", live.stdout)
+	}
+	r := runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-o", "-", "--skip", "version")
+	if r.code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	b, err := kgwbundle.Read(strings.NewReader(r.stdout), kgwbundle.ReadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, _, reason := kgwbundle.DecodeCheckFindings(b)
+	if reason != "" {
+		t.Fatalf("DecodeCheckFindings reason %q", reason)
+	}
+	found := false
+	for _, f := range fs {
+		if f.Code != "KGWUI-005" {
+			continue
+		}
+		found = true
+		if f.CompareState != kgwbundle.ComparePresent || f.CompareKey != wantKey || f.CompareReason != wantReason {
+			t.Errorf("KGWUI-005 compare %v %q %q, want present %q %q", f.CompareState, f.CompareKey, f.CompareReason, wantKey, wantReason)
+		}
+	}
+	if !found {
+		t.Fatalf("no recorded KGWUI-005 in %+v", fs)
+	}
+	if dir := os.Getenv(conformanceDirEnv); dir != "" {
+		if err := os.WriteFile(filepath.Join(dir, "check-compare.tar.gz"), []byte(r.stdout), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
