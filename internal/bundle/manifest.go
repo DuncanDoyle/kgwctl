@@ -162,7 +162,13 @@ func convert[S, D any](s []S, f func(S) D) []D {
 
 func wireInstall(in pb.Install) kgwbundle.Install {
 	return kgwbundle.Install{Namespace: in.Namespace, Deployment: in.Deployment, Chosen: in.Chosen, MetricsPort: in.MetricsPort,
-		Discovery: kgwbundle.DiscoveryScope(in.Discovery)}
+		Discovery: wireDiscovery(in.Discovery)}
+}
+
+// wireDiscovery copies d field by field: the wire type has fields pkg/bundle's has not.
+func wireDiscovery(d pb.DiscoveryScope) kgwbundle.DiscoveryScope {
+	return kgwbundle.DiscoveryScope{Mode: d.Mode, Selectors: d.Selectors, SelectorsOmitted: d.SelectorsOmitted, Source: d.Source,
+		Reason: d.Reason, Unwatched: d.Unwatched, UnwatchedOmitted: d.UnwatchedOmitted}
 }
 
 func wireReplica(r pb.Replica) kgwbundle.Replica {
