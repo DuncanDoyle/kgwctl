@@ -12,7 +12,8 @@ Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); 
 - [x] 4c.1 format module and reader (Tasks 1–4) — phase-4c.1-complete.md; kgwbundle `v0.1.0`
 - [x] 4c.2 bundle additions (Tasks 5–7, 9) — phase-4c.2-complete.md; kgwbundle `v0.2.0`
 - [x] 4c.3 `bundle analyze` (Tasks 10–13) — phase-4c.3-complete.md; kgwctl `v0.2.0`, kgwbundle `v0.2.1`
-- [ ] 4c.4 offline recompute (waits on the Snellius library minor) ← NEXT
+- [ ] 4c.4 offline recompute (waits on the Snellius library minor)
+- [ ] 4c.5 bundle writer fields (Tasks 14–20, D-042 accepted 2026-12-10; field 5 waits on Snellius `v0.10.0`) ← NEXT
 
 ### Exit gates
 - [ ] tests/vet pass (observed)

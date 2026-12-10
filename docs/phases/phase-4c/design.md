@@ -301,7 +301,7 @@ Snellius designs the offline API in its bundle-mode phase; these are kgwctl's re
 | 4c.2 | bundle additions (§5.1), check-report producer; module `v0.2.0` with the new fields; pin; E16 update | 4c.1 |
 | 4c.3 | `bundle analyze`: header, coverage, recorded report, proxies; text, JSON, YAML, exit codes. Release milestone *(our call: `v0.2.0`)* | 4c.2; xdsview listener-only minor (O5) |
 | 4c.4 | offline recompute and differences on Snellius `v0.10.0` (D-041) | Snellius offline API (O2) |
-| 4c.5 *(proposed, D-042)* | writer fields of kgwctl#24 (§14), including the writer accounting of §5.2; kgwbundle `v0.3.0`, E16 update | owner approval; field 5 also waits on Snellius `v0.10.0` |
+| 4c.5 (D-042) | writer fields of kgwctl#24 (§14), including the writer accounting of §5.2; kgwbundle `v0.3.0`, E16 update | field 5 waits on Snellius `v0.10.0` |
 
 Phase 4c closes after 4c.4, not at the 4c.3 release: D-037, E16 and Phase 5 need the snapshot built from a bundle. If the owner moves 4c.4 to a later phase (O3), a `decisions.md` entry records it and names what Phase 5 then waits on.
 
@@ -316,9 +316,9 @@ All decided by the owner on 2026-11-29.
 - **O4.** Confirmed: `--max-size 1Gi`, 200 000 members, the exit precedence and the conservative gap rule (§3.3), `Now` = capture end, the conservative redaction rule (§5.5), and no route joins from bundles (§6.4).
 - **O5.** Yes: filed as [xdsview#33](https://github.com/DuncanDoyle/xdsview/issues/33). 4c.3 waits on that xdsview minor.
 
-## 14. Bundle writer fields (sub-phase 4c.5, kgwctl#24) — proposed amendment
+## 14. Bundle writer fields (sub-phase 4c.5, kgwctl#24)
 
-Draft r13, 2026-12-09, author Claude (Opus 5.5). Status: proposed (D-042), not approved. r2 takes the round-1 Codex review ([`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md)), r3 round 2 ([`-r2`](reviews/4c.5-design-codex-r2.md)), r4 round 3 ([`-r3`](reviews/4c.5-design-codex-r3.md)), r5 round 4 ([`-r4`](reviews/4c.5-design-codex-r4.md)), r6 round 5 ([`-r5`](reviews/4c.5-design-codex-r5.md)), r7 round 6 ([`-r6`](reviews/4c.5-design-codex-r6.md)), r8 round 7 ([`-r7`](reviews/4c.5-design-codex-r7.md)), r9 round 8 ([`-r8`](reviews/4c.5-design-codex-r8.md)), r10 round 9 ([`-r9`](reviews/4c.5-design-codex-r9.md)), r11 round 10 ([`-r10`](reviews/4c.5-design-codex-r10.md)), r12 round 11 ([`-r11`](reviews/4c.5-design-codex-r11.md)), r13 round 12 ([`-r12`](reviews/4c.5-design-codex-r12.md)). Sources: kgwctl#24, Snellius bundle-library design §5, §6.4, §7.3 and §11 at `3c40b17` (branch `duncandoyle/bundleLibrary`), D-041, and a map of the writer code at `80e9817`. Items marked *(our call)* are the author's choices.
+r13, 2026-12-09, author Claude (Opus 5.5). Status: approved by the owner 2026-12-10 (D-042, §14.12). r2 takes the round-1 Codex review ([`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md)), r3 round 2 ([`-r2`](reviews/4c.5-design-codex-r2.md)), r4 round 3 ([`-r3`](reviews/4c.5-design-codex-r3.md)), r5 round 4 ([`-r4`](reviews/4c.5-design-codex-r4.md)), r6 round 5 ([`-r5`](reviews/4c.5-design-codex-r5.md)), r7 round 6 ([`-r6`](reviews/4c.5-design-codex-r6.md)), r8 round 7 ([`-r7`](reviews/4c.5-design-codex-r7.md)), r9 round 8 ([`-r8`](reviews/4c.5-design-codex-r8.md)), r10 round 9 ([`-r9`](reviews/4c.5-design-codex-r9.md)), r11 round 10 ([`-r10`](reviews/4c.5-design-codex-r10.md)), r12 round 11 ([`-r11`](reviews/4c.5-design-codex-r11.md)), r13 round 12 ([`-r12`](reviews/4c.5-design-codex-r12.md)). Sources: kgwctl#24, Snellius bundle-library design §5, §6.4, §7.3 and §11 at `3c40b17` (branch `duncandoyle/bundleLibrary`), D-041, and a map of the writer code at `80e9817`. Items marked *(our call)* are the author's choices.
 
 ### 14.1 Why and scope
 Snellius promotes offline checks beyond KGWUI-005 and the controller case of KGWUI-021 only when the bundle proves what a list held, when each read happened, that redaction left the labels a join uses unchanged, and that no other install competes (Snellius §7.3). This sub-phase makes `kgwctl bundle` write those facts and makes kgwbundle `v0.3.0` expose them. It also takes the Snellius session's ask for an end-to-end writer fidelity test (2026-12-04), and states the numeric contract it asked about (§14.8).
@@ -417,7 +417,7 @@ Snellius needs to know that the labels a join reads (Namespace labels for select
 ### 14.8 Numbers: the contract, and no reader change in `v0.3.0`
 r2 and r3 proposed a stricter number decode in kgwbundle. Round 3 showed it cannot hold end to end: client-go decodes the API response, `redact.Object` round-trips the object through JSON (`internal/redact/object.go:27`), so a CRD's `1.0` is already `int64(1)` in the archive, and Snellius's read-back marshals to JSON again (`frombundle.go:1099`). r4 therefore states the contract and leaves the decoders as they are *(our call, r4)*:
 - A bundle holds each object as a JSON round trip of client-go's decoding: integers within int64 are exact; decimals are `float64`; a decimal with an integral value may come back as an integer. A live read through client-go and the same JSON round trip gives the same values, so offline matches live.
-- The case Snellius raised (`observedGeneration: 1.0000000000000001` reading as `1`) needs a hand-made archive; a bundle crafted to deceive is out of scope (Snellius D-159). No format-1 writer produces it, because the API server validates integer fields.
+- The case Snellius raised (`observedGeneration: 1.0000000000000001` reading as `1`) needs a hand-made archive. Offline analysis trusts a bundle written by a supported kgwctl and not changed afterwards (Snellius D-161, amending D-159), and no kgwctl path writes such a value. No format-1 writer produces it, because the API server validates integer fields.
 - kgwbundle's decoders keep their `v0.2.1` behaviour, so no caller changes. Exact-number decoding is deferred; it needs the writer to keep the API server's raw bytes, which is a larger change than this sub-phase.
 
 ### 14.9 Writer fidelity
@@ -433,9 +433,12 @@ An end-to-end test over the object fixtures (Snellius ask 1), from the raw API J
 ### 14.11 Release and order
 - kgwbundle `v0.3.0` at the 4c.5 close, through the release gate (AGENTS §23); kgwctl pins it; E16 update; a `cross-repo` notice to Snellius after the tag.
 - Fields 1–4, 6 and §14.9 do not need the Snellius tag; field 5 lands after Snellius `v0.10.0`, in the same sub-phase.
-- Which kgwctl release first writes these fields is the owner's call (O8).
+- kgwctl first writes these fields in its next minor, together with 4c.4 (O8).
 
-### 14.12 Owner questions
-- **O6.** Sub-phase 4c.5 for the writer fields, before or alongside 4c.4 (offline recompute), with 4c.4 keeping its number.
-- **O7.** The redaction type rule: booleans keep their value (recommended), numbers and header-pair values stay masked. And whether the fix also ships now as a kgwctl `v0.2.x` patch.
-- **O8.** Field 3 in kgwbundle `v0.3.0` as the scoped marker guarantee (recommended), or deferred as D-041 says. And whether kgwctl ships the fields in its next minor together with 4c.4, or alone.
+### 14.12 Owner decisions
+All decided by the owner on 2026-12-10.
+- **O6.** 4c.5 is its own sub-phase; 4c.4 keeps its number.
+- **O7.** Booleans under credential-named keys keep their value; numbers and header-pair values stay masked. No `v0.2.x` patch: the fix ships in the next kgwctl minor.
+- **O8.** Field 3 ships in kgwbundle `v0.3.0` as the scoped marker guarantee. kgwctl writes the fields in its next minor, together with 4c.4.
+- **Round 13.** The EndpointSlice-from-a-CRD finding is rejected: no kgwctl code path or real capture produces it (Snellius D-161). Review findings about bundle input count only when a supported kgwctl can write that input.
+- **Numbers.** Exact-number decoding stays deferred (§14.8).

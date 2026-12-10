@@ -124,11 +124,11 @@ Alert flags dropped (D-038); the number is kept so later task numbers don't chan
 
 ## Sub-phase 4c.4 — Offline recompute (waits on O2)
 
-Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API, R12, the `recomputed` and `differences` fields, the KGWUI-005 `cleared offline` case, parity with Snellius on the conformance fixtures. The adapter that builds `offline.Recorded` maps `CompareState` (design §14.7): `present` passes key and reason, `absent` leaves them empty (Snellius's legacy match), `unusable` passes a key that matches no assessed key (`undecided-offline`); a test through the production adapter asserts the recorded warning and the comparison class for a marked, a malformed and a genuine legacy `compare`. The writer accounting moves to 4c.5 (proposed, D-042). The cases for KGWUI-023, 024 and 004 follow Snellius's promotion minors.
+Planned when Snellius `v0.10.0` is tagged (D-041): §7 requirements on that API, R12, the `recomputed` and `differences` fields, the KGWUI-005 `cleared offline` case, parity with Snellius on the conformance fixtures. The adapter that builds `offline.Recorded` maps `CompareState` (design §14.7): `present` passes key and reason, `absent` leaves them empty (Snellius's legacy match), `unusable` passes a key that matches no assessed key (`undecided-offline`); a test through the production adapter asserts the recorded warning and the comparison class for a marked, a malformed and a genuine legacy `compare`. The writer accounting moves to 4c.5 (D-042). The cases for KGWUI-023, 024 and 004 follow Snellius's promotion minors.
 
-## Sub-phase 4c.5 — Bundle writer fields (proposed, D-042; design §14)
+## Sub-phase 4c.5 — Bundle writer fields (D-042; design §14)
 
-Draft r13, 2026-12-09 (takes the Codex reviews [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md) to [`-r12`](reviews/4c.5-design-codex-r12.md)). Not approved. Global Constraints above apply, plus:
+r13, 2026-12-09 (takes the Codex reviews [`reviews/4c.5-design-codex.md`](reviews/4c.5-design-codex.md) to [`-r13`](reviews/4c.5-design-codex-r13.md)). Approved by the owner 2026-12-10, including Task 17 above the 5-file guardrail (design §14.12). Global Constraints above apply, plus:
 - Format additions are additive; `formatVersion` stays `1`; a fact is present only with its guarantee in `Manifest.Guarantees` (§14.2).
 - A missing, cut, malformed or unproven new fact reads unknown in kgwbundle and in `bundle analyze`, never "none" (§14.2, §14.3).
 - `pkg/bundle` does not change; the list and read-window seam is internal (§14.3).
