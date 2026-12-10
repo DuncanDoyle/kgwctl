@@ -7,14 +7,18 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/snellius/pkg/cache"
 	"github.com/DuncanDoyle/snellius/pkg/engine"
+	"github.com/DuncanDoyle/snellius/pkg/extension"
 	"github.com/DuncanDoyle/snellius/pkg/install"
 	"github.com/DuncanDoyle/snellius/pkg/kinds"
 	"github.com/DuncanDoyle/snellius/pkg/objects"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -298,6 +302,147 @@ func boundedSorted(set map[string]bool, bound []string) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// detectorInputs are the inputs the loader configures from the detectors'
+// Deployment and Pod selectors (snellius setup.Build).
+var detectorInputs = []schema.GroupVersionResource{cache.DeploymentsGVR, cache.PodsGVR}
+
+// detection records install detection's outcome (design §14.6): res is the
+// load, or nil when it failed with err; late is a load cut by its deadline.
+// It records facts only, no verdict on the scopes detection found.
+func detection(ds []install.Detector, res *load.Result, err error, late bool, obs kgwbundle.Observed) *kgwbundle.Detection {
+	d := &kgwbundle.Detection{Status: kgwbundle.DetectionComplete, Rejected: new(int), Observed: obs, WatchSelectors: watchSelectors(ds)}
+	if res == nil {
+		d.Status, d.Reason = kgwbundle.DetectionIncomplete, kgwbundle.DetectionFailed
+		switch ib.ItemStatus(err) {
+		case pb.ItemTimeout:
+			d.Reason = kgwbundle.DetectionLoading
+		case pb.ItemDenied:
+			d.Reason = kgwbundle.DetectionDenied
+		}
+		return d
+	}
+	*d.Rejected = len(res.Model.Rejected)
+	var denied, failed, loading bool
+	for _, gvr := range detectorInputs {
+		in, ok := res.Inputs[gvr]
+		denied = denied || in.State == load.StateDenied
+		failed = failed || !ok || in.State == load.StateFailed
+		loading = loading || in.State == load.StateLoading
+	}
+	// A denial outlasts a retry, so it names the cause over a failure or a deadline.
+	switch {
+	case denied:
+		d.Status, d.Reason = kgwbundle.DetectionIncomplete, kgwbundle.DetectionDenied
+	case failed:
+		d.Status, d.Reason = kgwbundle.DetectionIncomplete, kgwbundle.DetectionFailed
+	case loading || late:
+		d.Status, d.Reason = kgwbundle.DetectionIncomplete, kgwbundle.DetectionLoading
+	}
+	return d
+}
+
+// watchSelectors returns each detector's controller Pod watch selector; the
+// loader holds the Pods that match any of them.
+func watchSelectors(ds []install.Detector) []kgwbundle.WatchSelector {
+	out := make([]kgwbundle.WatchSelector, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, kgwbundle.WatchSelector{Detector: d.Name(), Selector: renderSelector(d.ControllerPodSelector())})
+	}
+	return out
+}
+
+// renderSelector renders s like pb.FormatSelector: "<none>" matches everything.
+func renderSelector(s labels.Selector) string {
+	switch {
+	case s == nil:
+		return kgwbundle.SelectorError
+	case s.Empty():
+		return kgwbundle.SelectorMatchAll
+	}
+	return s.String()
+}
+
+// foundInstalls records every install detection resolved, as detection saw it
+// (design §14.6); none is selected yet. Empty, not nil, when there is none.
+func foundInstalls(reg *extension.Registry, res *load.Result) []ib.FoundInstall {
+	nsReadable := res.Inputs[cache.NamespacesGVR].State == load.StateOK
+	out := []ib.FoundInstall{}
+	for _, im := range res.Model.Installs {
+		r := im.Resolved
+		f := ib.FoundInstall{Namespace: r.Namespace, Deployment: r.Name, ControllerNames: slices.Clone(r.ControllerNames),
+			Discovery: discoveryScope(r.Scope, nsReadable, res.Model.Snapshot.Namespaces)}
+		if dep := r.Deployment; dep != nil {
+			f.UID, f.Generation, f.ObservedGeneration = string(dep.UID), dep.Generation, dep.Status.ObservedGeneration
+			f.PodSelector, f.Detector = deploymentSelector(dep.Spec.Selector), detectorOf(reg.Detectors, dep)
+		}
+		f.ScopeSource, f.ScopeProvider = scopeSource(reg.ImplFor(r.Install).Scope, r.Scope.Source)
+		for _, p := range r.Pods {
+			f.Pods = append(f.Pods, kgwbundle.FoundPod{Name: p.Name, UID: string(p.UID), PodTemplateHash: p.Labels[appsv1.DefaultDeploymentUniqueLabelKey],
+				Ready: podReady(p), Terminating: p.DeletionTimestamp != nil})
+			// The scope's Pod by name and UID, since a rollout can hold Pods with other scopes.
+			if f.ScopeSource == kgwbundle.ScopeFromPod && r.Scope.Source == "pod "+p.Name {
+				f.Discovery.Source += " " + p.Name + " uid " + string(p.UID)
+			}
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// markSelected marks the found installs that sc selected.
+func markSelected(found []ib.FoundInstall, sc pb.Scope) {
+	for i := range found {
+		found[i].Selected = slices.ContainsFunc(sc.Installs, func(in pb.Install) bool {
+			return in.Namespace == found[i].Namespace && in.Deployment == found[i].Deployment
+		})
+	}
+}
+
+// detectorOf names the detector that claims dep, as install.Discover picks it.
+func detectorOf(ds []install.Detector, dep *appsv1.Deployment) string {
+	for _, d := range ds {
+		if d.ControllerSelector().Matches(labels.Set(dep.Labels)) {
+			if _, ok := d.Detect(dep); ok {
+				return d.Name()
+			}
+		}
+	}
+	return ""
+}
+
+// deploymentSelector renders a Deployment's spec.selector; a nil one selects
+// nothing, so it is never rendered as match-all.
+func deploymentSelector(s *metav1.LabelSelector) string {
+	if s == nil {
+		return kgwbundle.SelectorError
+	}
+	return pb.FormatSelector(s)
+}
+
+// scopeSource names where a resolved scope came from: kgateway's provider reads
+// a Pod or the Deployment template, any other provider is named, none assumes.
+func scopeSource(p install.ScopeProvider, source string) (string, string) {
+	switch _, core := p.(install.NamespaceSelectorScope); {
+	case p == nil:
+		return kgwbundle.ScopeAssumed, ""
+	case core && strings.HasPrefix(source, "pod "):
+		return kgwbundle.ScopeFromPod, ""
+	case core && source == install.SourceDeploymentTemplate:
+		return kgwbundle.ScopeFromTemplate, ""
+	}
+	return kgwbundle.ScopeFromProvider, p.Name()
+}
+
+// podReady reports the Pod's Ready condition.
+func podReady(p *corev1.Pod) bool {
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
 }
 
 // controllerSelectors returns each selected install's controller Pod selector,

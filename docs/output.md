@@ -853,7 +853,7 @@ Once its output exists, `bundle` always writes an archive, except on an interrup
 
 Setup that can fail, such as reading the kubeconfig and creating the spool, comes before the output is created, so it leaves no file. The stderr summary names the failed collectors.
 
-`manifest.json` in a support bundle is one envelope with `kind: BundleManifest`. Every list in it is bounded and has an omitted count. When the manifest still would not fit its size cap, it is replaced by a minimal one with `truncated: true`: build, flags, times, finalization, `excluded`, the omitted counts, `memberLimit`, and the scope's namespace and up to 64 installs. The minimal manifest is under 1 MiB, below the smallest manifest cap. The types are those of the `github.com/DuncanDoyle/kgwbundle` module.
+`manifest.json` in a support bundle is one envelope with `kind: BundleManifest`. Every list in it is bounded and has an omitted count. When the manifest still would not fit its size cap, it is replaced by a minimal one with `truncated: true`: build, flags, times, finalization, `excluded`, the omitted counts (`foundOmitted` counts every found install), `memberLimit`, and the scope's namespace and up to 64 installs. The minimal manifest is under 1 MiB, below the smallest manifest cap. The types are those of the `github.com/DuncanDoyle/kgwbundle` module.
 
 ### BundleManifest
 
@@ -880,7 +880,7 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 | `truncated` | boolean | True for the minimal manifest. Absent otherwise. |
 | `memberLimit` | MemberLimit | The archive member limit and the items refused for it. Kept in the minimal manifest. |
 | `proxyInventory` | ProxyInventory | The outcome of the proxy Pod list. Absent when no inventory ran, for example when install detection failed, and in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
-| `guarantees` | string[] | Facts the writer vouches for. A fact without its guarantee is unknown. The writer always gives `labels-marked`: every `metadata.labels` value that redaction rewrote holds `[redacted]`, any other value is the API server's, and no label key is removed or renamed. It also covers `selectorsClipped`. The writer always gives `lists` too: `lists`, each item's `list` and each item's `observed` are recorded, so a bundle that lists nothing is told apart from an earlier writer's. Absent in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
+| `guarantees` | string[] | Facts the writer vouches for. A fact without its guarantee is unknown. The writer always gives `labels-marked`: every `metadata.labels` value that redaction rewrote holds `[redacted]`, any other value is the API server's, and no label key is removed or renamed. It also covers `selectorsClipped`. The writer always gives `lists` too: `lists`, each item's `list` and each item's `observed` are recorded, so a bundle that lists nothing is told apart from an earlier writer's. `bundle` also gives `install-detection`: the scope's `detection` and `found` are recorded. Absent in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
 | `lists` | ListOutcome[] | One outcome per built-in LIST. Absent in bundles of earlier writers, and in the minimal and placeholder manifests. |
 | `listsOmitted` | integer | Outcomes left out of `lists`. |
 
@@ -994,6 +994,58 @@ Values appear only for `-A`, `--all-controllers`, `--since`, `--tail`, `--timeou
 | `workloadNamespacesOmitted` | integer | Names left out of `workloadNamespaces`. |
 | `outsideBound` | string[] | Backend namespaces of kept routes in the `-n` bound that the bound leaves out. A scope exclusion: shown, not a gap. Nothing from them is requested and no item records them. Absent without `-n`. |
 | `outsideBoundOmitted` | integer | Names left out of `outsideBound`. Above zero the manifest is clipped, like the other omitted counts. |
+| `detection` | Detection | What install detection saw. Absent in bundles of earlier writers and in the minimal and placeholder manifests. |
+| `found` | FoundInstall[] | Every install detection resolved, selected or not. An empty list means detection found none; absent means not recorded, as when detection failed. |
+| `foundOmitted` | integer | Installs left out of `found`. Above zero the manifest is clipped. |
+
+### Detection
+
+The facts of install detection, with no verdict. kgwctl does not decide whether a scope proves which install owns a resource; that is the consumer's rule. No consumer may rule out a competing install unless `status` is `complete`, `found` is present, `foundOmitted` is `0` and `rejected` is `0` (kgwbundle `InstallDetection`). These conditions are necessary, not sufficient. Detection reads controller Deployments and Pods in every namespace, also under `-n`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | string | `complete` when the Deployment and Pod inputs of detection were read whole and detection settled before its deadline, else `incomplete`. |
+| `reason` | string | Why detection is incomplete: `denied` (an input got a 403), `failed` (another error) or `loading` (an input or the load was cut by the deadline). A denial is named over a failure, and a failure over a deadline. |
+| `rejected` | integer | Candidates detection rejected though their reads succeeded, such as an install with an invalid ID. Their errors are not recorded, since they can quote cluster data. `0` when detection failed. |
+| `observed` | Observed | From the loader's start to detection settling. Every fact in `found` was read inside it. |
+| `watchSelectors` | WatchSelector[] | The controller Pod watch selectors that fed detection, one per detector. The Pods detection saw match at least one of them. |
+
+### WatchSelector
+
+| Field | Type | Meaning |
+|---|---|---|
+| `detector` | string | The detector's name. |
+| `selector` | string | Its controller Pod selector, rendered like `selectors` in DiscoveryScope. |
+
+### FoundInstall
+
+One install as detection saw it. Selectors and `podTemplateHash` get the pattern pass, so a rewritten label value holds `[redacted]`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `namespace` | string | Namespace of the controller Deployment. |
+| `deployment` | string | Name of the controller Deployment. |
+| `uid` | string | The Deployment's UID. |
+| `generation` | integer | The Deployment's `metadata.generation`. |
+| `observedGeneration` | integer | The Deployment's `status.observedGeneration`. |
+| `podSelector` | string | The Deployment's `spec.selector`, rendered like `selectors` in DiscoveryScope. |
+| `detector` | string | The detector that claimed the Deployment. |
+| `controllerNames` | string[] | The GatewayClass controller names the detector claims for the install. |
+| `selected` | boolean | True for an install in the scope's `installs`. Absent otherwise. |
+| `discovery` | DiscoveryScope | The install's resolved scope. When `scopeSource` is `pod`, `source` ends with `pod <name> uid <uid>`, the Pod it was read from. |
+| `scopeSource` | string | Where the scope came from: `pod` (a controller Pod's env), `template` (the Deployment's Pod template, when the loader held no Pod), `assumed` (no scope provider, so all namespaces) or `provider` (another registered scope provider). |
+| `scopeProvider` | string | The provider's name, for `provider`. |
+| `pods` | FoundPod[] | The Pods the loader held for the Deployment: those in its namespace that its `spec.selector` matches, among the Pods a watch selector matched. |
+
+### FoundPod
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Pod name. |
+| `uid` | string | Pod UID. |
+| `podTemplateHash` | string | The Pod's `pod-template-hash` label. |
+| `ready` | boolean | True when the Pod's Ready condition is true. Absent otherwise. |
+| `terminating` | boolean | True when the Pod has a deletion timestamp. Absent otherwise. |
 
 ### Install
 

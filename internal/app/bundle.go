@@ -235,11 +235,20 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			dctx, dcancel := f.Context(rctx)
 			defer dcancel()
 			defer context.AfterFunc(dctx, func() { bcancel(context.Cause(dctx)) })()
+			detStart := now()
 			res, err := loadBundle(dctx, reg, dc)
+			detObserved := kgwbundle.Observed{Start: detStart.UTC(), End: now().UTC()}
 			dcancel()
 			// An interrupt aborts; any other detection failure is sealed without cluster data (D-030).
 			if err != nil && cmd.Context().Err() != nil {
 				return &ExitError{Code: 2, Err: loadError(cmd.Context(), err, rc.Host)}
+			}
+			detectLate := res != nil && stillLoading(res)
+			// Detection's facts are taken before an --install that names no install drops res (design §14.6).
+			det := detection(reg.Detectors, res, err, detectLate, detObserved)
+			var found []ib.FoundInstall
+			if res != nil {
+				found = foundInstalls(reg, res)
 			}
 			var (
 				noData     error  // why the archive holds no cluster data
@@ -250,7 +259,6 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				detectItem, notStarted = detectionOutcome(err)
 				noData = detectionError(err, notStarted, rc.Host)
 			}
-			detectLate := res != nil && stillLoading(res)
 			explicitNs := cmd.Flags().Changed(flagNamespace)
 			var (
 				scope    = baseScope(f, explicitNs)
@@ -327,11 +335,13 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				Now:            now,
 				RequestTimeout: f.RequestTimeout,
 			}
+			markSelected(found, scope)
 			m := ib.Manifest{
 				Build:   ib.BuildInfo{Version: build.Version, Commit: build.Commit},
 				Context: kctx, Server: apiserverPlaceholder,
 				Flags: ib.RecordFlags(cmd.Flags()), Window: env.Window, Start: t0,
 				Scope: scope, Replicas: replicas, ProxyInventory: proxyInv,
+				Detection: det, Found: found, Guarantees: []string{kgwbundle.GuaranteeInstallDetection},
 			}
 			dialer := hooks.Dialer
 			if dialer == nil {

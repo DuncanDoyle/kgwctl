@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
 
@@ -219,5 +221,83 @@ func TestManifestBoundMinimalWorstCase(t *testing.T) {
 	}
 	if n := encodedSize(t, m); n >= 1<<20 {
 		t.Errorf("minimal manifest %d bytes, want under 1 MiB", n)
+	}
+}
+
+// foundManifest has n found installs, each with long selectors and Pods.
+func foundManifest(n int) Manifest {
+	m := Manifest{Finalization: "complete", Detection: &kgwbundle.Detection{Status: kgwbundle.DetectionComplete, Rejected: new(int)}}
+	for i := range n {
+		f := FoundInstall{Namespace: fmt.Sprintf("ns-%d", i), Deployment: "kgateway", UID: fmt.Sprintf("u-%d", i), Generation: 1,
+			PodSelector: "app=kgateway,api-token=abcdef", ScopeSource: kgwbundle.ScopeFromPod,
+			Discovery: pb.DiscoveryScope{Mode: "selectors", Selectors: []string{"team=a", "api-token=abcdef", strings.Repeat("k", 300) + "=v"}}}
+		for j := range 20 {
+			f.Pods = append(f.Pods, kgwbundle.FoundPod{Name: fmt.Sprintf("kgateway-%d", j), UID: fmt.Sprintf("p-%d-%d", i, j), PodTemplateHash: "api-token=abcdef"})
+		}
+		m.Found = append(m.Found, f)
+	}
+	return m
+}
+
+// TestManifestBoundFound: found installs get the selectors' pattern pass and
+// cut, and are dropped by prefix into foundOmitted; the minimal manifest counts
+// them all and keeps no detection.
+func TestManifestBoundFound(t *testing.T) {
+	m := foundManifest(1000)
+	const limit = 64 << 10
+	Bound(&m, limit)
+	if n := encodedSize(t, m); n > limit {
+		t.Fatalf("encoded %d > %d", n, limit)
+	}
+	if m.Truncated || len(m.Found) == 0 || m.FoundOmitted+len(m.Found) != 1000 {
+		t.Fatalf("truncated %v, found %d + omitted %d, want 1000", m.Truncated, len(m.Found), m.FoundOmitted)
+	}
+	w := toWire(m).Scope
+	f := w.Found[0]
+	if f.PodSelector != "app=kgateway,api-token=[redacted]" || f.Pods[0].PodTemplateHash != "api-token=[redacted]" ||
+		f.Discovery.Selectors[1] != "api-token=[redacted]" || f.Discovery.SelectorsClipped != 1 || w.FoundOmitted != m.FoundOmitted {
+		t.Errorf("wire found %+v, omitted %d", f, w.FoundOmitted)
+	}
+
+	m = foundManifest(3)
+	m.Context = strings.Repeat("x", 100000)
+	Bound(&m, 4096)
+	if !m.Truncated || m.Found != nil || m.FoundOmitted != 3 || m.Detection != nil {
+		t.Errorf("minimal: truncated %v, found %d, omitted %d, detection %+v", m.Truncated, len(m.Found), m.FoundOmitted, m.Detection)
+	}
+}
+
+// TestManifestInstallFactsAdded: the facts add only scope keys; the rest of
+// the manifest is byte for byte what it was (design §8).
+func TestManifestInstallFactsAdded(t *testing.T) {
+	decode := func(m Manifest) map[string]any {
+		var b bytes.Buffer
+		if err := WriteManifest(&b, m); err != nil {
+			t.Fatal(err)
+		}
+		var env map[string]any
+		if err := json.Unmarshal(b.Bytes(), &env); err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+	base := populatedManifest()
+	with := base
+	with.Detection, with.Found, with.FoundOmitted = &kgwbundle.Detection{Status: kgwbundle.DetectionComplete, Rejected: new(int)}, foundManifest(2).Found, 1
+	got := decode(with)
+	scope := got["item"].(map[string]any)["scope"].(map[string]any)
+	for _, k := range []string{"detection", "found", "foundOmitted"} {
+		if _, ok := scope[k]; !ok {
+			t.Errorf("scope has no %s", k)
+		}
+		delete(scope, k)
+	}
+	if want := decode(base); !reflect.DeepEqual(got, want) {
+		t.Errorf("manifest differs beyond the install facts:\ngot  %v\nwant %v", got, want)
+	}
+	// An empty Found is written; a nil one is not.
+	with.Found = []FoundInstall{}
+	if _, ok := decode(with)["item"].(map[string]any)["scope"].(map[string]any)["found"]; !ok {
+		t.Error("empty found not written")
 	}
 }

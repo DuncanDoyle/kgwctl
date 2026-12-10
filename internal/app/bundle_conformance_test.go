@@ -432,7 +432,7 @@ func conformanceCases() []conformanceCase {
 		return func(t *testing.T, b *kgwbundle.Bundle) { wantDump(t, b, "http-a", "", true, subs...) }
 	}
 	lds := func(entries ...string) string { return listeners(dynamicListeners(entries...)) }
-	return []conformanceCase{
+	return append([]conformanceCase{
 		{name: "clean", check: usable(`"listener~8080"`, "RoutesConfigDump", "EndpointsConfigDump")},
 		{name: "no-endpoints", args: []string{"--no-endpoints"}, check: func(t *testing.T, b *kgwbundle.Bundle) {
 			wantDump(t, b, "http-a", "", false)
@@ -600,7 +600,7 @@ func conformanceCases() []conformanceCase {
 				t.Errorf("config dump identity %q, want changed", d.Record.Source.Identity)
 			}
 		}},
-	}
+	}, installCases()...)
 }
 
 // replacePod deletes pod and creates a Pod of the same name, so it has a new
