@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -16,9 +17,23 @@ import (
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
 
-// fidelityExtra are objects outside the canary corpus that §14.9 names.
-var fidelityExtra = map[string]string{
-	"credential-booleans": `
+// fidelityCase is an object outside the canary corpus that §14.9 names.
+type fidelityCase struct {
+	yaml string
+	// canaries must appear nowhere in the archive.
+	canaries []string
+	// kept are values the member must hold, as paths from its root.
+	kept []keptValue
+}
+
+type keptValue struct {
+	path []any
+	want any
+}
+
+// fidelityExtra are the objects outside the canary corpus.
+var fidelityExtra = map[string]fidelityCase{
+	"credential-booleans": {yaml: `
 apiVersion: v1
 kind: List
 items:
@@ -42,31 +57,57 @@ items:
     auth: {token: false, enabled: true}
     headers: [{name: x-api-key, value: true}, {name: x-trace, value: false}]
 `,
+		canaries: []string{"123456"},
+		kept: []keptValue{
+			{[]any{"items", 0, "spec", "template", "spec", "automountServiceAccountToken"}, false},
+			{[]any{"items", 1, "automountServiceAccountToken"}, true},
+		},
+	},
+	"kept-typed-fields": {
+		yaml:     keptFieldsList,
+		canaries: []string{"424242", "12345678", "13572468", "24681357", "11223344", "s3cr3tvalue", "86427531"},
+		kept: []keptValue{
+			{[]any{"items", 0, "spec", "volumes", 0, "projected", "sources", 0, "serviceAccountToken", "expirationSeconds"}, int64(3607)},
+			{[]any{"items", 0, "spec", "volumes", 1, "secret", "defaultMode"}, int64(420)},
+			{[]any{"items", 0, "spec", "volumes", 1, "secret", "items", 0, "mode"}, int64(256)},
+			{[]any{"items", 0, "spec", "containers", 0, "resources", "requests", "example.com/license-token"}, "1"},
+			{[]any{"items", 1, "spec", "template", "spec", "volumes", 0, "projected", "sources", 0, "serviceAccountToken", "expirationSeconds"}, int64(3607)},
+			{[]any{"items", 1, "spec", "template", "spec", "volumes", 0, "projected", "sources", 1, "secret", "items", 0, "mode"}, int64(288)},
+			{[]any{"items", 1, "spec", "template", "spec", "resources", "limits", "example.com/api-token"}, "3"},
+		},
+	},
 }
 
 // TestWriterFidelity is the writer fidelity test of design §14.9. Each object
-// goes from raw API JSON through client-go's decoding and the writer; the
-// member equals the redactor's output, which differs from the API object only
-// at values a rule rewrote or at the two documented removals.
+// goes from raw API JSON through client-go's decoding and the writer. The
+// archive is checked on its own: canaries are gone, kept values survive, and
+// every Pod, Deployment, Namespace, Service and EndpointSlice passes
+// Snellius's typed check. The member also equals the redactor's output, which
+// differs from the API object only at values a rule rewrote or at the two
+// documented removals.
 func TestWriterFidelity(t *testing.T) {
 	type input struct {
-		name    string
-		raw     []byte
-		headers []string
+		name     string
+		raw      []byte
+		headers  []string
+		canaries []string
+		keep     []string
+		kept     []keptValue
 	}
 	var inputs []input
 	for _, fx := range bundletest.Corpus(t) {
 		if fx.Method != bundletest.MethodObject || fx.ExpectError != "" {
 			continue
 		}
-		inputs = append(inputs, input{fx.Dir + "/" + fx.Name, yamlToJSON(t, fx.Input), fx.ExtraHeaders})
+		inputs = append(inputs, input{fx.Dir + "/" + fx.Name, yamlToJSON(t, fx.Input), fx.ExtraHeaders, fx.Canaries, fx.Keep, nil})
 	}
-	for name, y := range fidelityExtra {
-		inputs = append(inputs, input{name, yamlToJSON(t, []byte(y)), nil})
+	for name, c := range fidelityExtra {
+		inputs = append(inputs, input{name, yamlToJSON(t, []byte(c.yaml)), nil, c.canaries, nil, c.kept})
 	}
 	if len(inputs) < 15 {
 		t.Fatalf("%d object inputs", len(inputs))
 	}
+	typed := map[string]int{}
 	for _, in := range inputs {
 		t.Run(in.name, func(t *testing.T) {
 			ro := redact.Options{ExtraHeaders: in.headers}
@@ -92,15 +133,54 @@ func TestWriterFidelity(t *testing.T) {
 				t.Fatal("member missing")
 			}
 			got := decodeRaw(t, yamlToJSON(t, data)).Object
+
+			// Checks on the archive alone, independent of the redactor's output.
+			for _, m := range a.Members {
+				for _, c := range in.canaries {
+					if bytes.Contains(m.Data, []byte(c)) {
+						t.Errorf("canary %q in %s", c, m.Name)
+					}
+				}
+			}
+			for _, k := range in.keep {
+				if !bytes.Contains(data, []byte(k)) {
+					t.Errorf("kept value %q missing", k)
+				}
+			}
+			for _, k := range in.kept {
+				if v := valueAt(got, k.path...); v != k.want {
+					t.Errorf("%v = %#v, want %#v", k.path, v, k.want)
+				}
+			}
+			objs := []any{got}
+			if items, ok := got["items"].([]any); ok {
+				objs = items
+			}
+			for _, o := range objs {
+				m, _ := o.(map[string]any)
+				ok, checked := typedIdentity(m)
+				if !checked {
+					continue
+				}
+				typed[m["kind"].(string)]++
+				if !ok {
+					t.Errorf("%s %v fails the typed check: %v", m["kind"], valueAt(m, "metadata", "name"), m)
+				}
+			}
+
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("member differs from the redactor's output:\nmember: %v\nredactor: %v", got, want)
 			}
-
 			pair := slices.ContainsFunc(fs, func(f redact.Finding) bool { return f.Rule == redact.RuleHeaderPair })
 			for _, d := range fidelityDiff(roundTrip(t, api.Object), want, nil, pair) {
 				t.Error(d)
 			}
 		})
+	}
+	for _, k := range []string{"Pod", "Deployment", "Service", "EndpointSlice"} {
+		if typed[k] == 0 {
+			t.Errorf("no %s passed through the typed check", k)
+		}
 	}
 }
 

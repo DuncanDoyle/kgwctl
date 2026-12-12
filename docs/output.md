@@ -1151,7 +1151,7 @@ One install as detection saw it. The ID, selectors and `podTemplateHash` get the
 | `source` | ItemSource | Where the item came from. |
 | `status` | string | `ok`, `skipped`, `denied`, `disabled`, `failed`, `timeout` or `dropped`. |
 | `reason` | string | Why the item has its status, such as `no install`, `timeout` or `missing kind`. |
-| `redactions` | integer | Values redacted in the file. |
+| `redactions` | integer | Values redacted in the file. A value that redaction keeps, such as a boolean or a typed Pod field of the key-name rule ([threat model](bundle-threat-model.md#redaction-rules)), is not counted. |
 | `list` | string | The `id` of the list outcome whose objects the item holds. An error item of a failed LIST names it too. Absent for other items. |
 | `observed` | Observed | The item's own read window: a GET, a log, a metrics scrape, a config dump, stats, certs, `server_info.json` and `served.json`. A failed read keeps its window on its error record only when response headers (or, for a tunnel, response bytes) arrived. Absent for an item of a list, which uses its list's window, for computed items such as `check.json` and `version.json`, and for items of downstream collectors. |
 

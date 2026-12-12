@@ -68,8 +68,9 @@ var objectMapFields = map[string]bool{
 
 type walker struct {
 	mode mode
-	// kind is the kind of the Kubernetes object being walked.
-	kind string
+	// kind and apiVersion are those of the Kubernetes object being walked.
+	kind       string
+	apiVersion string
 	// trail holds the real keys down to the current node, "[]" per array
 	// element; rules match on it, never on the capped display location.
 	// base is the trail length at the current object's root.
@@ -107,6 +108,7 @@ func (w *walker) walk(n *node, at, key string, z zone) {
 				// A List member gets its own kind's rules.
 				sub := *w
 				sub.kind, sub.base = k, len(w.trail)
+				sub.apiVersion, _ = e.get("apiVersion")
 				sub.walk(e, el, key, z&^(zMapKeys|zHeaderMap))
 			default:
 				w.walk(e, el, key, z&^(zMapKeys|zHeaderMap))
@@ -160,6 +162,8 @@ func (w *walker) object(n *node, at, key string, z zone) {
 		cz := w.childZone(z, key, m.key)
 		pairValue := pair && pairValueKeys[m.key]
 		switch {
+		case w.keptTyped(m.val):
+			// a known typed field that holds no secret stays (O7a)
 		case keptNumber(m, z):
 			// a token-bucket number outside any credential zone stays
 		case wrapper && m.key == "value" && m.val.kind == kindString:
