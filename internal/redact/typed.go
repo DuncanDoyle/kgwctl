@@ -28,41 +28,42 @@ var keptPodSpecFields = []string{
 }
 
 // keptTypedPaths are the kept fields per apiVersion and kind. The quantity
-// paths come from k8s.io/api, so no ResourceList field is missed or goes stale.
+// paths come from k8s.io/api, so no quantity field is missed or goes stale.
 var keptTypedPaths = map[string][]keptTypedField{
 	"v1/Pod":             keptFields("spec.", "", reflect.TypeFor[corev1.Pod]()),
 	"apps/v1/Deployment": keptFields("spec.template.spec.", "spec.template.", reflect.TypeFor[corev1.PodTemplateSpec]()),
 }
 
-// keptFields joins keptPodSpecFields below specPrefix with the ResourceList
+// keptFields joins keptPodSpecFields below specPrefix with the quantity
 // paths of t below typePrefix.
 func keptFields(specPrefix, typePrefix string, t reflect.Type) []keptTypedField {
 	var fs []keptTypedField
 	for _, p := range keptPodSpecFields {
 		fs = append(fs, keptTypedField{strings.Split(specPrefix+p, "."), false})
 	}
-	for _, p := range resourceListPaths(t, nil, nil) {
+	for _, p := range quantityPaths(t, nil, nil) {
 		fs = append(fs, keptTypedField{strings.Split(typePrefix+strings.Join(p, "."), "."), true})
 	}
 	return fs
 }
 
-var resourceListType = reflect.TypeFor[corev1.ResourceList]()
+var quantityType = reflect.TypeFor[resource.Quantity]()
 
-// resourceListPaths returns the JSON path, ending in "*", of every
-// ResourceList value in t; seen guards against recursive types.
-func resourceListPaths(t reflect.Type, at []string, seen []reflect.Type) [][]string {
+// quantityPaths returns the JSON path of every resource.Quantity value in t,
+// also as a map or slice element whatever the map's named type; seen guards
+// against recursive types.
+func quantityPaths(t reflect.Type, at []string, seen []reflect.Type) [][]string {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
-	if t == resourceListType {
-		return [][]string{slices.Concat(at, []string{"*"})}
+	if t == quantityType {
+		return [][]string{at}
 	}
 	switch t.Kind() {
 	case reflect.Slice, reflect.Array:
-		return resourceListPaths(t.Elem(), slices.Concat(at, []string{"[]"}), seen)
+		return quantityPaths(t.Elem(), slices.Concat(at, []string{"[]"}), seen)
 	case reflect.Map:
-		return resourceListPaths(t.Elem(), slices.Concat(at, []string{"*"}), seen)
+		return quantityPaths(t.Elem(), slices.Concat(at, []string{"*"}), seen)
 	case reflect.Struct:
 	default:
 		return nil
@@ -82,12 +83,12 @@ func resourceListPaths(t reflect.Type, at []string, seen []reflect.Type) [][]str
 		case name == "-":
 			continue
 		case f.Anonymous && name == "", strings.Contains(opts, "inline"):
-			out = append(out, resourceListPaths(f.Type, at, seen)...)
+			out = append(out, quantityPaths(f.Type, at, seen)...)
 			continue
 		case name == "":
 			name = f.Name
 		}
-		out = append(out, resourceListPaths(f.Type, slices.Concat(at, []string{name}), seen)...)
+		out = append(out, quantityPaths(f.Type, slices.Concat(at, []string{name}), seen)...)
 	}
 	return out
 }

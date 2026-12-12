@@ -77,6 +77,7 @@ items:
 			{[]any{"items", 0, "spec", "overhead", "example.com/license-token"}, "4"},
 			{[]any{"items", 1, "spec", "template", "spec", "overhead", "example.com/license-token"}, "4"},
 			{[]any{"items", 0, "status", "containerStatuses", 0, "allocatedResources", "example.com/license-token"}, "1"},
+			{[]any{"items", 0, "status", "nodeAllocatableResourceClaimStatuses", 0, "resources", "kubernetes.io/license-token"}, "1"},
 			{[]any{"items", 0, "status", "containerStatuses", 0, "resources", "limits", "example.com/license-token"}, "2"},
 			{[]any{"items", 0, "status", "initContainerStatuses", 0, "allocatedResources", "example.com/license-token"}, "500m"},
 		},

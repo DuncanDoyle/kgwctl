@@ -7,7 +7,7 @@ import (
 )
 
 // TestKeptTypedPaths lists the paths derived from k8s.io/api and checks the
-// known ones, so a new ResourceList field after a bump shows in the log.
+// known ones, so a new quantity field after a bump shows in the log.
 func TestKeptTypedPaths(t *testing.T) {
 	for key, want := range map[string][]string{
 		"v1/Pod": {
@@ -26,6 +26,10 @@ func TestKeptTypedPaths(t *testing.T) {
 			"status.containerStatuses.[].resources.limits.*",
 			"status.initContainerStatuses.[].allocatedResources.*",
 			"status.ephemeralContainerStatuses.[].resources.limits.*",
+			// Quantities outside a ResourceList.
+			"status.nodeAllocatableResourceClaimStatuses.[].resources.*",
+			"spec.volumes.[].emptyDir.sizeLimit",
+			"spec.containers.[].env.[].valueFrom.resourceFieldRef.divisor",
 		},
 		"apps/v1/Deployment": {
 			"spec.template.spec.volumes.[].secret.items.[].mode",

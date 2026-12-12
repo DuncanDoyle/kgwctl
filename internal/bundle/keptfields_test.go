@@ -62,6 +62,9 @@ const keptPodStatus = `  status:
     ephemeralContainerStatuses:
     - name: e
       resources: {limits: {example.com/license-token: 1Ki}}
+    nodeAllocatableResourceClaimStatuses:
+    - resourceClaimName: rc
+      resources: {kubernetes.io/license-token: "1"}
 `
 
 // keptFieldsList holds a Pod and a Deployment with keptPodSpec, objects whose
@@ -197,6 +200,8 @@ func TestWriterKeepsTypedFields(t *testing.T) {
 			{[]any{"initContainerStatuses", 0, "allocatedResources", "example.com/license-token"}, "500m"},
 			{[]any{"initContainerStatuses", 0, "resources", "requests", "example.com/license-token"}, "500m"},
 			{[]any{"ephemeralContainerStatuses", 0, "resources", "limits", "example.com/license-token"}, "1Ki"},
+			// A quantity map declared without the ResourceList type.
+			{[]any{"nodeAllocatableResourceClaimStatuses", 0, "resources", "kubernetes.io/license-token"}, "1"},
 		} {
 			if v := valueAt(got, append([]any{"items", 0, "status"}, c.path...)...); v != c.want {
 				t.Errorf("%v = %#v (%T), want %#v", c.path, v, v, c.want)
@@ -214,10 +219,12 @@ spec:
   overhead: {example.com/license-token: s3cr3tvalue}
 status:
   containerStatuses: [{name: c, allocatedResources: {example.com/license-token: s3cr3tvalue}}]
+  nodeAllocatableResourceClaimStatuses: [{resourceClaimName: rc, resources: {kubernetes.io/license-token: s3cr3tvalue}}]
 `)
 		for _, c := range [][]any{
 			{"spec", "overhead", "example.com/license-token"},
 			{"status", "containerStatuses", 0, "allocatedResources", "example.com/license-token"},
+			{"status", "nodeAllocatableResourceClaimStatuses", 0, "resources", "kubernetes.io/license-token"},
 		} {
 			if v := valueAt(pod, c...); v != redact.Marker {
 				t.Errorf("%v = %#v, want %q", c, v, redact.Marker)
