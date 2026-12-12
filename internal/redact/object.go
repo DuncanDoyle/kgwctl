@@ -17,7 +17,7 @@ var forbiddenKinds = map[string]bool{
 // Object redacts a Kubernetes object in place: it drops managedFields and the
 // last-applied annotation, then applies the header-value, JWKS, per-kind
 // field, key-name and header-pair rules and the pattern pass (design §7).
-// The typed Pod fields of keptTypedFields keep their value (§14.5, O7a).
+// The typed Pod fields of keptTypedPaths keep their value (§14.5, O7a).
 // Secrets and ConfigMaps, also inside a List, give ErrForbiddenKind, and an
 // object or List item without a kind gives ErrMissingKind; both are left
 // unchanged.

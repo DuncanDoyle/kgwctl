@@ -10,6 +10,7 @@ import (
 
 // keptPodSpec is a PodSpec whose typed values sit below credential-named keys:
 // serviceAccountToken, secret and a resource named like a token (design §14.5, O7a).
+// Kubernetes accepts such a resource name in requests, limits and overhead.
 const keptPodSpec = `
         automountServiceAccountToken: false
         volumes:
@@ -28,6 +29,7 @@ const keptPodSpec = `
             items: [{key: k2, path: p2, mode: 256}]
         resources:
           limits: {example.com/api-token: "3"}
+        overhead: {example.com/license-token: "4"}
         containers:
         - name: c
           image: img
@@ -44,6 +46,24 @@ const keptPodSpec = `
           resources: {limits: {example.com/license-token: 1Ki}}
 `
 
+// keptPodStatus is a Pod status whose resource quantities, which the kubelet
+// copies from the containers, sit below a resource named like a token.
+const keptPodStatus = `  status:
+    containerStatuses:
+    - name: c
+      allocatedResources: {example.com/license-token: "1"}
+      resources:
+        requests: {example.com/license-token: "1"}
+        limits: {example.com/license-token: "2"}
+    initContainerStatuses:
+    - name: i
+      allocatedResources: {example.com/license-token: 500m}
+      resources: {requests: {example.com/license-token: 500m}}
+    ephemeralContainerStatuses:
+    - name: e
+      resources: {limits: {example.com/license-token: 1Ki}}
+`
+
 // keptFieldsList holds a Pod and a Deployment with keptPodSpec, objects whose
 // credential values must stay masked, and a Service and an EndpointSlice.
 var keptFieldsList = `
@@ -53,7 +73,7 @@ items:
 - apiVersion: v1
   kind: Pod
   metadata: {name: p, namespace: ns, annotations: {api-token: "424242"}}
-  spec:` + strings.ReplaceAll(keptPodSpec, "\n    ", "\n") + `
+  spec:` + strings.ReplaceAll(keptPodSpec, "\n    ", "\n") + keptPodStatus + `
 - apiVersion: apps/v1
   kind: Deployment
   metadata: {name: d, namespace: ns}
@@ -151,6 +171,7 @@ func TestWriterKeepsTypedFields(t *testing.T) {
 				{[]any{"containers", 0, "resources", "limits", "example.com/license-token"}, "2"},
 				{[]any{"initContainers", 0, "resources", "requests", "example.com/license-token"}, "500m"},
 				{[]any{"ephemeralContainers", 0, "resources", "limits", "example.com/license-token"}, "1Ki"},
+				{[]any{"overhead", "example.com/license-token"}, "4"},
 				{[]any{"automountServiceAccountToken"}, false},
 				// Not a credential key, so no rule is needed to keep it.
 				{[]any{"volumes", 0, "projected", "defaultMode"}, int64(292)},
@@ -164,6 +185,45 @@ func TestWriterKeepsTypedFields(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("Pod status", func(t *testing.T) {
+		for _, c := range []struct {
+			path []any
+			want any
+		}{
+			{[]any{"containerStatuses", 0, "allocatedResources", "example.com/license-token"}, "1"},
+			{[]any{"containerStatuses", 0, "resources", "requests", "example.com/license-token"}, "1"},
+			{[]any{"containerStatuses", 0, "resources", "limits", "example.com/license-token"}, "2"},
+			{[]any{"initContainerStatuses", 0, "allocatedResources", "example.com/license-token"}, "500m"},
+			{[]any{"initContainerStatuses", 0, "resources", "requests", "example.com/license-token"}, "500m"},
+			{[]any{"ephemeralContainerStatuses", 0, "resources", "limits", "example.com/license-token"}, "1Ki"},
+		} {
+			if v := valueAt(got, append([]any{"items", 0, "status"}, c.path...)...); v != c.want {
+				t.Errorf("%v = %#v (%T), want %#v", c.path, v, v, c.want)
+			}
+		}
+	})
+
+	t.Run("non-quantity", func(t *testing.T) {
+		// A string that is no quantity stays masked at a kept path.
+		pod := writeMember(t, `
+apiVersion: v1
+kind: Pod
+metadata: {name: p}
+spec:
+  overhead: {example.com/license-token: s3cr3tvalue}
+status:
+  containerStatuses: [{name: c, allocatedResources: {example.com/license-token: s3cr3tvalue}}]
+`)
+		for _, c := range [][]any{
+			{"spec", "overhead", "example.com/license-token"},
+			{"status", "containerStatuses", 0, "allocatedResources", "example.com/license-token"},
+		} {
+			if v := valueAt(pod, c...); v != redact.Marker {
+				t.Errorf("%v = %#v, want %q", c, v, redact.Marker)
+			}
+		}
+	})
 
 	t.Run("single Pod", func(t *testing.T) {
 		pod := writeMember(t, "apiVersion: v1\nkind: Pod\nmetadata: {name: p}\nspec:"+strings.ReplaceAll(keptPodSpec, "\n      ", "\n"))

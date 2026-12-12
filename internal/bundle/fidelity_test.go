@@ -74,6 +74,11 @@ items:
 			{[]any{"items", 1, "spec", "template", "spec", "volumes", 0, "projected", "sources", 0, "serviceAccountToken", "expirationSeconds"}, int64(3607)},
 			{[]any{"items", 1, "spec", "template", "spec", "volumes", 0, "projected", "sources", 1, "secret", "items", 0, "mode"}, int64(288)},
 			{[]any{"items", 1, "spec", "template", "spec", "resources", "limits", "example.com/api-token"}, "3"},
+			{[]any{"items", 0, "spec", "overhead", "example.com/license-token"}, "4"},
+			{[]any{"items", 1, "spec", "template", "spec", "overhead", "example.com/license-token"}, "4"},
+			{[]any{"items", 0, "status", "containerStatuses", 0, "allocatedResources", "example.com/license-token"}, "1"},
+			{[]any{"items", 0, "status", "containerStatuses", 0, "resources", "limits", "example.com/license-token"}, "2"},
+			{[]any{"items", 0, "status", "initContainerStatuses", 0, "allocatedResources", "example.com/license-token"}, "500m"},
 		},
 	},
 }
