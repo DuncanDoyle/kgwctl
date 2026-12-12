@@ -209,12 +209,12 @@ item:
     routes: unknown
     routesReason: 'route joins are not decided from a bundle: redaction can make different
       names match'
-    uid: f57c6413-9e18-4fa0-badd-f5543fb6208a
+    uid: 3fce2aea-82f8-461b-9a98-c027f62b028e
     usable: false
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T17:17:36.320289Z"
+      generatedAt: "2026-12-12T12:06:22.641985Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -269,7 +269,7 @@ item:
           hold:
             count: 3
             reason: Waiting for the controller to process resources
-            until: "2026-12-10T17:18:35.06836Z"
+            until: "2026-12-12T12:07:21.639882Z"
           name: resource status
           ok: false
           pending: true
@@ -423,19 +423,24 @@ item:
           id: kgw-a.kgateway
           name: kgateway
           namespace: kgw-a
+          uid: cb80b7ef-cb03-43f6-b80a-0dbf1986feeb
           version: 2.5.0
         state: unknown
       producer:
         kgwctl: v0.1.0
+        module: github.com/DuncanDoyle/kgwctl
+        registry: stock
         snellius: v0.10.0
     counts:
       error: 0
       info: 3
       warning: 2
-    generatedAt: "2026-12-10T17:17:36.320289Z"
+    generatedAt: "2026-12-12T12:06:22.641985Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0
+      module: github.com/DuncanDoyle/kgwctl
+      registry: stock
       snellius: v0.10.0
     schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true

@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/quiet"
 	"github.com/DuncanDoyle/kgwctl/internal/view"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
@@ -31,6 +32,9 @@ type Config struct {
 	Name string
 	// Registry holds the kinds, detectors and checks; nil means extension.New().
 	Registry *extension.Registry
+	// CustomRegistry marks Registry as a downstream build's own; the bundle's
+	// check report then records registry "custom", else "stock".
+	CustomRegistry bool
 	// Commands are added as top-level commands.
 	Commands []*cobra.Command
 	// Collectors are downstream bundle collectors, run after the built-in ones.
@@ -200,7 +204,7 @@ func newRoot(cfg Config, hooks checkTestHooks, proxyHooks proxyTestHooks, bundle
 	(&Flags{}).Bind(root.PersistentFlags())
 	root.AddCommand(newGetCmd(cfg.Registry, cfg.Now), newDescribeCmd(cfg.Registry, cfg.Now), newVersionCmd(cfg.Registry, cfg.Build),
 		newCheckCmd(cfg.Registry, cfg.Build, cfg.Now, hooks), newProxyCmd(cfg.Now, cfg.Modules, proxyHooks),
-		newBundleCmd(cfg.Registry, cfg.Build, cfg.Collectors, bundleHooks))
+		newBundleCmd(cfg.Registry, registryKind(cfg.CustomRegistry), cfg.Build, cfg.Collectors, bundleHooks))
 	root.AddCommand(cfg.Commands...)
 	return root
 }
@@ -247,4 +251,12 @@ func Execute(root *cobra.Command) int {
 	}
 	fmt.Fprintf(root.ErrOrStderr(), "Error: %v\n", err)
 	return 1
+}
+
+// registryKind is how the bundle's check report records a root's registry.
+func registryKind(custom bool) string {
+	if custom {
+		return kgwbundle.RegistryCustom
+	}
+	return kgwbundle.RegistryStock
 }

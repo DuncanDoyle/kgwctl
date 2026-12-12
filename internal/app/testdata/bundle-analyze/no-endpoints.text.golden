@@ -51,12 +51,12 @@ COVERAGE: complete
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-10 17:16:47 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-12 12:05:33 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid b4c358ba-5a55-41dc-8448-c798be61fbf9
+  kgateway-system/http-a  owner kgateway-system/http  uid d9f9371a-21ff-4e5b-82fb-143e21844914
     Config dump: usable · endpoints unknown
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z

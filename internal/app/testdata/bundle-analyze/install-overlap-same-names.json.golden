@@ -257,9 +257,11 @@
       "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
       "producer": {
         "kgwctl": "v0.1.0",
-        "snellius": "v0.10.0"
+        "snellius": "v0.10.0",
+        "module": "github.com/DuncanDoyle/kgwctl",
+        "registry": "stock"
       },
-      "generatedAt": "2026-12-10T17:17:40.218335Z",
+      "generatedAt": "2026-12-12T12:06:26.270133Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -268,14 +270,15 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T17:17:40.218335Z",
+        "generatedAt": "2026-12-12T12:06:26.270133Z",
         "installs": [
           {
             "install": {
               "id": "kgateway-system.kgateway",
               "namespace": "kgateway-system",
               "name": "kgateway",
-              "version": "2.5.0"
+              "version": "2.5.0",
+              "uid": "e88e89e3-3a38-4629-8fd9-e208a9c2f8f5"
             },
             "state": "warning",
             "counts": {
@@ -446,7 +449,9 @@
         ],
         "producer": {
           "kgwctl": "v0.1.0",
-          "snellius": "v0.10.0"
+          "snellius": "v0.10.0",
+          "module": "github.com/DuncanDoyle/kgwctl",
+          "registry": "stock"
         }
       }
     },
@@ -454,7 +459,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "f92bb585-c4cc-449b-ad87-117737b9e769",
+        "uid": "f7a4f9f8-1ef8-4674-8c12-8d3031bee771",
         "owner": "kgateway-system/http",
         "usable": true,
         "sections": {

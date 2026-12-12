@@ -199,12 +199,12 @@ item:
     routes: unknown
     routesReason: 'route joins are not decided from a bundle: redaction can make different
       names match'
-    uid: 8869a6f7-e953-47f0-be13-5be5292bbf4c
+    uid: 4170f7bb-8a83-4b31-9a4d-149b120f71fa
     usable: false
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T17:17:11.970916Z"
+      generatedAt: "2026-12-12T12:05:58.489685Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -239,7 +239,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-10T17:18:10.718993Z"
+            until: "2026-12-12T12:06:57.237595Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -308,19 +308,24 @@ item:
           id: kgateway-system.kgateway
           name: kgateway
           namespace: kgateway-system
+          uid: df2b4ccb-c7ad-481d-933a-b084b90bbe23
           version: 2.5.0
         state: unknown
       producer:
         kgwctl: v0.1.0
+        module: github.com/DuncanDoyle/kgwctl
+        registry: stock
         snellius: v0.10.0
     counts:
       error: 0
       info: 0
       warning: 0
-    generatedAt: "2026-12-10T17:17:11.970916Z"
+    generatedAt: "2026-12-12T12:05:58.489685Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0
+      module: github.com/DuncanDoyle/kgwctl
+      registry: stock
       snellius: v0.10.0
     schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true

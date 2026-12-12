@@ -234,6 +234,8 @@ item:
     incomplete: false
     producer:
       kgwctl: v0.1.0
+      module: unknown
+      registry: unknown
       snellius: v0.9.0
     schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true

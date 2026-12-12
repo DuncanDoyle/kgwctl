@@ -28,17 +28,19 @@ const unknownVersion = "unknown"
 
 // checkCollector runs one check and writes its report as check/check.json.
 type checkCollector struct {
-	f     *Flags
-	rc    *rest.Config
-	reg   *extension.Registry
-	build BuildInfo
-	hooks checkTestHooks
+	f   *Flags
+	rc  *rest.Config
+	reg *extension.Registry
+	// registry is kgwbundle.RegistryStock or RegistryCustom, as the report records reg.
+	registry string
+	build    BuildInfo
+	hooks    checkTestHooks
 }
 
 // newCheckCollector returns the check collector (design §6): the path of
 // `check -o json` with the run's flags over rc, which must be guarded.
-func newCheckCollector(f *Flags, rc *rest.Config, reg *extension.Registry, build BuildInfo, hooks checkTestHooks) pb.Collector {
-	return checkCollector{f: f, rc: rc, reg: reg, build: build, hooks: hooks}
+func newCheckCollector(f *Flags, rc *rest.Config, reg *extension.Registry, registry string, build BuildInfo, hooks checkTestHooks) pb.Collector {
+	return checkCollector{f: f, rc: rc, reg: reg, registry: registry, build: build, hooks: hooks}
 }
 
 // Name implements pb.Collector.
@@ -69,7 +71,12 @@ func (c checkCollector) Collect(ctx context.Context, _ pb.Env, s pb.Sink) error 
 	if c.hooks.BuildInfo != nil {
 		readInfo = c.hooks.BuildInfo
 	}
-	report.Producer = &kgwbundle.Producer{Kgwctl: cmp.Or(c.build.Version, unknownVersion), Snellius: snelliusVersion(readInfo)}
+	report.Producer = &kgwbundle.Producer{Kgwctl: cmp.Or(c.build.Version, unknownVersion), Snellius: snelliusVersion(readInfo),
+		Module: mainModule(readInfo), Registry: c.registry}
+	// The controller UID is bundle-only, like the producer; check -o json leaves it out.
+	for i := range report.Installs {
+		report.Installs[i].Install.UID = report.Installs[i].ControllerUID
+	}
 	var b bytes.Buffer
 	if err := print.Envelope(&b, print.FormatJSON, "Check", report); err != nil {
 		s.Error(p, src, err)
@@ -109,4 +116,14 @@ func recordDenied(s pb.Sink, in load.Input) {
 	res := strings.ReplaceAll(in.GVR.Resource, "#", "-")
 	err := apierrors.NewForbidden(in.GVR.GroupResource(), "", errors.New("check input denied"))
 	s.Error(pb.Path{pb.CheckDir, group, res}, pb.Source{Operation: pb.OpCheck}, err)
+}
+
+// mainModule returns the main module path in the build info: kgwctl's own,
+// or a downstream main's. It is "unknown" when the build carries none.
+func mainModule(read func() (*debug.BuildInfo, bool)) string {
+	info, ok := read()
+	if !ok || info == nil {
+		return kgwbundle.Unknown
+	}
+	return cmp.Or(info.Main.Path, kgwbundle.Unknown)
 }

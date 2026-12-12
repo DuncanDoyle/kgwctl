@@ -38,6 +38,8 @@ type InstallRef struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
 	Version   string `json:"version,omitempty"`
+	// UID is the controller Deployment UID, set only on the report a bundle saves.
+	UID string `json:"uid,omitempty"`
 }
 
 // Counts is the number of shown findings per severity.
@@ -50,6 +52,9 @@ type Counts struct {
 // InstallCheck is the report of one install.
 type InstallCheck struct {
 	Install InstallRef `json:"install"`
+	// ControllerUID is the UID of the controller Deployment check resolved;
+	// only the bundle's report writes it, as Install.UID.
+	ControllerUID string `json:"-"`
 	// State is the engine's roll-up and ignores any namespace filter.
 	State    string         `json:"state"`
 	Counts   Counts         `json:"counts"`
@@ -261,6 +266,9 @@ func installCheck(m *engine.Model, im *engine.InstallModel, reg *extension.Regis
 		Findings: []CheckFinding{},
 		Groups:   []CheckGroup{},
 		Checks:   []CheckStatus{},
+	}
+	if r.Deployment != nil {
+		ic.ControllerUID = string(r.Deployment.UID)
 	}
 	fs := im.Health.Findings
 	// pos is a finding's place in diagnosis order; groups index fs, so resolve them before filtering.

@@ -197,12 +197,12 @@ item:
       last: 0
       skipped: 0
       used: 0
-    uid: f92bb585-c4cc-449b-ad87-117737b9e769
+    uid: f7a4f9f8-1ef8-4674-8c12-8d3031bee771
     usable: true
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T17:17:40.218335Z"
+      generatedAt: "2026-12-12T12:06:26.270133Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -319,19 +319,24 @@ item:
           id: kgateway-system.kgateway
           name: kgateway
           namespace: kgateway-system
+          uid: e88e89e3-3a38-4629-8fd9-e208a9c2f8f5
           version: 2.5.0
         state: warning
       producer:
         kgwctl: v0.1.0
+        module: github.com/DuncanDoyle/kgwctl
+        registry: stock
         snellius: v0.10.0
     counts:
       error: 0
       info: 0
       warning: 1
-    generatedAt: "2026-12-10T17:17:40.218335Z"
+    generatedAt: "2026-12-12T12:06:26.270133Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0
+      module: github.com/DuncanDoyle/kgwctl
+      registry: stock
       snellius: v0.10.0
     schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true

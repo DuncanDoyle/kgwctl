@@ -367,7 +367,7 @@ Text from the cluster (finding message and detail, evidence, check error and det
 | `installs` | InstallCheck[] | One entry per selected install, ordered by install ID. Always present, `[]` when none. |
 | `incomplete` | Input[] | Inputs the report depends on that are not `ok`. Absent when all are `ok`. |
 | `observation` | Observation | What `--live` saw during the run; absent without `--live`. |
-| `producer` | Producer | The tool versions that wrote the report; set on `check/check.json` in a bundle only, absent from `check -o json`. |
+| `producer` | Producer | The tool versions and build that wrote the report; set on `check/check.json` in a bundle only, absent from `check -o json`. |
 
 ### Producer
 
@@ -375,6 +375,8 @@ Text from the cluster (finding message and detail, evidence, check error and det
 |---|---|---|
 | `kgwctl` | string | The kgwctl version; `unknown` when the build sets none. |
 | `snellius` | string | The Snellius module version kgwctl is built with; `unknown` when the build has none or replaces the module with a local directory. |
+| `module` | string | Main module path of the binary that wrote the report, such as `github.com/DuncanDoyle/kgwctl` or a downstream main's; `unknown` when the build has none. Readers of older reports see `unknown`. |
+| `registry` | string | `stock`, or `custom` when the build passed its own registry (`cli.WithRegistry`). Readers of older reports see `unknown`. |
 
 ### InstallCheck
 
@@ -395,6 +397,7 @@ Text from the cluster (finding message and detail, evidence, check error and det
 | `namespace` | string | Namespace of the controller. |
 | `name` | string | Name of the controller. |
 | `version` | string | Controller version; absent when unknown. |
+| `uid` | string | UID of the controller Deployment the check resolved; set on `check/check.json` in a bundle only, absent from `check -o json`. |
 
 ### Counts
 

@@ -54,12 +54,14 @@ type bundleTestHooks struct {
 // collectorDeps are what built-in collectors read beyond Env; zero values
 // are enough for their names.
 type collectorDeps struct {
-	f      *Flags
-	rc     *rest.Config // guarded
-	res    *load.Result
-	dialer proxydump.Dialer
-	logs   collect.LogSource
-	scrape collect.Scraper
+	f *Flags
+	// registry is how the check report records reg: kgwbundle.RegistryStock or RegistryCustom.
+	registry string
+	rc       *rest.Config // guarded
+	res      *load.Result
+	dialer   proxydump.Dialer
+	logs     collect.LogSource
+	scrape   collect.Scraper
 	// noEndpoints is --no-endpoints: no EDS config dump and no clusters capture.
 	noEndpoints bool
 	// noInstall is set when complete detection found no install (design §3.2).
@@ -74,7 +76,7 @@ func builtinCollectors(reg *extension.Registry, build BuildInfo, d collectorDeps
 		install, logs = omitNoInstall{install, pb.InstallDir}, omitNoInstall{logs, pb.ControllerDir}
 	}
 	return []pb.Collector{collect.Resources(collect.Registry(reg)), collect.Workloads(), install,
-		collect.Version(build, d.res, d.dialer), collect.APIFrom(d.rc), newCheckCollector(d.f, d.rc, reg, build, hooks.Check), logs,
+		collect.Version(build, d.res, d.dialer), collect.APIFrom(d.rc), newCheckCollector(d.f, d.rc, reg, d.registry, build, hooks.Check), logs,
 		collect.ControllerMetrics(d.scrape), collect.ProxyMetrics(d.scrape), collect.ProxyAdmin(d.dialer, d.noEndpoints)}
 }
 
@@ -98,7 +100,7 @@ func (c omitNoInstall) Collect(ctx context.Context, env pb.Env, s pb.Sink) error
 
 // newBundleCmd builds the bundle command (phase 4 design §3). extra are the
 // downstream collectors, registered after the built-in ones.
-func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector, hooks bundleTestHooks) *cobra.Command {
+func newBundleCmd(reg *extension.Registry, registry string, build BuildInfo, extra []pb.Collector, hooks bundleTestHooks) *cobra.Command {
 	var (
 		output                 string
 		since, timeout         time.Duration
@@ -359,7 +361,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			}
 			// A cut detection or an unread detection input leaves an absent install unknown.
 			noInstall := res != nil && installsAbsent(res, loadLate)
-			cs = append(builtinCollectors(reg, build, collectorDeps{f: f, rc: grc, res: res, dialer: dialer, logs: logs, scrape: scrape,
+			cs = append(builtinCollectors(reg, build, collectorDeps{f: f, registry: registry, rc: grc, res: res, dialer: dialer, logs: logs, scrape: scrape,
 				noEndpoints: noEndpoints, noInstall: noInstall}, hooks), extra...)
 			ro := ib.RunOptions{Skip: skipSet, Deadline: deadline}
 			if noInstall {

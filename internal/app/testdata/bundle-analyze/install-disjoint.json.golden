@@ -296,9 +296,11 @@
       "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
       "producer": {
         "kgwctl": "v0.1.0",
-        "snellius": "v0.10.0"
+        "snellius": "v0.10.0",
+        "module": "github.com/DuncanDoyle/kgwctl",
+        "registry": "stock"
       },
-      "generatedAt": "2026-12-10T17:17:36.320289Z",
+      "generatedAt": "2026-12-12T12:06:22.641985Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -307,14 +309,15 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T17:17:36.320289Z",
+        "generatedAt": "2026-12-12T12:06:22.641985Z",
         "installs": [
           {
             "install": {
               "id": "kgw-a.kgateway",
               "namespace": "kgw-a",
               "name": "kgateway",
-              "version": "2.5.0"
+              "version": "2.5.0",
+              "uid": "cb80b7ef-cb03-43f6-b80a-0dbf1986feeb"
             },
             "state": "unknown",
             "counts": {
@@ -551,7 +554,7 @@
                 "unavailable": "",
                 "error": "3 resources are being processed by the controller",
                 "hold": {
-                  "until": "2026-12-10T17:18:35.06836Z",
+                  "until": "2026-12-12T12:07:21.639882Z",
                   "count": 3,
                   "reason": "Waiting for the controller to process resources"
                 }
@@ -609,7 +612,9 @@
         ],
         "producer": {
           "kgwctl": "v0.1.0",
-          "snellius": "v0.10.0"
+          "snellius": "v0.10.0",
+          "module": "github.com/DuncanDoyle/kgwctl",
+          "registry": "stock"
         }
       }
     },
@@ -617,7 +622,7 @@
       {
         "namespace": "team-a",
         "pod": "web-6f7c9d8b4-ax0",
-        "uid": "f57c6413-9e18-4fa0-badd-f5543fb6208a",
+        "uid": "3fce2aea-82f8-461b-9a98-c027f62b028e",
         "usable": false,
         "reason": "no record",
         "listeners": [],

@@ -204,12 +204,12 @@ item:
       last: 0
       skipped: 0
       used: 0
-    uid: 58722cca-c313-4165-853e-14628aba2fe5
+    uid: ec286e48-cbb5-4f90-8849-dafe9e05c095
     usable: true
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-10T17:17:15.61211Z"
+      generatedAt: "2026-12-12T12:06:02.289437Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -244,7 +244,7 @@ item:
           hold:
             count: 1
             reason: Waiting for proxy deployments to appear
-            until: "2026-12-10T17:18:14.613564Z"
+            until: "2026-12-12T12:07:01.037581Z"
           name: gateway proxies
           ok: false
           pending: true
@@ -313,19 +313,24 @@ item:
           id: kgateway-system.kgateway
           name: kgateway
           namespace: kgateway-system
+          uid: f447b164-b7d4-4703-a475-a0b46114a1fa
           version: 2.5.0
         state: unknown
       producer:
         kgwctl: v0.1.0
+        module: github.com/DuncanDoyle/kgwctl
+        registry: stock
         snellius: v0.10.0
     counts:
       error: 0
       info: 0
       warning: 0
-    generatedAt: "2026-12-10T17:17:15.61211Z"
+    generatedAt: "2026-12-12T12:06:02.289437Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0
+      module: github.com/DuncanDoyle/kgwctl
+      registry: stock
       snellius: v0.10.0
     schemaVersion: kgwctl.kgateway.dev/v1alpha2
     usable: true

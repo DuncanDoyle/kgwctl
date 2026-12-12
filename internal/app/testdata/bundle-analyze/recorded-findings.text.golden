@@ -58,7 +58,7 @@ FINDINGS RECORDED AT CAPTURE
     info     KGWUI-021  Gateway kgateway-system/http  An info finding.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid fea03f3e-a573-4736-96b6-77c19a541490
+  kgateway-system/http-a  owner kgateway-system/http  uid 1cf37aed-4433-4d00-9c3d-1320f279738d
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z

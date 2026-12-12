@@ -9,8 +9,8 @@
         "commit": "a1b2c3d"
       },
       "capture": {
-        "start": "2026-12-10T18:17:50.642538+01:00",
-        "end": "2026-12-10T18:17:52.165665+01:00"
+        "start": "2026-12-12T13:06:37.183792+01:00",
+        "end": "2026-12-12T13:06:38.9597+01:00"
       },
       "scope": {
         "allControllers": false,
@@ -257,9 +257,11 @@
       "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
       "producer": {
         "kgwctl": "v0.1.0",
-        "snellius": "v0.10.0"
+        "snellius": "v0.10.0",
+        "module": "github.com/DuncanDoyle/kgwctl",
+        "registry": "stock"
       },
-      "generatedAt": "2026-12-10T17:17:52.111477Z",
+      "generatedAt": "2026-12-12T12:06:38.905596Z",
       "incomplete": false,
       "counts": {
         "error": 1,
@@ -268,14 +270,15 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T17:17:52.111477Z",
+        "generatedAt": "2026-12-12T12:06:38.905596Z",
         "installs": [
           {
             "install": {
               "id": "kgateway-system.kgateway",
               "namespace": "kgateway-system",
               "name": "kgateway",
-              "version": "2.5.0"
+              "version": "2.5.0",
+              "uid": "62a437ab-352b-42ff-b472-fdd499db5951"
             },
             "state": "error",
             "counts": {
@@ -371,7 +374,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-10T17:18:51.110735Z",
+                  "until": "2026-12-12T12:07:37.652161Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }
@@ -461,7 +464,9 @@
         ],
         "producer": {
           "kgwctl": "v0.1.0",
-          "snellius": "v0.10.0"
+          "snellius": "v0.10.0",
+          "module": "github.com/DuncanDoyle/kgwctl",
+          "registry": "stock"
         }
       }
     },
@@ -469,7 +474,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "9ca2ba63-cb8b-473d-9a22-8e99f35bbf96",
+        "uid": "e7d330ca-e87d-45f1-ac00-9b4add494157",
         "owner": "kgateway-system/http",
         "usable": true,
         "sections": {

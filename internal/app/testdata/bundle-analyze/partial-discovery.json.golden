@@ -294,9 +294,11 @@
       "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
       "producer": {
         "kgwctl": "v0.1.0",
-        "snellius": "v0.10.0"
+        "snellius": "v0.10.0",
+        "module": "github.com/DuncanDoyle/kgwctl",
+        "registry": "stock"
       },
-      "generatedAt": "2026-12-10T17:17:24.629854Z",
+      "generatedAt": "2026-12-12T12:06:11.798948Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -305,14 +307,15 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-10T17:17:24.629854Z",
+        "generatedAt": "2026-12-12T12:06:11.798948Z",
         "installs": [
           {
             "install": {
               "id": "kgateway-system.kgateway",
               "namespace": "kgateway-system",
               "name": "kgateway",
-              "version": "2.5.0"
+              "version": "2.5.0",
+              "uid": "7ebe254f-29e7-4d77-966c-868d287a8efa"
             },
             "state": "unknown",
             "counts": {
@@ -372,7 +375,7 @@
                 "unavailable": "",
                 "error": "1 proxy not found yet",
                 "hold": {
-                  "until": "2026-12-10T17:18:23.377571Z",
+                  "until": "2026-12-12T12:07:10.545977Z",
                   "count": 1,
                   "reason": "Waiting for proxy deployments to appear"
                 }
@@ -462,7 +465,9 @@
         ],
         "producer": {
           "kgwctl": "v0.1.0",
-          "snellius": "v0.10.0"
+          "snellius": "v0.10.0",
+          "module": "github.com/DuncanDoyle/kgwctl",
+          "registry": "stock"
         }
       }
     },
@@ -470,7 +475,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-a",
-        "uid": "d833e8ac-8310-49e9-8361-ede6b80630aa",
+        "uid": "bc991161-6c2d-42bf-bcb9-cc83b6fabdd8",
         "owner": "kgateway-system/http",
         "usable": true,
         "sections": {
