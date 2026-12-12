@@ -26,7 +26,6 @@ type keptTypedField struct {
 // be a field that cannot hold a secret; every other value keeps today's rules.
 var keptTypedFields = []keptTypedField{
 	{"volumes.[].projected.sources.[].serviceAccountToken.expirationSeconds", false},
-	{"volumes.[].projected.defaultMode", false},
 	{"volumes.[].projected.sources.[].secret.items.[].mode", false},
 	{"volumes.[].secret.defaultMode", false},
 	{"volumes.[].secret.items.[].mode", false},

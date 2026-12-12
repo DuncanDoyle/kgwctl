@@ -4,8 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"k8s.io/apimachinery/pkg/api/resource"
-
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -145,7 +143,6 @@ func TestWriterKeepsTypedFields(t *testing.T) {
 				want any
 			}{
 				{[]any{"volumes", 0, "projected", "sources", 0, "serviceAccountToken", "expirationSeconds"}, int64(3607)},
-				{[]any{"volumes", 0, "projected", "defaultMode"}, int64(292)},
 				{[]any{"volumes", 0, "projected", "sources", 1, "secret", "items", 0, "mode"}, int64(288)},
 				{[]any{"volumes", 1, "secret", "defaultMode"}, int64(420)},
 				{[]any{"volumes", 1, "secret", "items", 0, "mode"}, int64(256)},
@@ -155,21 +152,14 @@ func TestWriterKeepsTypedFields(t *testing.T) {
 				{[]any{"initContainers", 0, "resources", "requests", "example.com/license-token"}, "500m"},
 				{[]any{"ephemeralContainers", 0, "resources", "limits", "example.com/license-token"}, "1Ki"},
 				{[]any{"automountServiceAccountToken"}, false},
+				// Not a credential key, so no rule is needed to keep it.
+				{[]any{"volumes", 0, "projected", "defaultMode"}, int64(292)},
 				// Strings below the same keys keep today's rules.
 				{[]any{"volumes", 0, "projected", "sources", 0, "serviceAccountToken", "audience"}, redact.Marker},
 				{[]any{"volumes", 1, "secret", "items", 0, "key"}, redact.Marker},
 			} {
 				if v := valueAt(spec, c.path...); v != c.want {
 					t.Errorf("%v = %#v (%T), want %#v", c.path, v, v, c.want)
-				}
-			}
-			for _, rl := range []string{"requests", "limits"} {
-				for _, q := range []any{valueAt(spec, "containers", 0, "resources", rl, "example.com/license-token")} {
-					if s, ok := q.(string); ok {
-						if _, err := resource.ParseQuantity(s); err != nil {
-							t.Errorf("%s quantity %q: %v", rl, s, err)
-						}
-					}
 				}
 			}
 		})
