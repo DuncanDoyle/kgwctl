@@ -261,8 +261,8 @@ Review Focus for 4c.5:
 - [ ] Require Snellius `v0.10.0`; `CheckFinding.Compare {key, reason}` from `health.Finding.Compare`.
 - [ ] `check -o json` and `check/check.json` goldens reviewed; a writer capture with a recorded KGWUI-005 becomes a conformance fixture, asserting its exact key and reason survive the archive.
 
-### Task 19a: Producing build and subject UID in the check report (pending O14)
-Not approved: the owner decides O14 (design §15.1, §15.11). Runs before Task 20's tag. Across both repos it touches more than 5 files (AGENTS §6); approving O14 covers it.
+### Task 19a: Producing build and subject UID in the check report (O14, approved by the owner 2026-12-12)
+Approved with O14 (option 1: producer fields and the install UID). Runs before Task 20's tag. Across both repos it touches more than 5 files (AGENTS §6); approving O14 covers it.
 **Files:** `pkg/cli/cli.go`, `internal/app/root.go`, `internal/app/bundle_check.go`, `internal/view/check.go` (install ref), kgwbundle `cluster.go`, `check.go`, tests.
 - [ ] `cli.WithRegistry` marks the registry origin; `app.Config` carries `registry: stock|custom` to the check collector. A root built without `WithRegistry` is `stock`.
 - [ ] `check/check.json`: `producer.module` from `debug.BuildInfo.Main.Path` (through the existing `BuildInfo` test hook) and `producer.registry`; each install gains `uid`, the controller Deployment UID the live check resolved. Bundle-only, like `producer`: `check -o json` does not change.
