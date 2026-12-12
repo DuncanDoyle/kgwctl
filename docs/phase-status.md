@@ -28,7 +28,7 @@ Sub-phase: 4c.5 bundle writer fields (planned, D-042; plan Tasks 14–20; design
 Base: d80c9ba
 Started: 2026-12-10 (owner: "Approve. Let's go")
 Program check (kgateway-tooling 5b0a14f): E16 in progress; Snellius `v0.10.0` released 2026-12-10 (tag 3d376b5, kgwctl#25), so Task 19 can run in this sub-phase. Open cross-repo: kgwctl #24 (this work), #25, #13, #8, #2. Snellius D-161: a finding about bundle input counts only when a supported kgwctl writes it.
-Queue: Tasks 14–20 done (Task 20 without its release step). Codex implementation review: six rounds, reviews/4c.5-codex*.md; round 6 releasable (kgwctl 7df730c, kgwbundle cf594a4). Live kind check passed (622adcc). Next: kgwbundle v0.3.0 release gate (owner approval of the exact SHA), pin, E16, cross-repo notice ← CURRENT
+Queue: Tasks 14–20 and 19a done; O7a (typed fields keep their value) done. Codex implementation review: nine rounds, reviews/4c.5-codex*.md; round 9 releasable (kgwctl ee9e21c, kgwbundle 61d7b1d). Next: kgwbundle v0.3.0 release gate (owner approval of the exact SHA), pin, E16, cross-repo notice ← CURRENT
 Module repo: github.com/DuncanDoyle/kgwbundle (local clone `../kgwbundle-claude`)
 
 ## Program
