@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime/debug"
 	"slices"
@@ -63,7 +64,13 @@ type recapture struct {
 	// beforeCheck runs once, just before the check collector starts.
 	beforeCheck func(t *testing.T)
 	args        []string
+	// fixture, if set, names the archive written to $KGWCTL_OFFLINE_FIXTURE_DIR.
+	fixture string
 }
+
+// offlineFixtureDirEnv names the directory capture writes named fixtures
+// to, testdata/offline/writer when refreshing them; unset, nothing is written.
+const offlineFixtureDirEnv = "KGWCTL_OFFLINE_FIXTURE_DIR"
 
 // capture runs bundle on env with one collector worker, so every member
 // before check in registration order (workloads/, install/) is written
@@ -90,6 +97,16 @@ func (c recapture) capture(t *testing.T, env *testenv.Env) []byte {
 	args := append([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-", "--skip", "version"}, c.args...)
 	if code := run(app.NewRootWithBundleHooks(cfg, hooks), args...); code != 0 {
 		t.Fatalf("bundle exit %d, stderr %q", code, errb.String())
+	}
+	if dir := os.Getenv(offlineFixtureDirEnv); dir != "" && c.fixture != "" {
+		// Written at cleanup, so only an archive whose test passed lands.
+		t.Cleanup(func() {
+			if !t.Failed() {
+				if err := os.WriteFile(filepath.Join(dir, c.fixture+".tar.gz"), out.Bytes(), 0o644); err != nil {
+					t.Error(err)
+				}
+			}
+		})
 	}
 	return out.Bytes()
 }
@@ -312,8 +329,13 @@ const controllerID = "kgateway-system.kgateway"
 // recorded finding still counts, so the exit is 1.
 func TestRecomputeCleared005(t *testing.T) {
 	env := checkEnv(t, checkInstall, checkController)
-	archive := recapture{beforeCheck: func(t *testing.T) { setReady(t, env, false) }}.capture(t, env)
+	archive := recapture{beforeCheck: func(t *testing.T) { setReady(t, env, false) }, fixture: "check-005-cleared"}.capture(t, env)
+	expectCleared005(t, archive)
+}
 
+// expectCleared005 asserts the archive and analysis of check-005-cleared.
+func expectCleared005(t *testing.T, archive []byte) {
+	t.Helper()
 	inst, wl := archivedControllers(t, archive)
 	if inst != wl || inst.Ready != 1 || inst.UID == "" {
 		t.Fatalf("archived copies install %+v, workloads %+v; want the same Ready object", inst, wl)
@@ -341,8 +363,13 @@ func TestRecomputeCleared005(t *testing.T) {
 // clears it (design §15.2 step 4).
 func TestRecomputeReplaced005(t *testing.T) {
 	env := checkEnv(t, checkInstall, checkController)
-	archive := recapture{beforeCheck: func(t *testing.T) { replaceNotReady(t, env) }}.capture(t, env)
+	archive := recapture{beforeCheck: func(t *testing.T) { replaceNotReady(t, env) }, fixture: "check-005-replaced"}.capture(t, env)
+	expectReplaced005(t, archive)
+}
 
+// expectReplaced005 asserts the archive and analysis of check-005-replaced.
+func expectReplaced005(t *testing.T, archive []byte) {
+	t.Helper()
 	inst, wl := archivedControllers(t, archive)
 	if inst != wl || inst.Ready != 1 {
 		t.Fatalf("archived copies install %+v, workloads %+v; want the same Ready object", inst, wl)
@@ -408,8 +435,13 @@ func (p stuckProcess) Controller(in install.Resolved, snap *cache.Snapshot) proc
 func TestRecompute021Downstream(t *testing.T) {
 	env := checkEnv(t, checkInstall, checkController)
 	reg := extension.New(extension.WithProxyStatsSource(fakeStats{}), extension.WithProcessSource(stuckProcess{}))
-	archive := recapture{reg: reg, custom: true, module: downstreamModule}.capture(t, env)
+	archive := recapture{reg: reg, custom: true, module: downstreamModule, fixture: "check-021-downstream"}.capture(t, env)
+	expect021Downstream(t, archive)
+}
 
+// expect021Downstream asserts the archive and analysis of check-021-downstream.
+func expect021Downstream(t *testing.T, archive []byte) {
+	t.Helper()
 	rep := readCheck(t, archive)
 	if rep.Producer == nil || rep.Producer.Registry != kgwbundle.RegistryCustom || rep.Producer.Module != downstreamModule {
 		t.Fatalf("producer %+v, want registry custom and module %s", rep.Producer, downstreamModule)
@@ -436,8 +468,13 @@ func TestRecompute021Downstream(t *testing.T) {
 // evidence is expected: on v0.10.0 it needs a complete cluster-wide Pod list.
 func TestRecompute021Controller(t *testing.T) {
 	env := checkEnv(t, checkInstall, "testdata/check/controller-stuck.yaml")
-	archive := recapture{}.capture(t, env)
+	archive := recapture{fixture: "check-021-controller"}.capture(t, env)
+	expect021Controller(t, archive)
+}
 
+// expect021Controller asserts the archive and analysis of check-021-controller.
+func expect021Controller(t *testing.T, archive []byte) {
+	t.Helper()
 	f, _ := recordedOf(t, readCheck(t, archive), code021)
 	if f.CompareState != kgwbundle.ComparePresent {
 		t.Fatalf("recorded 021 compare %s, want present", f.CompareState)
@@ -508,13 +545,23 @@ func TestRecomputeProjectedToken(t *testing.T) {
 
 	a := bundletest.Extract(t, bytes.NewReader(archive))
 	fileHas(t, a, "install/kgateway-system/kgateway.yaml", "expirationSeconds: 3607")
-	_, an, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
+	code, an, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
 	wantBranches(t, an, controllerID, bundleview.BranchDecided, "")
 	unchangedExit(t, an)
+	setupGapsOnly(t, code, an)
 }
 
-// secondController is a second stock install in kgateway-system, which
-// --install leaves unselected.
+// setupGapsOnly fails unless a exits 2 and every gap is a 4c.3 one, which
+// recapture's setup (--skip version, no proxy fakes) always leaves.
+func setupGapsOnly(t *testing.T, code int, a bundleview.Analysis) {
+	t.Helper()
+	if code != 2 || len(a.Coverage.Gaps) == 0 || slices.ContainsFunc(a.Coverage.Gaps, func(g bundleview.Gap) bool { return g.Kind == bundleview.GapOffline }) {
+		t.Errorf("exit %d, gaps %+v; want 2 with 4c.3 gaps only", code, a.Coverage.Gaps)
+	}
+}
+
+// secondController is a second stock install, which --install leaves
+// unselected; secondControllerPod places it and adds its Pod.
 const secondController = `apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -531,33 +578,71 @@ spec:
 status: {observedGeneration: 1, replicas: 1, updatedReplicas: 1, readyReplicas: 1, availableReplicas: 1}
 `
 
-// TestRecomputePinnedInstall: a capture pinned to one of two stock installs.
-// The pinned controller decides both branches, the other could not check
-// either, and that is no gap: the exit is the 4c.3 one (design §15.3).
-func TestRecomputePinnedInstall(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController, writeFixture(t, "second.yaml", secondController))
-	archive := recapture{args: []string{"--install", controllerID}}.capture(t, env)
-
-	b, err := kgwbundle.Read(bytes.NewReader(archive), kgwbundle.ReadOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if in := b.Manifest().Scope.Installs; len(in) != 1 || in[0].Deployment != "kgateway" {
-		t.Fatalf("selected installs %+v, want kgateway-system/kgateway", in)
-	}
-	_, a, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
+// expectPinned fails unless the pinned controller decides both branches,
+// with no offline gap or recomputed finding. sameNamespace says whether the
+// other install is archived and so reads could not check for both; else it
+// is absent from the result.
+func expectPinned(t *testing.T, a bundleview.Analysis, sameNamespace bool) {
+	t.Helper()
 	wantBranches(t, a, controllerID, bundleview.BranchDecided, "")
-	other := ""
+	var others []string
 	for _, in := range a.Recomputed.Installs {
 		if in.Install != controllerID {
-			other = in.Install
+			others = append(others, in.Install)
 		}
 	}
-	if other == "" {
-		t.Fatalf("result installs %+v, want the unselected one too", a.Recomputed.Installs)
+	switch {
+	case sameNamespace && len(others) == 1:
+		wantBranches(t, a, others[0], bundleview.BranchCouldNotCheck, "")
+	case !sameNamespace && len(others) == 0:
+	default:
+		t.Errorf("other result installs %v, want %d", others, map[bool]int{true: 1}[sameNamespace])
 	}
-	wantBranches(t, a, other, bundleview.BranchCouldNotCheck, "")
+	if s := a.Offline().Selection; s.Selected != 1 || s.Decided != 1 || s.Shortfall != 0 {
+		t.Errorf("selection %+v, want one selected and decided", s)
+	}
 	unchangedExit(t, a)
+}
+
+// secondControllerPod is a ready Pod of secondController in namespace ns.
+// It watches only namespace kgw-b, so it claims no Gateway of the first
+// install (no KGWUI-009).
+func secondControllerPod(ns string) string {
+	docs := "apiVersion: v1\nkind: Namespace\nmetadata: {name: kgw-b}\n---\n" +
+		strings.ReplaceAll(secondController, "namespace: kgateway-system", "namespace: "+ns) + `---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kgateway-b-5c7d9-abcde
+  namespace: ` + ns + `
+  labels: {kgateway: kgateway, app.kubernetes.io/name: kgateway-b, app.kubernetes.io/component: controller}
+spec: {containers: [{name: kgateway, image: cr.kgateway.dev/kgateway-dev/kgateway:v2.5.0}]}
+status: {phase: Running, conditions: [{type: Ready, status: "True"}]}
+`
+	return strings.ReplaceAll(docs, "{name: kgateway, image: cr.kgateway.dev/kgateway-dev/kgateway:v2.5.0}",
+		`{name: kgateway, image: cr.kgateway.dev/kgateway-dev/kgateway:v2.5.0, env: [{name: KGW_DISCOVERY_NAMESPACE_SELECTORS, value: '[{"matchLabels":{"kubernetes.io/metadata.name":"kgw-b"}}]'}]}`)
+}
+
+// TestRecomputePinnedComplete: complete pinned captures, as writer/clean is
+// made, exit 0. A second stock install in the same namespace reads could not
+// check; one in another namespace is not archived and is absent.
+func TestRecomputePinnedComplete(t *testing.T) {
+	for _, tc := range []struct {
+		name, ns string
+	}{{"same namespace", "kgateway-system"}, {"other namespace", "kgw-b"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			archive, b := conformanceBundle(t, conformanceCase{name: "pinned", yaml: secondControllerPod(tc.ns),
+				args: []string{"--install", controllerID}})
+			if in := b.Manifest().Scope.Installs; len(in) != 1 || in[0].Namespace != "kgateway-system" || in[0].Deployment != "kgateway" {
+				t.Fatalf("selected installs %+v, want kgateway-system/kgateway", in)
+			}
+			code, a, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
+			expectPinned(t, a, tc.ns == "kgateway-system")
+			if code != 0 {
+				t.Errorf("exit %d, gaps %+v, recorded %+v; want 0", code, a.Coverage.Gaps, a.Recorded)
+			}
+		})
+	}
 }
 
 // unchangedExit fails unless the offline run adds nothing to a's exit code:
@@ -809,8 +894,15 @@ func analyzeJSON(t *testing.T, archive []byte, h app.BundleTestHooks) (int, map[
 }
 
 // sections43 are the 4c.3 sections of an item: the header, the recorded
-// view, the proxies and the gaps that are not offline.
+// view, the proxies and the gaps that are not offline. The header leaves out
+// the capture end, which one case removes from the manifest.
 func sections43(item map[string]any) map[string]any {
+	hdr := maps.Clone(item["bundle"].(map[string]any))
+	capture := maps.Clone(hdr["capture"].(map[string]any))
+	delete(capture, "end")
+	hdr["capture"] = capture
+	// The header names the removed end among its unknown fields.
+	delete(hdr, "unknown")
 	cov := maps.Clone(item["coverage"].(map[string]any))
 	var gaps []any
 	for _, g := range cov["gaps"].([]any) {
@@ -819,7 +911,7 @@ func sections43(item map[string]any) map[string]any {
 		}
 	}
 	cov["gaps"], cov["verdict"] = gaps, nil
-	return map[string]any{"bundle": item["bundle"], "recorded": item["recorded"], "proxies": item["proxies"], "gaps": cov}
+	return map[string]any{"bundle": hdr, "recorded": item["recorded"], "proxies": item["proxies"], "gaps": cov}
 }
 
 // TestRecomputeRunFailureCLI: through Cobra, a runner error, a runner panic
@@ -850,8 +942,11 @@ func TestRecomputeRunFailureCLI(t *testing.T) {
 				if tc.edit != nil {
 					archive = repack(t, fx.rel, tc.edit)
 				}
-				// The baseline: the same archive with a runner that succeeds.
-				_, base := analyzeJSON(t, archive, app.BundleTestHooks{OfflineRun: offline.Run})
+				// The baseline: the unedited archive, whose offline run succeeds.
+				_, base := analyzeJSON(t, conformance(t, fx.rel), app.BundleTestHooks{})
+				if base["recomputed"].(map[string]any)["ran"] != true {
+					t.Fatal("the baseline did not run offline")
+				}
 				code, item := analyzeJSON(t, archive, app.BundleTestHooks{OfflineRun: tc.run})
 				rec := item["recomputed"].(map[string]any)
 				var runGaps int
@@ -871,14 +966,15 @@ func TestRecomputeRunFailureCLI(t *testing.T) {
 	}
 }
 
-// olderCapture is an archive under testdata/offline/writer, written once by
-// a released kgwctl. Each was made by a throwaway test at that tag
-// (v0.1.1, v0.2.0) that ran `kgwctl bundle --skip version` against envtest
-// with the tag's fakes, the build version set to the tag, and the fixture
-// install.yaml plus a controller: controller-down.yaml scaled to 0
-// replicas, or controller.yaml with a projected serviceAccountToken volume
-// in its Pod template.
-func olderCapture(t *testing.T, name string) []byte {
+// storedFixture is the archive name under testdata/offline/writer. The
+// check-* archives are written by the TestRecompute captures. The v0.*
+// archives were written once by the released darwin-arm64 binary of the
+// version in their name (checksums verified) with `kgwctl bundle`, all
+// namespaces, on the kind cluster of hack/live: for controller-down the
+// controller Deployment was scaled to 0; for projected-token its Pod
+// template had a projected serviceAccountToken volume. Every Pod there
+// carries the injected kube-api-access token volume.
+func storedFixture(t *testing.T, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile("testdata/offline/writer/" + name + ".tar.gz")
 	if err != nil {
@@ -890,13 +986,19 @@ func olderCapture(t *testing.T, name string) []byte {
 // TestRecomputeOlderWriters: archives from released writers (design §15.7).
 func TestRecomputeOlderWriters(t *testing.T) {
 	t.Run("v0.2.0 controller scaled to 0", func(t *testing.T) {
-		archive := olderCapture(t, "v0.2.0-controller-down")
+		archive := storedFixture(t, "v0.2.0-controller-down")
 		rep := readCheck(t, archive)
 		f, _ := recordedOf(t, rep, code005)
 		if f.CompareState != kgwbundle.CompareAbsent || rep.Producer == nil || rep.Producer.Kgwctl != "v0.2.0" {
 			t.Fatalf("recorded 005 compare %s, producer %+v; want absent from v0.2.0", f.CompareState, rep.Producer)
 		}
 		code, a, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
+		// The Pods' redacted token volumes do not read back, yet the controller Deployment decides.
+		if !slices.ContainsFunc(a.Recomputed.Coverage, func(n bundleview.CoverageNote) bool {
+			return strings.HasSuffix(n.Input, "/pods.yaml") && strings.Contains(n.Reason, "does not read back")
+		}) {
+			t.Errorf("coverage notes %+v, want a Pod that does not read back", a.Recomputed.Coverage)
+		}
 		wantBranches(t, a, controllerID, bundleview.BranchDecided, "")
 		// The legacy match: same severity, a reason it cannot compare.
 		oneDifference(t, a, code005, offline.UndecidedOffline, "")
@@ -906,22 +1008,34 @@ func TestRecomputeOlderWriters(t *testing.T) {
 	})
 
 	t.Run("v0.2.0 projected token", func(t *testing.T) {
-		archive := olderCapture(t, "v0.2.0-projected-token")
+		archive := storedFixture(t, "v0.2.0-projected-token")
 		fileHas(t, bundletest.Extract(t, bytes.NewReader(archive)), "install/kgateway-system/kgateway.yaml", "expirationSeconds: '[redacted]'")
 		code, a, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
 		// Snellius rejects both controller copies, so the result has no install.
 		if len(a.Recomputed.Installs) != 0 || a.Offline().Selection.Decided != 0 {
 			t.Errorf("result installs %+v, selection %+v; want none", a.Recomputed.Installs, a.Offline().Selection)
 		}
-		g, ok := offlineGaps(a)[bundleview.GapSubjectSelection]
-		// Nothing is recorded but infos, so the gap is exit 2 (design §15.6 rule 2).
-		if !ok || g.Count != 1 || code != 2 || a.Recorded.HasFinding() {
-			t.Errorf("exit %d, offline gaps %v; want 2 with a selection gap of 1", code, offlineGaps(a))
+		if g, ok := offlineGaps(a)[bundleview.GapSubjectSelection]; !ok || g.Count != 1 {
+			t.Errorf("offline gaps %v, want a selection gap of 1", offlineGaps(a))
+		}
+		// The live cluster's recorded errors make it exit 1; never 0.
+		if code != 1 || !a.Recorded.HasFinding() {
+			t.Errorf("exit %d, want 1 from the recorded findings", code)
+		}
+		// Without the recorded findings the gap alone exits 2 (design §15.6 rule 2).
+		bare := repackArchive(t, archive, editReport(t, func(item map[string]any) {
+			for _, in := range item["installs"].([]any) {
+				in := in.(map[string]any)
+				in["findings"], in["counts"] = []any{}, map[string]any{"error": 0, "warning": 0, "info": 0}
+			}
+		}))
+		if code, _, _ := analyzeWith(t, bare, app.Config{}, app.BundleTestHooks{}, nil); code != 2 {
+			t.Errorf("without recorded findings: exit %d, want 2", code)
 		}
 	})
 
 	t.Run("v0.1.1 controller scaled to 0", func(t *testing.T) {
-		archive := olderCapture(t, "v0.1.1-controller-down")
+		archive := storedFixture(t, "v0.1.1-controller-down")
 		b, err := kgwbundle.Read(bytes.NewReader(archive), kgwbundle.ReadOptions{})
 		if err != nil || b.Manifest().FormatVersion != 0 {
 			t.Fatalf("read: %v; want format 0", err)
@@ -934,9 +1048,11 @@ func TestRecomputeOlderWriters(t *testing.T) {
 		if !slices.ContainsFunc(a.Coverage.Gaps, func(g bundleview.Gap) bool { return g.Kind == bundleview.GapMissingInput }) {
 			t.Errorf("gaps %+v, want the missing-input gaps kept", a.Coverage.Gaps)
 		}
-		for _, in := range a.Recomputed.Installs {
-			wantBranches(t, a, in.Install, bundleview.BranchCouldNotCheck, "")
+		// One result install; format 0 records no member limit, so the controller is not identified.
+		if len(a.Recomputed.Installs) != 1 || a.Recomputed.Installs[0].Install != controllerID {
+			t.Fatalf("result installs %+v, want %s only", a.Recomputed.Installs, controllerID)
 		}
+		wantBranches(t, a, controllerID, bundleview.BranchCouldNotCheck, "controller Deployment not identified")
 		if a.Offline().Selection.Decided != 0 {
 			t.Errorf("selection %+v, want no decided install", a.Offline().Selection)
 		}
@@ -959,4 +1075,18 @@ func TestRecomputeOlderWriters(t *testing.T) {
 			t.Errorf("exit %d, want 0", code)
 		}
 	})
+}
+
+// TestRecomputeStoredFixtures: the writer-produced fixtures checked in under
+// testdata/offline/writer still meet their expectations. Refresh them with
+// KGWCTL_OFFLINE_FIXTURE_DIR set to that directory while running TestRecompute.
+func TestRecomputeStoredFixtures(t *testing.T) {
+	for name, expect := range map[string]func(*testing.T, []byte){
+		"check-005-cleared":    expectCleared005,
+		"check-005-replaced":   expectReplaced005,
+		"check-021-downstream": expect021Downstream,
+		"check-021-controller": expect021Controller,
+	} {
+		t.Run(name, func(t *testing.T) { expect(t, storedFixture(t, name)) })
+	}
 }
