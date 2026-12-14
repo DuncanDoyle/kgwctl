@@ -1218,6 +1218,8 @@ Exit codes, first match wins:
 3. `2`: `coverage.verdict` is `incomplete`, offline gaps included.
 4. `0`: otherwise.
 
+The offline recompute only adds to rows 2 and 3. Against a kgwctl without it, an exit `1` stays `1`, a `2` can become `1` (a recomputed finding), and a `0` can become `1` or `2` (an offline gap). Nothing becomes `0`. A bundle whose manifest records a collector Snellius does not know always has an offline gap, since the controller is then not identified offline.
+
 ### BundleAnalysis
 
 | Field | Type | Meaning |

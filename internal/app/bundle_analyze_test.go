@@ -11,11 +11,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/DuncanDoyle/snellius/pkg/offline"
 	"github.com/spf13/cobra"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
@@ -777,13 +779,81 @@ func TestBundleAnalyzeGoldens(t *testing.T) {
 			}
 			for _, format := range formats {
 				r := analyze(t, archive, false, "-o", format)
-				golden(t, "bundle-analyze", name+"."+format, r.stdout)
+				golden(t, "bundle-analyze", name+"."+format, normalizeSnellius(t, format, r.stdout))
 			}
 		})
 	}
 	// A recorded report with findings: no fixture carries one.
 	recorded := repack(t, "writer/clean", withCheckReport(findingsReport(true)))
 	for _, format := range []string{"text", "json"} {
-		golden(t, "bundle-analyze", "recorded-findings."+format, analyze(t, recorded, false, "-o", format).stdout)
+		golden(t, "bundle-analyze", "recorded-findings."+format, normalizeSnellius(t, format, analyze(t, recorded, false, "-o", format).stdout))
+	}
+	// The writer-produced offline fixtures: cleared, replaced, downstream and older writers.
+	for _, name := range offlineFixtures {
+		archive := storedFixture(t, name)
+		t.Run("offline-"+name, func(t *testing.T) {
+			for _, format := range []string{"text", "json", "yaml"} {
+				golden(t, "bundle-analyze", "offline-"+name+"."+format, normalizeSnellius(t, format, analyze(t, archive, false, "-o", format).stdout))
+			}
+		})
+	}
+}
+
+// offlineFixtures are the archives under testdata/offline/writer.
+var offlineFixtures = []string{"check-005-cleared", "check-005-replaced", "check-021-controller", "check-021-downstream",
+	"v0.1.1-controller-down", "v0.2.0-controller-down", "v0.2.0-projected-token"}
+
+// snelliusVersion matches recomputed.snellius in each format; the recorded
+// producer's version is archive content and stays as written.
+var snelliusVersion = map[string]*regexp.Regexp{
+	"json": regexp.MustCompile(`("recomputed": \{\n\s+"ran": true,\n\s+"snellius": )"[^"]*"`),
+	"yaml": regexp.MustCompile(`(?m)^(    snellius: )\S+$`),
+	"text": regexp.MustCompile(`(?m)^(  Snellius )\S+( · now )`),
+}
+
+// normalizeSnellius replaces the recomputing Snellius version, so a Snellius
+// bump changes no golden; TestRecomputedSnelliusVersion pins the real value.
+func normalizeSnellius(t *testing.T, format, out string) string {
+	t.Helper()
+	re := snelliusVersion[format]
+	if n := len(re.FindAllStringIndex(out, -1)); n > 1 {
+		t.Fatalf("-o %s: %d recomputed Snellius versions, want at most 1", format, n)
+	}
+	repl := "${1}SNELLIUS${2}"
+	if format == "json" {
+		repl = `${1}"SNELLIUS"`
+	}
+	return re.ReplaceAllString(out, repl)
+}
+
+// TestRecomputedSnelliusVersion: recomputed.snellius, normalized in the
+// goldens, is the Snellius dependency's version in every format.
+func TestRecomputedSnelliusVersion(t *testing.T) {
+	want := offline.Version()
+	if want == "" || !strings.HasPrefix(want, "v") {
+		t.Fatalf("offline.Version() = %q, want a module version", want)
+	}
+	archive := conformance(t, "writer/clean")
+	var e struct {
+		Item struct {
+			Recomputed struct {
+				Snellius string `json:"snellius"`
+			} `json:"recomputed"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal([]byte(analyze(t, archive, false, "-o", "json").stdout), &e); err != nil {
+		t.Fatal(err)
+	}
+	if e.Item.Recomputed.Snellius != want {
+		t.Errorf("json recomputed.snellius = %q, want %q", e.Item.Recomputed.Snellius, want)
+	}
+	for format, line := range map[string]string{"yaml": "\n    snellius: " + want + "\n", "text": "\n  Snellius " + want + " · now "} {
+		out := analyze(t, archive, false, "-o", format).stdout
+		if !strings.Contains(out, line) {
+			t.Errorf("-o %s lacks %q", format, line)
+		}
+		if normalizeSnellius(t, format, out) == out {
+			t.Errorf("-o %s: normalization changed nothing", format)
+		}
 	}
 }

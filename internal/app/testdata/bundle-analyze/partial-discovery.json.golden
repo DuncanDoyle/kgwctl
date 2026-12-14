@@ -509,7 +509,7 @@
     ],
     "recomputed": {
       "ran": true,
-      "snellius": "v0.10.0",
+      "snellius": "SNELLIUS",
       "now": "2026-01-02T03:04:05Z",
       "convergence": "unknown",
       "evaluated": [

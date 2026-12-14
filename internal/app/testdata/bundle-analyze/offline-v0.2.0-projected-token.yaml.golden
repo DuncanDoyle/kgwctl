@@ -1,0 +1,941 @@
+item:
+  bundle:
+    capture:
+      end: "2026-12-14T12:32:36.994395+01:00"
+      start: "2026-12-14T12:32:33.696891+01:00"
+    format: 1
+    producer:
+      commit: 117d76ff36b943d1bf68295590537e4f59012bc2
+      version: v0.2.0
+    scope:
+      allControllers: false
+      installs:
+      - chosen: detected
+        deployment: kgateway
+        discovery: all
+        namespace: kgateway-system
+      noEndpoints: false
+      workloadNamespaces:
+      - infra
+      - kgateway-system
+      - kgwctl-canary
+      - kgwctl-proxy
+      - live
+      - proxy
+      - team-a
+      - team-b
+      - team-c
+  coverage:
+    collectors:
+    - name: resources
+      status: ok
+    - name: workloads
+      status: ok
+    - name: install
+      status: ok
+    - name: version
+      status: ok
+    - name: api
+      status: ok
+    - name: check
+      status: ok
+    - name: logs
+      status: ok
+    - name: controller-metrics
+      status: ok
+    - name: proxy-metrics
+      status: ok
+    - name: proxy-admin
+      status: ok
+    finalization: complete
+    gaps:
+    - count: 1
+      kind: offline
+      reason: fewer decided results than selected installs
+      subject: selection
+    items: []
+    memberLimit:
+      limit: 200000
+      refused: 0
+    metadata:
+    - clipped: false
+      name: manifest.json
+      present: true
+      valid: true
+    - clipped: false
+      name: errors.txt
+      present: true
+      valid: true
+    - clipped: false
+      name: redactions.json
+      present: true
+      valid: true
+    - clipped: false
+      name: run.log
+      present: true
+      valid: true
+    omissions:
+      collectors: 0
+      discoverySelectors: 0
+      discoveryUnwatched: 0
+      installs: 0
+      items: 0
+      outsideBound: 0
+      replicas: 0
+      truncated: false
+      workloadNamespaces: 0
+    proxyInventory:
+      replicas: 5
+      status: ok
+      valid: true
+    unknownFacts:
+    - fact: lists
+      reason: fact not guaranteed by the writer
+    - fact: install-detection
+      reason: fact not guaranteed by the writer
+    - fact: labels-marked
+      reason: fact not guaranteed by the writer
+    verdict: incomplete
+  differences:
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-013
+      compareState: absent
+      id: f1-he467wmaqbrby2fvx5zjdzs35k
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: HTTPRoute
+        name: bad-backend
+        namespace: live
+      severity: error
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-013
+      compareState: absent
+      id: f1-2xjysf6nwzcuhsxjeat6chxa7b
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: HTTPRoute
+        name: internal-admin
+        namespace: team-c
+      severity: error
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-013
+      compareState: absent
+      id: f1-vigrxxavgo7wfmhjdkfabinffg
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: HTTPRoute
+        name: broken
+        namespace: team-a
+      severity: error
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-002
+      compareState: absent
+      id: f1-f3sdbfej2zbnsyrh6mpkwurwxb
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: HTTPRoute
+        name: ghost
+        namespace: team-c
+      severity: error
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-019
+      compareState: absent
+      id: f1-2ghkgyotpxxnzwgoavajwdzrgp
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: shared
+        namespace: infra
+      severity: warning
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-019
+      compareState: absent
+      id: f1-uayisixt6krapmv3jt2qyimnqr
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: team-a
+        namespace: team-a
+      severity: warning
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-019
+      compareState: absent
+      id: f1-lkwqapo4lwp34vwzigepeofkrr
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: canary
+        namespace: kgwctl-canary
+      severity: warning
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-019
+      compareState: absent
+      id: f1-woa6blhabpahz5d6jqcbwp4pk7
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: web
+        namespace: live
+      severity: warning
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-019
+      compareState: absent
+      id: f1-lgzayg7ugmknjnk5vfitc2ijx2
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: Gateway
+        name: proxy
+        namespace: kgwctl-proxy
+      severity: warning
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-003
+      compareState: absent
+      id: f1-om24ou3l63ccs7gjt3yoyb6gts
+      install: kgateway-system.kgateway
+      resource:
+        group: gateway.networking.k8s.io
+        kind: HTTPRoute
+        name: orphan
+        namespace: live
+      severity: info
+  notEvaluated:
+  - offline-branches-unsupported
+  - logs
+  - stats
+  - metrics
+  - proxy-admin
+  proxies:
+  - convergence: unknown
+    endpoints: captured
+    listeners:
+    - id: L0
+      lastUpdated: "2026-12-14T11:32:30.500Z"
+      name: listener~80
+      status: active
+    - id: L1
+      lastUpdated: "2026-12-14T11:32:29.482Z"
+      name: readiness_listener
+      status: active
+    - id: L2
+      lastUpdated: "2026-12-14T11:32:29.483Z"
+      name: prometheus_listener
+      status: active
+    namespace: infra
+    owner: infra/shared
+    pod: shared-656d8b7d4c-j69w6
+    routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
+    sections:
+      complete: true
+      decoded: true
+      eligible: true
+      last: 3
+      skipped: 0
+      used: 3
+    uid: f3c2e4b9-b47c-4a08-bd35-c142d1a023f9
+    usable: true
+  - convergence: unknown
+    endpoints: captured
+    listeners:
+    - id: L0
+      lastUpdated: "2026-12-14T11:32:30.517Z"
+      name: listener~8080
+      status: active
+    - id: L1
+      lastUpdated: "2026-12-14T11:32:29.507Z"
+      name: readiness_listener
+      status: active
+    - id: L2
+      lastUpdated: "2026-12-14T11:32:29.507Z"
+      name: prometheus_listener
+      status: active
+    namespace: kgwctl-canary
+    owner: kgwctl-canary/canary
+    pod: canary-5568f5bbf9-dljwl
+    routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
+    sections:
+      complete: true
+      decoded: true
+      eligible: true
+      last: 3
+      skipped: 0
+      used: 3
+    uid: 394b7c38-cfd2-4676-95d0-7b8639ce8c22
+    usable: true
+  - convergence: unknown
+    endpoints: captured
+    listeners:
+    - id: L0
+      lastUpdated: "2026-12-14T11:32:30.535Z"
+      name: listener~8080
+      status: active
+    - id: L1
+      lastUpdated: "2026-12-14T11:32:29.523Z"
+      name: readiness_listener
+      status: active
+    - id: L2
+      lastUpdated: "2026-12-14T11:32:29.524Z"
+      name: prometheus_listener
+      status: active
+    namespace: kgwctl-proxy
+    owner: kgwctl-proxy/proxy
+    pod: proxy-575f694596-9cz85
+    routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
+    sections:
+      complete: true
+      decoded: true
+      eligible: true
+      last: 3
+      skipped: 0
+      used: 3
+    uid: 20e94879-e52e-4d77-a247-c7d9edd7bdec
+    usable: true
+  - convergence: unknown
+    endpoints: captured
+    listeners:
+    - id: L0
+      lastUpdated: "2026-12-14T11:32:30.510Z"
+      name: listener~8080
+      status: active
+    - id: L1
+      lastUpdated: "2026-12-14T11:32:29.498Z"
+      name: readiness_listener
+      status: active
+    - id: L2
+      lastUpdated: "2026-12-14T11:32:29.498Z"
+      name: prometheus_listener
+      status: active
+    namespace: live
+    owner: live/web
+    pod: web-54f9b6878b-mjv8h
+    routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
+    sections:
+      complete: true
+      decoded: true
+      eligible: true
+      last: 3
+      skipped: 0
+      used: 3
+    uid: 59c1cfa9-6859-421d-b20e-e2f96dca94e8
+    usable: true
+  - convergence: unknown
+    endpoints: captured
+    listeners:
+    - id: L0
+      lastUpdated: "2026-12-14T11:32:30.785Z"
+      name: listener~80
+      status: active
+    - id: L1
+      lastUpdated: "2026-12-14T11:32:29.773Z"
+      name: readiness_listener
+      status: active
+    - id: L2
+      lastUpdated: "2026-12-14T11:32:29.773Z"
+      name: prometheus_listener
+      status: active
+    namespace: team-a
+    owner: team-a/team-a
+    pod: team-a-86d49b69c4-xjd5j
+    routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
+    sections:
+      complete: true
+      decoded: true
+      eligible: true
+      last: 3
+      skipped: 0
+      used: 3
+    uid: 588ece24-6c4b-46a2-953f-1478ba12f62f
+    usable: true
+  recomputed:
+    adapterRejections: []
+    compared: true
+    convergence: unknown
+    coverage:
+    - input: cluster/version.json
+      reason: not evaluated yet
+    - input: proxies/
+      reason: not evaluated yet
+    - input: check/
+      reason: not evaluated yet
+    - input: controller/
+      reason: not evaluated yet
+    - input: cluster/crds.json
+      reason: usable, no annotation clipped; completeness not evaluated in this release
+    - input: workloads/infra/deployments.yaml
+      reason: observation does not read back as itself
+    - input: workloads/infra/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/infra/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/kgateway-system/deployments.yaml
+      reason: observation does not read back as itself
+    - input: workloads/kgateway-system/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/kgwctl-canary/deployments.yaml
+      reason: observation does not read back as itself
+    - input: workloads/kgwctl-canary/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/kgwctl-canary/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/kgwctl-proxy/deployments.yaml
+      reason: observation does not read back as itself
+    - input: workloads/kgwctl-proxy/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/live/deployments.yaml
+      reason: observation does not read back as itself
+    - input: workloads/live/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/team-a/deployments.yaml
+      reason: observation does not read back as itself
+    - input: workloads/team-a/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/team-a/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/team-b/pods.yaml
+      reason: observation does not read back as itself
+    - input: workloads/team-c/pods.yaml
+      reason: observation does not read back as itself
+    - input: install/kgateway-system/kgateway.yaml
+      reason: observation does not read back as itself
+    - input: install kgateway-system.kgateway
+      reason: 'controller Deployment not identified: workloads/kgateway-system/deployments.yaml:
+        observation does not read back as itself'
+    - input: resources/gateway.kgateway.dev/Backend
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.kgateway.dev/GatewayExtension
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.kgateway.dev/GatewayParameters
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.kgateway.dev/TrafficPolicy
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.networking.k8s.io/Gateway
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.networking.k8s.io/GatewayClass
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.networking.k8s.io/HTTPRoute
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.networking.k8s.io/ReferenceGrant
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: workloads/infra/deployments.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/infra/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/infra/pods.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/kgateway-system/deployments.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/kgateway-system/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/kgateway-system/pods.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/kgwctl-canary/deployments.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/kgwctl-canary/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/kgwctl-canary/pods.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/kgwctl-proxy/deployments.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/kgwctl-proxy/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/kgwctl-proxy/pods.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/live/deployments.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/live/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/live/pods.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/proxy/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/team-a/deployments.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/team-a/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/team-a/pods.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/team-b/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/team-b/pods.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: workloads/team-c/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/team-c/pods.yaml
+      reason: 'not complete: a rejection touches it, or a member conflicts or does
+        not decode'
+    - input: proxies
+      reason: 'not-collected: completeness not evaluated in this release'
+    evaluated:
+    - branch: not-ready
+      check: controller pods
+    - branch: controller
+      check: stuck rollouts
+    installs: []
+    now: "2026-12-14T12:32:36.994395+01:00"
+    ran: true
+    selection:
+      decided: 0
+      installs:
+      - chosen: detected
+        deployment: kgateway
+        namespace: kgateway-system
+      reason: fact not guaranteed by the writer
+      selected: 1
+      shortfall: 1
+    snellius: SNELLIUS
+  recorded:
+    check:
+      context: kind-kgwctl-live
+      generatedAt: "2026-12-14T11:32:36.985977Z"
+      installs:
+      - checks:
+        - hold:
+            count: 3
+            reason: Waiting for backends to get ready endpoints
+            until: "2026-12-14T11:33:04.034411Z"
+          name: backend endpoints
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: backend status
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: cluster access
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: computed views
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: controller pods
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: controller scope
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: gateway ownership
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: gateway proxies
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: probe failures
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: process restarts
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: proxy config warming
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: proxy connection
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: 1 resource is being processed by the controller
+          hold:
+            count: 1
+            reason: Waiting for the controller to process resources
+            until: "2026-12-14T11:33:34.034411Z"
+          name: resource status
+          ok: false
+          pending: true
+          unavailable: ""
+        - name: scope matches controller
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: served kinds
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: status progress
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: stuck rollouts
+          ok: true
+          pending: false
+          unavailable: ""
+        - detail: Versions are compared 10 minutes after a controller rollout ends
+          name: version skew
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: watched namespaces
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: withheld config
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: xDS rejects
+          ok: true
+          pending: false
+          unavailable: ""
+        counts:
+          error: 4
+          info: 1
+          warning: 5
+        findings:
+        - code: KGWUI-013
+          detail: 'Service `live/does-not-exist` does not exist. ResolvedRefs=False,
+            reason BackendNotFound: Service live/does-not-exist not found (parent
+            Gateway live/web)'
+          evidence:
+            attributed: true
+            candidates:
+            - path: spec.rules[0].backendRefs[0]
+              ref:
+                group: ""
+                kind: Service
+                name: does-not-exist
+                namespace: live
+            explanation: service-missing
+            kind: refs
+          group: f1-xc2ogooqy5fg5tgj4e7q74f7a7
+          id: f1-he467wmaqbrby2fvx5zjdzs35k
+          message: Backend not found
+          resource:
+            group: gateway.networking.k8s.io
+            kind: HTTPRoute
+            name: bad-backend
+            namespace: live
+          severity: error
+          since: "2026-11-10T16:37:43Z"
+          slug: ref-unresolved
+        - code: KGWUI-013
+          detail: 'Service `team-c/admin-v2` does not exist. ResolvedRefs=False, reason
+            BackendNotFound: Service team-c/admin-v2 not found (parent Gateway team-a/team-a)'
+          evidence:
+            attributed: true
+            candidates:
+            - path: spec.rules[0].backendRefs[0]
+              ref:
+                group: ""
+                kind: Service
+                name: admin-v2
+                namespace: team-c
+            explanation: service-missing
+            kind: refs
+          group: f1-stgosfnvdltsdljqjf7hbisc75
+          id: f1-2xjysf6nwzcuhsxjeat6chxa7b
+          message: Backend not found
+          resource:
+            group: gateway.networking.k8s.io
+            kind: HTTPRoute
+            name: internal-admin
+            namespace: team-c
+          severity: error
+          since: "2026-11-20T07:03:01Z"
+          slug: ref-unresolved
+        - code: KGWUI-013
+          detail: 'Service `team-a/web-v2` does not exist. ResolvedRefs=False, reason
+            BackendNotFound: Service team-a/web-v2 not found (parent Gateway team-a/team-a)'
+          evidence:
+            attributed: true
+            candidates:
+            - path: spec.rules[0].backendRefs[0]
+              ref:
+                group: ""
+                kind: Service
+                name: web-v2
+                namespace: team-a
+            explanation: service-missing
+            kind: refs
+          group: f1-cg44nlhvw3xfaugbpxhysqjn67
+          id: f1-vigrxxavgo7wfmhjdkfabinffg
+          message: Backend not found
+          resource:
+            group: gateway.networking.k8s.io
+            kind: HTTPRoute
+            name: broken
+            namespace: team-a
+          severity: error
+          since: "2026-11-20T19:33:00Z"
+          slug: ref-unresolved
+        - code: KGWUI-002
+          detail: Accepted=False, reason NoMatchingParent (parent Gateway infra/shared
+            section https)
+          group: f1-albkwvm4auerimvwexilyosfen
+          id: f1-f3sdbfej2zbnsyrh6mpkwurwxb
+          message: No matching listener on the parent
+          resource:
+            group: gateway.networking.k8s.io
+            kind: HTTPRoute
+            name: ghost
+            namespace: team-c
+          severity: error
+          since: "2026-11-20T07:03:01Z"
+          slug: condition-false
+        - code: KGWUI-019
+          detail: 'Pod shared-656d8b7d4c-j69w6 restarted in the last 15 minutes. Last
+            exit: Completed (exit code 0).'
+          evidence:
+            kind: process
+            pod: shared-656d8b7d4c-j69w6
+            termination:
+              at: "2026-12-14T11:32:29Z"
+              exitCode: 0
+              reason: Completed
+          group: f1-23ma7w3n54jrlrgunw2mppzijp
+          id: f1-2ghkgyotpxxnzwgoavajwdzrgp
+          message: Proxy restarted in the last 15 minutes
+          resource:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: shared
+            namespace: infra
+          severity: warning
+          slug: process-restarting
+        - code: KGWUI-019
+          detail: 'Pod team-a-86d49b69c4-xjd5j restarted in the last 15 minutes. Last
+            exit: Completed (exit code 0).'
+          evidence:
+            kind: process
+            pod: team-a-86d49b69c4-xjd5j
+            termination:
+              at: "2026-12-14T11:32:29Z"
+              exitCode: 0
+              reason: Completed
+          group: f1-7zh7xx6up3nxyc6y3mgbv2eewm
+          id: f1-uayisixt6krapmv3jt2qyimnqr
+          message: Proxy restarted in the last 15 minutes
+          resource:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: team-a
+            namespace: team-a
+          severity: warning
+          slug: process-restarting
+        - code: KGWUI-019
+          detail: 'Pod canary-5568f5bbf9-dljwl restarted in the last 15 minutes. Last
+            exit: Completed (exit code 0).'
+          evidence:
+            kind: process
+            pod: canary-5568f5bbf9-dljwl
+            termination:
+              at: "2026-12-14T11:32:29Z"
+              exitCode: 0
+              reason: Completed
+          group: f1-bzgplv2khosvyiqltnaklpecgu
+          id: f1-lkwqapo4lwp34vwzigepeofkrr
+          message: Proxy restarted in the last 15 minutes
+          resource:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: canary
+            namespace: kgwctl-canary
+          severity: warning
+          slug: process-restarting
+        - code: KGWUI-019
+          detail: 'Pod web-54f9b6878b-mjv8h restarted in the last 15 minutes. Last
+            exit: Completed (exit code 0).'
+          evidence:
+            kind: process
+            pod: web-54f9b6878b-mjv8h
+            termination:
+              at: "2026-12-14T11:32:29Z"
+              exitCode: 0
+              reason: Completed
+          group: f1-skxpege4plz3daxpmqoibeybtw
+          id: f1-woa6blhabpahz5d6jqcbwp4pk7
+          message: Proxy restarted in the last 15 minutes
+          resource:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: web
+            namespace: live
+          severity: warning
+          slug: process-restarting
+        - code: KGWUI-019
+          detail: 'Pod proxy-575f694596-9cz85 restarted in the last 15 minutes. Last
+            exit: Completed (exit code 0).'
+          evidence:
+            kind: process
+            pod: proxy-575f694596-9cz85
+            termination:
+              at: "2026-12-14T11:32:29Z"
+              exitCode: 0
+              reason: Completed
+          group: f1-wy5bdgq4z3lkzjbckbpmfmswn2
+          id: f1-lgzayg7ugmknjnk5vfitc2ijx2
+          message: Proxy restarted in the last 15 minutes
+          resource:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: proxy
+            namespace: kgwctl-proxy
+          severity: warning
+          slug: process-restarting
+        - code: KGWUI-003
+          detail: Parent Gateway live/missing does not exist
+          evidence:
+            freshness: never-written
+            kind: freshness
+          group: f1-piblpcatbiugtw6dalmegbwic3
+          id: f1-om24ou3l63ccs7gjt3yoyb6gts
+          message: Being processed by the controller
+          resource:
+            group: gateway.networking.k8s.io
+            kind: HTTPRoute
+            name: orphan
+            namespace: live
+          severity: info
+          slug: route-unattached
+        groups:
+        - cause:
+            group: ""
+            kind: Service
+            name: does-not-exist
+            namespace: live
+          findings:
+          - f1-he467wmaqbrby2fvx5zjdzs35k
+          id: f1-xc2ogooqy5fg5tgj4e7q74f7a7
+        - cause:
+            group: ""
+            kind: Service
+            name: admin-v2
+            namespace: team-c
+          findings:
+          - f1-2xjysf6nwzcuhsxjeat6chxa7b
+          id: f1-stgosfnvdltsdljqjf7hbisc75
+        - cause:
+            group: ""
+            kind: Service
+            name: web-v2
+            namespace: team-a
+          findings:
+          - f1-vigrxxavgo7wfmhjdkfabinffg
+          id: f1-cg44nlhvw3xfaugbpxhysqjn67
+        - cause:
+            group: gateway.networking.k8s.io
+            kind: HTTPRoute
+            name: ghost
+            namespace: team-c
+          findings:
+          - f1-f3sdbfej2zbnsyrh6mpkwurwxb
+          id: f1-albkwvm4auerimvwexilyosfen
+        - cause:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: shared
+            namespace: infra
+          findings:
+          - f1-2ghkgyotpxxnzwgoavajwdzrgp
+          id: f1-23ma7w3n54jrlrgunw2mppzijp
+        - cause:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: team-a
+            namespace: team-a
+          findings:
+          - f1-uayisixt6krapmv3jt2qyimnqr
+          id: f1-7zh7xx6up3nxyc6y3mgbv2eewm
+        - cause:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: canary
+            namespace: kgwctl-canary
+          findings:
+          - f1-lkwqapo4lwp34vwzigepeofkrr
+          id: f1-bzgplv2khosvyiqltnaklpecgu
+        - cause:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: web
+            namespace: live
+          findings:
+          - f1-woa6blhabpahz5d6jqcbwp4pk7
+          id: f1-skxpege4plz3daxpmqoibeybtw
+        - cause:
+            group: gateway.networking.k8s.io
+            kind: Gateway
+            name: proxy
+            namespace: kgwctl-proxy
+          findings:
+          - f1-lgzayg7ugmknjnk5vfitc2ijx2
+          id: f1-wy5bdgq4z3lkzjbckbpmfmswn2
+        - cause:
+            group: gateway.networking.k8s.io
+            kind: HTTPRoute
+            name: orphan
+            namespace: live
+          findings:
+          - f1-om24ou3l63ccs7gjt3yoyb6gts
+          id: f1-piblpcatbiugtw6dalmegbwic3
+        install:
+          id: kgateway-system.kgateway
+          name: kgateway
+          namespace: kgateway-system
+          version: v2.5.1
+        state: error
+      producer:
+        kgwctl: v0.2.0
+        snellius: v0.9.0
+    counts:
+      error: 4
+      info: 1
+      warning: 5
+    generatedAt: "2026-12-14T11:32:36.985977Z"
+    incomplete: false
+    producer:
+      kgwctl: v0.2.0
+      module: unknown
+      registry: unknown
+      snellius: v0.9.0
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
+    usable: true
+kind: BundleAnalysis
+schemaVersion: kgwctl.kgateway.dev/v1alpha2

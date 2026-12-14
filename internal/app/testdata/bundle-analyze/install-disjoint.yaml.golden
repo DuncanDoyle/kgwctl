@@ -518,7 +518,7 @@ item:
         namespace: kgw-a
       selected: 1
       shortfall: 0
-    snellius: v0.10.0
+    snellius: SNELLIUS
   recorded:
     check:
       context: ctx-0

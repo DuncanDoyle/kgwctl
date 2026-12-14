@@ -503,7 +503,7 @@ item:
       reason: fact not guaranteed by the writer
       selected: 1
       shortfall: 1
-    snellius: v0.10.0
+    snellius: SNELLIUS
   recorded:
     check:
       context: ctx-0

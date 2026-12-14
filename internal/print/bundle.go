@@ -3,8 +3,11 @@ package print
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/DuncanDoyle/snellius/pkg/objects"
 
 	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 )
@@ -17,15 +20,18 @@ var notEvaluatedNotes = map[string]string{
 	"proxy-admin": "proxy-admin (Envoy admin output outside the config dump's listeners section)",
 }
 
-// BundleAnalysisText writes the text view of a bundle analysis (design §6.2):
-// Bundle, Coverage, Findings recorded at capture, Proxies and Not evaluated,
-// each saying when it is empty, then a summary line.
+// BundleAnalysisText writes the text view of a bundle analysis (design §6.2,
+// §15.5): Bundle, Coverage, Findings recorded at capture, Proxies, Findings
+// recomputed offline, Differences and Not evaluated, each saying when it is
+// empty, then a summary line.
 func BundleAnalysisText(w io.Writer, a bundleview.Analysis) error {
 	b := &strings.Builder{}
 	writeBundleHeader(b, a.Bundle)
 	writeCoverage(b, a.Coverage)
 	writeRecorded(b, a.Recorded)
 	writeProxies(b, a.Proxies)
+	writeRecomputed(b, a.Recomputed)
+	writeDifferences(b, a)
 	b.WriteString("\nNOT EVALUATED BY THIS VERSION\n")
 	if len(a.NotEvaluated) == 0 {
 		b.WriteString("  Nothing.\n")
@@ -466,6 +472,178 @@ func writeProxies(b *strings.Builder, ps []bundleview.Proxy) {
 		}
 		fmt.Fprintf(b, "    Routes: %s · Convergence: %s\n", routes, clean(p.Convergence))
 	}
+}
+
+// writeRecomputed prints the offline recompute (design §15.5): per install
+// the evaluated branches, the findings with their evidence and a count of the
+// other branches; then the selection, Snellius's notes by reason and the
+// adapter rejections.
+func writeRecomputed(b *strings.Builder, r bundleview.Recomputed) {
+	b.WriteString("\nFINDINGS RECOMPUTED OFFLINE\n")
+	if !r.Ran {
+		fmt.Fprintf(b, "  The offline run did not run (%s).\n", clean(r.Error))
+		return
+	}
+	fmt.Fprintf(b, "  Snellius %s · now %s UTC · convergence %s\n", version(clean(r.Snellius)), stamp(r.Now), clean(r.Convergence))
+	if len(r.Installs) == 0 {
+		b.WriteString("  No install in the result.\n")
+	}
+	for _, in := range r.Installs {
+		fmt.Fprintf(b, "  Install %s · state: %s\n", clean(in.Install), clean(in.State))
+		writeRecomputedInstall(b, in, r.Evaluated)
+	}
+	if s := r.Selection; s != nil {
+		fmt.Fprintf(b, "  Selection: %d selected, %d decided, shortfall %d\n", s.Selected, s.Decided, s.Shortfall)
+		for _, si := range s.Installs {
+			line := clean(si.Namespace) + "/" + clean(si.Deployment)
+			var attrs []string
+			if si.Chosen != "" {
+				attrs = append(attrs, clean(si.Chosen))
+			}
+			if si.Found != "" {
+				attrs = append(attrs, "found "+clean(si.Found))
+			}
+			if len(attrs) > 0 {
+				line += " (" + strings.Join(attrs, ", ") + ")"
+			}
+			b.WriteString("    " + line + "\n")
+		}
+		if s.Reason != "" {
+			b.WriteString("    Detection facts not usable: " + clean(s.Reason) + "\n")
+		}
+	}
+	fmt.Fprintf(b, "  Snellius notes (not gaps): %s\n", countOrNone(len(r.Coverage)))
+	// Notes grow with the manifest, so text groups them by reason in first-seen order.
+	var reasons []string
+	counts := map[string]int{}
+	for _, n := range r.Coverage {
+		reason := clean(n.Reason)
+		if counts[reason] == 0 {
+			reasons = append(reasons, reason)
+		}
+		counts[reason]++
+	}
+	for i, reason := range reasons {
+		if i == maxListed {
+			break
+		}
+		fmt.Fprintf(b, "    %s (%d)\n", reason, counts[reason])
+	}
+	more(b, len(reasons))
+	fmt.Fprintf(b, "  Adapter rejections: %s\n", countOrNone(len(r.AdapterRejections)))
+}
+
+// writeRecomputedInstall prints one result install: each evaluated branch
+// and its outcome, the findings, and the other branches as counts.
+func writeRecomputedInstall(b *strings.Builder, in bundleview.RecomputedInstall, evaluated []bundleview.Branch) {
+	var rows [][]string
+	for _, e := range evaluated {
+		outcome := "not reported"
+		for _, br := range in.Branches {
+			if br.Check == e.Check && br.Branch == e.Branch {
+				outcome = clean(br.State)
+				if br.Reason != "" {
+					outcome += " (" + clean(br.Reason) + ")"
+				}
+				break
+			}
+		}
+		rows = append(rows, []string{clean(e.Check) + "/" + clean(e.Branch), outcome})
+	}
+	b.WriteString("    Evaluated branches:\n")
+	table(b, "      ", rows)
+	if len(in.Findings) == 0 {
+		b.WriteString("    No recomputed findings.\n")
+	}
+	for _, f := range in.Findings {
+		head := []string{clean(f.Severity), clean(f.Code)}
+		if res := refText(f.Resource); res != "" {
+			head = append(head, res)
+		}
+		head = append(head, clean(f.Message))
+		b.WriteString("    " + strings.Join(head, "  ") + "\n")
+		for _, l := range cleanLines(f.Detail) {
+			if l != "" {
+				b.WriteString("      " + l + "\n")
+			}
+		}
+		if len(f.Evidence) > 0 {
+			b.WriteString("      Evidence: " + clean(string(f.Evidence)) + "\n")
+		}
+	}
+	decided, notChecked := 0, 0
+	for _, br := range in.Branches {
+		if slices.Contains(evaluated, bundleview.Branch{Check: br.Check, Branch: br.Branch}) {
+			continue
+		}
+		if br.State == bundleview.BranchDecided {
+			decided++
+		} else {
+			notChecked++
+		}
+	}
+	other := fmt.Sprintf("%d could not check", notChecked)
+	if decided > 0 {
+		other = fmt.Sprintf("%d decided, %s", decided, other)
+	}
+	b.WriteString("    Other branches: " + other + "\n")
+}
+
+// writeDifferences prints one line per difference: class, code, resource,
+// both severities, and the compare state when not present or the reason.
+func writeDifferences(b *strings.Builder, a bundleview.Analysis) {
+	r := a.Recomputed
+	switch {
+	case !r.Ran:
+		b.WriteString("\nDIFFERENCES\n  Not compared: the offline run did not run.\n")
+		return
+	case !r.Compared:
+		b.WriteString("\nDIFFERENCES\n  Not compared: the check report is not usable.\n")
+		return
+	}
+	fmt.Fprintf(b, "\nDIFFERENCES (%d)\n", len(a.Differences))
+	if len(a.Differences) == 0 {
+		b.WriteString("  None: the recorded and recomputed findings agree.\n")
+		return
+	}
+	var rows [][]string
+	for i, d := range a.Differences {
+		if i == maxListed {
+			break
+		}
+		code, res, recSev, recompSev := "", "", "none", "none"
+		var notes []string
+		if d.Reason != "" {
+			notes = append(notes, clean(d.Reason))
+		}
+		if rc := d.Recomputed; rc != nil {
+			code, res, recompSev = clean(rc.Code), refText(rc.Resource), clean(rc.Severity)
+		}
+		if rd := d.Recorded; rd != nil {
+			code, recSev = clean(rd.Code), clean(rd.Severity)
+			if rd.Resource != nil {
+				res = refText(rd.Resource)
+			}
+			if rd.CompareState != "present" {
+				notes = append(notes, "compare "+clean(rd.CompareState))
+			}
+		}
+		row := []string{clean(d.Class), code, firstNonEmpty(res, "-"), "recorded " + recSev, "recomputed " + recompSev}
+		if len(notes) > 0 {
+			row = append(row, strings.Join(notes, "; "))
+		}
+		rows = append(rows, row)
+	}
+	table(b, "  ", rows)
+	more(b, len(a.Differences))
+}
+
+// refText words a finding's resource as "Kind namespace/name"; "" for none.
+func refText(r *objects.Ref) string {
+	if r == nil {
+		return ""
+	}
+	return clean(r.Kind) + " " + clean(r.String())
 }
 
 // analysisSummary is the closing line: the findings and the coverage verdict.

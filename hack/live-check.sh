@@ -1263,7 +1263,7 @@ bundle_analyze() {
 
     analyze_run "$name" "$dir/$name.tar.gz" text
     [ "$code" = "$path_code" ] || { log "FAIL analyze $name: -o text exit $code, -o json $path_code"; failed=1; }
-    for s in BUNDLE COVERAGE "FINDINGS RECORDED AT CAPTURE" PROXIES "NOT EVALUATED BY THIS VERSION"; do
+    for s in BUNDLE COVERAGE "FINDINGS RECORDED AT CAPTURE" PROXIES "FINDINGS RECOMPUTED OFFLINE" DIFFERENCES "NOT EVALUATED BY THIS VERSION"; do
       grep -q "^$s" "$dir/$name.analyze.text" || { log "FAIL analyze $name: no $s section"; failed=1; }
     done
     # stdin gives the same report and exit as the path.

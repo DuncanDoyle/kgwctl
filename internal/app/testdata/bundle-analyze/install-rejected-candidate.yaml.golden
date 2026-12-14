@@ -447,7 +447,7 @@ item:
       reason: install detection rejected candidates
       selected: 1
       shortfall: 0
-    snellius: v0.10.0
+    snellius: SNELLIUS
   recorded:
     check:
       context: ctx-0

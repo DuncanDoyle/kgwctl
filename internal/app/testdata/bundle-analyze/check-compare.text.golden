@@ -69,6 +69,31 @@ PROXIES (1)
     Config dump: not usable (no record)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
+FINDINGS RECOMPUTED OFFLINE
+  Snellius SNELLIUS · now 2026-01-02 03:04:05 UTC · convergence unknown
+  Install kgateway-system.kgateway · state: unknown
+    Evaluated branches:
+      controller pods/not-ready  decided
+      stuck rollouts/controller  decided
+    error  KGWUI-005  Deployment kgateway-system/kgateway  Controller not ready (0 of 1 replicas)
+    Other branches: 30 could not check
+  Selection: 1 selected, 1 decided, shortfall 0
+    kgateway-system/kgateway (detected, found kgateway-system.kgateway)
+  Snellius notes (not gaps): 14
+    skipped, 0 late (1)
+    partial, 0 late (1)
+    not evaluated yet (3)
+    failed: 400 Bad Request (BadRequest) (1)
+    failed: proxy Pod has no gateway.kgateway.dev/gateway-full-name annotation: identity unverified, not captured (1)
+    usable, no annotation clipped; completeness not evaluated in this release (1)
+    not-collected: completeness not evaluated in this release (4)
+    filtered: Events before the capture window left out (2)
+  Adapter rejections: none
+
+DIFFERENCES (2)
+  undecided-offline  KGWUI-008  -  recorded info  recomputed none  compare absent
+  undecided-offline  KGWUI-008  -  recorded info  recomputed none  compare absent
+
 NOT EVALUATED BY THIS VERSION
   offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.

@@ -1029,8 +1029,17 @@ func TestRecomputeOlderWriters(t *testing.T) {
 				in["findings"], in["counts"] = []any{}, map[string]any{"error": 0, "warning": 0, "info": 0}
 			}
 		}))
-		if code, _, _ := analyzeWith(t, bare, app.Config{}, app.BundleTestHooks{}, nil); code != 2 {
+		code, a, _ = analyzeWith(t, bare, app.Config{}, app.BundleTestHooks{}, nil)
+		if code != 2 {
 			t.Errorf("without recorded findings: exit %d, want 2", code)
+		}
+		// The exit 2 comes from the selection gap alone, beside a usable report.
+		if g := a.Coverage.Gaps; len(g) != 1 || g[0].Kind != bundleview.GapOffline || g[0].Subject != bundleview.GapSubjectSelection {
+			t.Errorf("without recorded findings: gaps %+v, want only offline/selection", g)
+		}
+		if !a.Recorded.Usable || a.Recorded.HasFinding() {
+			t.Errorf("without recorded findings: recorded usable %v (%s), finding %v; want usable, none",
+				a.Recorded.Usable, a.Recorded.Reason, a.Recorded.HasFinding())
 		}
 	})
 

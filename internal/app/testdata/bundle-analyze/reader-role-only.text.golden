@@ -72,6 +72,28 @@ PROXIES (1)
     Config dump: not usable (not committed)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
+FINDINGS RECOMPUTED OFFLINE
+  Snellius SNELLIUS · now 2026-01-02 03:04:05 UTC · convergence unknown
+  Install kgateway-system.kgateway · state: unknown
+    Evaluated branches:
+      controller pods/not-ready  decided
+      stuck rollouts/controller  decided
+    No recomputed findings.
+    Other branches: 30 could not check
+  Selection: 1 selected, 1 decided, shortfall 0
+    kgateway-system/kgateway (detected, found kgateway-system.kgateway)
+  Snellius notes (not gaps): 21
+    partial, 0 late (3)
+    not evaluated yet (4)
+    denied: 403 Forbidden (Forbidden) (7)
+    usable, no annotation clipped; completeness not evaluated in this release (1)
+    not-collected: completeness not evaluated in this release (4)
+    filtered: Events before the capture window left out (2)
+  Adapter rejections: none
+
+DIFFERENCES (0)
+  None: the recorded and recomputed findings agree.
+
 NOT EVALUATED BY THIS VERSION
   offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.

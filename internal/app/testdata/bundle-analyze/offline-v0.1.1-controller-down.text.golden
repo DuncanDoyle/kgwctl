@@ -1,0 +1,163 @@
+BUNDLE
+  Format:                0
+  Written by:            kgwctl v0.1.1 (commit 341fc9c17ae959dd1167e4dd3c40b6c0af60c9dd)
+  Captured:              2026-12-14 11:32:16 to 2026-12-14 11:32:19 UTC
+  Namespace:             all namespaces
+  Controllers:           the selected installs
+  Endpoints:             captured
+  Installs:              kgateway-system/kgateway (detected, discovery all)
+  Workload namespaces:   infra, kgateway-system, kgwctl-canary, kgwctl-proxy, live, proxy, team-a, team-b, team-c
+  Outside the -n bound:  unknown
+
+COVERAGE: incomplete, 10 gaps
+  Gaps:
+    records                         status not ok (5)
+    collector proxy-metrics         partial
+    missing-input namespaces        format 0
+    missing-input endpointslices    format 0
+    missing-input backend-services  format 0
+    missing-input served-kinds      format 0
+    missing-input gateway-api-crds  format 0
+    missing-input check-producer    format 0
+    offline selection               controller Deployment not identified in the capture (1)
+    offline adapter-rejections      rejected (59)
+  Items not used as evidence: 5
+    proxies/infra/shared-656d8b7d4c-j69w6/metrics.txt          failed  503 Service Unavailable (ServiceUnavailable)
+    proxies/kgwctl-canary/canary-5568f5bbf9-dljwl/metrics.txt  failed  503 Service Unavailable (ServiceUnavailable)
+    proxies/kgwctl-proxy/proxy-575f694596-9cz85/metrics.txt    failed  503 Service Unavailable (ServiceUnavailable)
+    proxies/live/web-54f9b6878b-mjv8h/metrics.txt              failed  503 Service Unavailable (ServiceUnavailable)
+    proxies/team-a/team-a-86d49b69c4-xjd5j/metrics.txt         failed  503 Service Unavailable (ServiceUnavailable)
+  Collectors:
+    resources           ok
+    workloads           ok
+    install             ok
+    version             ok
+    check               ok
+    logs                ok
+    controller-metrics  ok
+    proxy-metrics       partial
+    proxy-admin         ok
+  Manifest cuts:              none
+  Member limit:               not recorded
+  Proxy inventory:            not recorded
+  Finalization:               complete
+  Format metadata:            manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
+  Exclusions (not gaps):      none
+  Missing inputs (format 0):  namespaces, endpointslices, backend-services, served-kinds, gateway-api-crds, check-producer
+  Unknown facts (not gaps): 3
+    lists              fact not guaranteed by the writer
+    install-detection  fact not guaranteed by the writer
+    labels-marked      fact not guaranteed by the writer
+
+FINDINGS RECORDED AT CAPTURE
+  Check report: checked 2026-12-14 11:32:19 UTC · producer not recorded · schema kgwctl.kgateway.dev/v1alpha2
+  10 errors, 5 warnings, 3 info
+  Install kgateway-system/kgateway · state: error
+    error    KGWUI-006  Gateway infra/shared                 Proxy not ready (0 of 1 replicas)
+    error    KGWUI-006  Gateway team-a/team-a                Proxy not ready (0 of 1 replicas)
+    error    KGWUI-006  Gateway kgwctl-canary/canary         Proxy not ready (0 of 1 replicas)
+    error    KGWUI-005  Deployment kgateway-system/kgateway  Controller scaled to 0 replicas
+    error    KGWUI-006  Gateway live/web                     Proxy not ready (0 of 1 replicas)
+    error    KGWUI-006  Gateway kgwctl-proxy/proxy           Proxy not ready (0 of 1 replicas)
+    error    KGWUI-013  HTTPRoute live/bad-backend           Backend not found
+    error    KGWUI-013  HTTPRoute team-c/internal-admin      Backend not found
+    error    KGWUI-013  HTTPRoute team-a/broken              Backend not found
+    error    KGWUI-002  HTTPRoute team-c/ghost               No matching listener on the parent
+    warning  KGWUI-019  Gateway infra/shared                 Proxy restarted in the last 15 minutes
+    warning  KGWUI-019  Gateway team-a/team-a                Proxy restarted in the last 15 minutes
+    warning  KGWUI-019  Gateway kgwctl-canary/canary         Proxy restarted in the last 15 minutes
+    warning  KGWUI-019  Gateway live/web                     Proxy restarted in the last 15 minutes
+    warning  KGWUI-019  Gateway kgwctl-proxy/proxy           Proxy restarted in the last 15 minutes
+    info     KGWUI-003  HTTPRoute live/orphan                Being processed by the controller
+    info     KGWUI-008                                       Could not check xDS rejects
+    info     KGWUI-008                                       Could not verify scope against the controller
+
+PROXIES (5)
+  infra/shared-656d8b7d4c-j69w6  owner infra/shared  uid f3c2e4b9-b47c-4a08-bd35-c142d1a023f9
+    Config dump: usable · endpoints captured
+    Listener evidence: complete · used section 3, last 3
+    L0  readiness_listener  active  last updated 2026-12-14T11:31:20.020Z
+    L1  prometheus_listener  active  last updated 2026-12-14T11:31:20.030Z
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+  kgwctl-canary/canary-5568f5bbf9-dljwl  owner kgwctl-canary/canary  uid 394b7c38-cfd2-4676-95d0-7b8639ce8c22
+    Config dump: usable · endpoints captured
+    Listener evidence: complete · used section 3, last 3
+    L0  readiness_listener  active  last updated 2026-12-14T11:31:20.050Z
+    L1  prometheus_listener  active  last updated 2026-12-14T11:31:20.050Z
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+  kgwctl-proxy/proxy-575f694596-9cz85  owner kgwctl-proxy/proxy  uid 20e94879-e52e-4d77-a247-c7d9edd7bdec
+    Config dump: usable · endpoints captured
+    Listener evidence: complete · used section 3, last 3
+    L0  readiness_listener  active  last updated 2026-12-14T11:31:20.090Z
+    L1  prometheus_listener  active  last updated 2026-12-14T11:31:20.091Z
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+  live/web-54f9b6878b-mjv8h  owner live/web  uid 59c1cfa9-6859-421d-b20e-e2f96dca94e8
+    Config dump: usable · endpoints captured
+    Listener evidence: complete · used section 3, last 3
+    L0  readiness_listener  active  last updated 2026-12-14T11:31:20.200Z
+    L1  prometheus_listener  active  last updated 2026-12-14T11:31:20.200Z
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+  team-a/team-a-86d49b69c4-xjd5j  owner team-a/team-a  uid 588ece24-6c4b-46a2-953f-1478ba12f62f
+    Config dump: usable · endpoints captured
+    Listener evidence: complete · used section 3, last 3
+    L0  readiness_listener  active  last updated 2026-12-14T11:31:20.435Z
+    L1  prometheus_listener  active  last updated 2026-12-14T11:31:20.436Z
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+
+FINDINGS RECOMPUTED OFFLINE
+  Snellius SNELLIUS · now 2026-12-14 11:32:19 UTC · convergence unknown
+  Install kgateway-system.kgateway · state: unknown
+    Evaluated branches:
+      controller pods/not-ready  could-not-check (controller Deployment not identified in the capture)
+      stuck rollouts/controller  could-not-check (controller Deployment not identified in the capture)
+    No recomputed findings.
+    Other branches: 30 could not check
+  Selection: 1 selected, 0 decided, shortfall 1
+    kgateway-system/kgateway (detected)
+    Detection facts not usable: fact not guaranteed by the writer
+  Snellius notes (not gaps): 175
+    not whole: member limit not recorded or reached (1)
+    not in format 0 bundles (6)
+    partial, 0 late (1)
+    not evaluated yet (3)
+    failed: 503 Service Unavailable (ServiceUnavailable) (5)
+    not usable: no record (1)
+    the member limit is not recorded (1)
+    its version is not served by recorded discovery (40)
+    requested, no outcome (18)
+    observation does not read back as itself (15)
+    conflicted: copies disagree, a UID is claimed twice or by a rejection, or a complete list misses it (1)
+    controller Deployment not identified: manifest.json: the member limit is not recorded (1)
+    not recorded: every group is unknown (1)
+    discovery unknown: not collected (18)
+    not-collected: completeness not evaluated in this release (9)
+    not complete: a rejection touches it, or a member conflicts or does not decode (27)
+    filtered: Events before the capture window left out (9)
+    not-collected: requested, no outcome (18)
+  Adapter rejections: 59
+
+DIFFERENCES (18)
+  undecided-offline  KGWUI-006  Gateway infra/shared                 recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-006  Gateway team-a/team-a                recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-006  Gateway kgwctl-canary/canary         recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-005  Deployment kgateway-system/kgateway  recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-006  Gateway live/web                     recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-006  Gateway kgwctl-proxy/proxy           recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-013  HTTPRoute live/bad-backend           recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-013  HTTPRoute team-c/internal-admin      recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-013  HTTPRoute team-a/broken              recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-002  HTTPRoute team-c/ghost               recorded error    recomputed none  compare absent
+  undecided-offline  KGWUI-019  Gateway infra/shared                 recorded warning  recomputed none  compare absent
+  undecided-offline  KGWUI-019  Gateway team-a/team-a                recorded warning  recomputed none  compare absent
+  undecided-offline  KGWUI-019  Gateway kgwctl-canary/canary         recorded warning  recomputed none  compare absent
+  undecided-offline  KGWUI-019  Gateway live/web                     recorded warning  recomputed none  compare absent
+  undecided-offline  KGWUI-019  Gateway kgwctl-proxy/proxy           recorded warning  recomputed none  compare absent
+  undecided-offline  KGWUI-003  HTTPRoute live/orphan                recorded info     recomputed none  compare absent
+  undecided-offline  KGWUI-008  -                                    recorded info     recomputed none  compare absent
+  undecided-offline  KGWUI-008  -                                    recorded info     recomputed none  compare absent
+
+NOT EVALUATED BY THIS VERSION
+  offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  Shown in coverage when not ok; never decides a finding.
+
+15 recorded findings; coverage incomplete (10 gaps).

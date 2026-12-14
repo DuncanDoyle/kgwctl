@@ -65,6 +65,30 @@ PROXIES (1)
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
+FINDINGS RECOMPUTED OFFLINE
+  Snellius SNELLIUS · now 2026-01-02 03:04:05 UTC · convergence unknown
+  Install kgateway-system.kgateway · state: unknown
+    Evaluated branches:
+      controller pods/not-ready  could-not-check (controller Deployment not identified in the capture)
+      stuck rollouts/controller  could-not-check (controller Deployment not identified in the capture)
+    No recomputed findings.
+    Other branches: 30 could not check
+  Selection: 1 selected, 0 decided, shortfall 1
+    kgateway-system/kgateway (detected, found kgateway-system.kgateway)
+  Snellius notes (not gaps): 25
+    not evaluated yet (4)
+    usable, no annotation clipped; completeness not evaluated in this release (1)
+    not a built-in collector, so its reads are not accounted for (1)
+    its version is not served by recorded discovery (1)
+    controller Deployment not identified: collector widgets: not a built-in collector, so its reads are not accounted for (1)
+    not-collected: completeness not evaluated in this release (5)
+    not complete: a rejection touches it, or a member conflicts or does not decode (10)
+    filtered: Events before the capture window left out (2)
+  Adapter rejections: 2
+
+DIFFERENCES (0)
+  None: the recorded and recomputed findings agree.
+
 NOT EVALUATED BY THIS VERSION
   offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
