@@ -1227,28 +1227,40 @@ OFFLINE_DECIDED='
 
 # Controller scaled to 0: the recorded and recomputed KGWUI-005 match on reason scaled-to-zero, so
 # no difference names 005, and the exit is 1. Scales the controller back and waits for it to be Ready.
-# Reads dir from bundle_analyze (dynamic scope); sets code.
+# Reads dir from bundle_analyze (dynamic scope); sets code. Runs left of `||`, so errexit is off:
+# every step is checked explicitly.
 analyze_scaled_to_zero() {
-  local replicas ok=0 j="$dir/scaled-to-zero.analyze.json"
-  replicas="$(k -n "$KGW_NS" get deployment kgateway -o jsonpath='{.spec.replicas}')"
-  trap 'k -n "$KGW_NS" scale deployment kgateway --replicas="'"$replicas"'" >/dev/null' EXIT
+  local replicas="" ok=0 j="$dir/scaled-to-zero.analyze.json"
+  replicas="$(k -n "$KGW_NS" get deployment kgateway -o jsonpath='{.spec.replicas}')" || replicas=""
+  # No known restore value: fail before touching the controller.
+  [[ "$replicas" =~ ^[1-9][0-9]*$ ]] ||
+    { log "FAIL scaled-to-zero: controller replicas '$replicas' is not a positive number; not scaling"; return 1; }
+  # Armed until the controller is back and Ready; also restores if the script exits early.
+  trap 'k -n "$KGW_NS" scale deployment kgateway --replicas='"$replicas"' >/dev/null' EXIT
   log "scenario: controller scaled to 0 (from $replicas)"
-  k -n "$KGW_NS" scale deployment kgateway --replicas=0 >/dev/null
-  k -n "$KGW_NS" wait --for=delete pod -l app.kubernetes.io/name=kgateway --timeout=120s >/dev/null
-  rm -f "$dir/scaled-to-zero.tar.gz"
-  "$OUT/kgwctl" --kubeconfig "$KUBECONFIG_FILE" --context "$CONTEXT" bundle -o "$dir/scaled-to-zero.tar.gz" \
-    >/dev/null 2>"$dir/scaled-to-zero.bundle.stderr" || { log "FAIL bundle with the controller scaled to 0"; ok=1; }
-  k -n "$KGW_NS" scale deployment kgateway --replicas="$replicas" >/dev/null ||
-    { log "FAIL restore: scale the controller back to $replicas"; ok=1; }
-  k -n "$KGW_NS" rollout status deployment kgateway --timeout=180s >/dev/null ||
-    { log "FAIL restore: controller rollout did not finish"; ok=1; }
-  pods_ready "$KGW_NS" app.kubernetes.io/name=kgateway >/dev/null ||
-    { log "FAIL restore: controller Pods not Ready"; ok=1; }
-  trap - EXIT
+  rm -f "$dir/scaled-to-zero.tar.gz" "$j"
+  if ! k -n "$KGW_NS" scale deployment kgateway --replicas=0 >/dev/null; then
+    log "FAIL scaled-to-zero: scale to 0"; ok=1
+  elif ! k -n "$KGW_NS" wait --for=delete pod -l app.kubernetes.io/name=kgateway --timeout=120s >/dev/null; then
+    log "FAIL scaled-to-zero: controller Pods not deleted"; ok=1
+  elif ! "$OUT/kgwctl" --kubeconfig "$KUBECONFIG_FILE" --context "$CONTEXT" bundle -o "$dir/scaled-to-zero.tar.gz" \
+    >/dev/null 2>"$dir/scaled-to-zero.bundle.stderr"; then
+    log "FAIL bundle with the controller scaled to 0"; ok=1
+  fi
+  if k -n "$KGW_NS" scale deployment kgateway --replicas="$replicas" >/dev/null &&
+    k -n "$KGW_NS" rollout status deployment kgateway --timeout=180s >/dev/null &&
+    pods_ready "$KGW_NS" app.kubernetes.io/name=kgateway >/dev/null; then
+    trap - EXIT
+  else
+    log "FAIL restore: controller not back to $replicas Ready replicas; the EXIT trap retries"
+    return 1
+  fi
   [ "$ok" -eq 0 ] || return 1
 
   analyze_run scaled-to-zero "$dir/scaled-to-zero.tar.gz" json
-  log "analyze scaled-to-zero: exit $code, verdict $(jq -r '.item.coverage.verdict' "$j" 2>/dev/null)"
+  jq -e '.kind == "BundleAnalysis"' "$j" >/dev/null 2>&1 ||
+    { log "FAIL analyze scaled-to-zero: exit $code, no BundleAnalysis envelope"; return 1; }
+  log "analyze scaled-to-zero: exit $code, verdict $(jq -r '.item.coverage.verdict' "$j")"
   [ "$code" = 1 ] || { log "FAIL analyze scaled-to-zero: exit $code, want 1"; ok=1; }
   [ "$code" = "$(jq -r "$ANALYZE_EXIT" "$j")" ] || { log "FAIL analyze scaled-to-zero: exit $code differs from the envelope"; ok=1; }
   jq -e '[.item.recorded.check.installs[]?.findings[]? | select(.code == "KGWUI-005") | .compare.reason] == ["scaled-to-zero"]' \

@@ -126,8 +126,8 @@ Alert flags dropped (D-038); the number is kept so later task numbers don't chan
 
 r8, 2026-12-10 (takes the Codex reviews [`reviews/4c.4-design-codex.md`](reviews/4c.4-design-codex.md) to [`-r7`](reviews/4c.4-design-codex-r7.md)). Status: **approved by the owner 2026-12-14 (D-043, O9–O13).** Builds on 4c.5 (branch `duncandoyle/bundleAnalyze`), Snellius `v0.10.0` and kgwbundle `v0.3.0` (local `replace` until its tag, 4c.5 Task 20). The cases for KGWUI-004, 023, 024, the proxy 021, version skew and parity follow Snellius's promotion minors (D-041).
 
-**Prerequisites (4c.5, both pending the owner):**
-- The redaction fix for numbers under a credential-named key (a number is masked only when its own key is credential-like) gates Task 25 and the release (§15.1). Tasks 21–24 and envtest cases without a projected token do not wait on it.
+**Prerequisites (4c.5, both met before Task 25):**
+- The redaction fix O7a (a reviewed list of typed Pod and Deployment paths keeps its value, design §14.5, D-042 note; other numbers stay masked) gates Task 25 and the release (§15.1). Tasks 21–24 and envtest cases without a projected token do not wait on it.
 - The check-report fields of O14 (§15.1): producer `module` and `registry`, and each install's controller Deployment `uid`, written and decoded leniently in 4c.5 Task 19a before the kgwbundle `v0.3.0` tag. They gate the clearance rule's acceptance (Task 23) and the release; Task 21's adapter reads them through kgwbundle and treats a missing value as `unknown`.
 
 Global Constraints above apply, plus:

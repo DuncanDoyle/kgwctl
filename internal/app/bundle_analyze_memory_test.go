@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/metrics"
 	"strings"
@@ -233,6 +234,15 @@ func TestBundleAnalyzeMemory(t *testing.T) {
 		t.Fatalf("offline run did not run: %s", a.Recomputed.Error)
 	}
 	wantBranches(t, a, controllerID, bundleview.BranchDecided, "")
+	// Screening and assembly drop nothing generated: Snellius's notes and the
+	// rejections are writer/clean's, so the measured workload did not shrink.
+	_, clean, _ := analyzeWith(t, conformance(t, "writer/clean"), app.Config{}, app.BundleTestHooks{}, nil)
+	if !reflect.DeepEqual(a.Recomputed.Coverage, clean.Recomputed.Coverage) {
+		t.Errorf("Snellius notes = %+v, want writer/clean's %+v", a.Recomputed.Coverage, clean.Recomputed.Coverage)
+	}
+	if len(a.Recomputed.AdapterRejections) != 0 {
+		t.Errorf("adapter rejections: %+v", a.Recomputed.AdapterRejections)
+	}
 	if peak > analyzeHeapBudget {
 		t.Errorf("peak heap %d MiB, budget %d MiB: report to the owner, do not raise the budget",
 			peak>>20, analyzeHeapBudget>>20)
