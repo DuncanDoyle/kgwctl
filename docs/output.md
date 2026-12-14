@@ -1357,7 +1357,7 @@ The gap rule is conservative: it doesn't try to tell which evidence a failure af
 | `check-report` | `check/check.json` missing, not usable or `incomplete`. |
 | `missing-input` | An input a format 0 bundle lacks. |
 | `replica` | A proxy replica without a usable config dump, or whose listener evidence is incomplete. |
-| `offline` | `subject: run`: the offline run produced no result (`reason` as `recomputed.error`). `subject: selection`: fewer result installs decided every evaluated branch than the capture selected; `count` is the shortfall and `reason` the `could-not-check` reasons Snellius gave on those branches. `subject: adapter-rejections`: the bundle adapter rejected members; `count` says how many. |
+| `offline` | `subject: run`: the offline run produced no result (`reason` as `recomputed.error`). `subject: selection`: fewer result installs decided every evaluated branch than the capture selected; `count` is the shortfall and `reason` the `could-not-check` reasons Snellius gave on those branches, text for people, not a contract. `subject: adapter-rejections`: the bundle adapter rejected members; `count` says how many. |
 
 Each gap has `kind`, and `subject`, `reason` and `count` when they apply.
 

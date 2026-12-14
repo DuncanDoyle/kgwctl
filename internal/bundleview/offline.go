@@ -208,7 +208,8 @@ func selection(b *kgwbundle.Bundle, r *offline.Result) Selection {
 // selectionOf counts the result installs that decided every evaluated branch
 // against the selected installs. Found IDs are shown only when guaranteed.
 func selectionOf(selected []kgwbundle.Install, found []kgwbundle.FoundInstall, guaranteed bool, reason kgwbundle.Reason, r *offline.Result) Selection {
-	s := Selection{Reason: string(reason), Selected: len(selected)}
+	// Installs is [] rather than null when nothing is selected.
+	s := Selection{Installs: []SelectedInstall{}, Reason: string(reason), Selected: len(selected)}
 	for _, in := range selected {
 		si := SelectedInstall{Namespace: in.Namespace, Deployment: in.Deployment, Chosen: in.Chosen}
 		if guaranteed {

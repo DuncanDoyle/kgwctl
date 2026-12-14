@@ -15,6 +15,8 @@ import (
 	"github.com/DuncanDoyle/snellius/pkg/objects"
 	"github.com/DuncanDoyle/snellius/pkg/offline"
 
+	"sigs.k8s.io/yaml"
+
 	"github.com/DuncanDoyle/kgwctl/internal/view"
 )
 
@@ -160,6 +162,37 @@ func TestRecomputedFinding(t *testing.T) {
 	}
 	if string(got.Evidence) != `{"kind":"process","pod":"ctl-abc","waiting":"CrashLoopBackOff"}` {
 		t.Errorf("evidence = %s", got.Evidence)
+	}
+}
+
+// TestSelectionNoneSelected: a run with nothing selected shows an empty
+// installs list, not null, in JSON and YAML.
+func TestSelectionNoneSelected(t *testing.T) {
+	a := New(handMade(t, checkReport), WithRunner(fakeRun()))
+	b, err := json.Marshal(a.Recomputed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"selection":{"installs":[]`) {
+		t.Errorf("JSON selection: %s", b)
+	}
+	y, err := yaml.Marshal(a.Recomputed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(y), "selection:\n  decided: 0\n  installs: []\n") {
+		t.Errorf("YAML selection:\n%s", y)
+	}
+}
+
+// TestRecomputedFindingRedacted: message and detail are redacted as check
+// redacts them.
+func TestRecomputedFindingRedacted(t *testing.T) {
+	f := errorFinding("a.ctl")
+	f.Message, f.Detail = "dial tcp 10.0.0.1:6443: refused", "see https://10.0.0.1:6443/api"
+	got := recomputedFinding(&f)
+	if got.Message != view.Redact(f.Message) || got.Detail != view.Redact(f.Detail) || strings.Contains(got.Message+got.Detail, "10.0.0.1") {
+		t.Errorf("message %q, detail %q", got.Message, got.Detail)
 	}
 }
 

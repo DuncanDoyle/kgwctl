@@ -508,7 +508,8 @@ func TestBundleAnalyzeExit(t *testing.T) {
 				t.Fatal("no gaps list in the envelope")
 			}
 			// These cases pin the §3.3 gaps; an edited archive can add offline gaps (§15.6), pinned in bundleview.
-			gaps := slices.DeleteFunc(e.Item.Coverage.Gaps, func(g gap) bool { return g.Kind == "offline" })
+			all := e.Item.Coverage.Gaps
+			gaps := slices.DeleteFunc(slices.Clone(all), func(g gap) bool { return g.Kind == "offline" })
 			want := tc.gaps
 			if want == nil {
 				want = []gap{}
@@ -516,8 +517,9 @@ func TestBundleAnalyzeExit(t *testing.T) {
 			if !reflect.DeepEqual(gaps, want) {
 				t.Errorf("gaps:\n got %+v\nwant %+v", gaps, want)
 			}
+			// The verdict follows every gap, offline ones included.
 			wantVerdict := "complete"
-			if len(want) > 0 {
+			if len(all) > 0 {
 				wantVerdict = "incomplete"
 			}
 			if e.Item.Coverage.Verdict != wantVerdict {

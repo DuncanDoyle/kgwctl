@@ -183,7 +183,7 @@ func recomputedOf(o Offline) Recomputed {
 // recomputedFinding maps f; its evidence goes through check's projection.
 func recomputedFinding(f *health.Finding) RecomputedFinding {
 	rf := RecomputedFinding{ID: f.ID, Code: f.Code, Slug: f.Slug, Severity: string(f.Severity), Install: f.Install,
-		Resource: f.Resource, Message: f.Message, Detail: f.Detail, Evidence: view.Evidence(f.Facts, view.Redactor{})}
+		Resource: f.Resource, Message: view.Redact(f.Message), Detail: view.Redact(f.Detail), Evidence: view.Evidence(f.Facts, view.Redactor{})}
 	if f.Compare != nil {
 		rf.Compare = &view.Compare{Key: f.Compare.Key, Reason: f.Compare.Reason}
 	}
@@ -242,6 +242,7 @@ func offlineGaps(o Offline) []Gap {
 
 // shortfallReason joins the distinct could-not-check reasons Snellius gave
 // on the evaluated branches, so the cause of a shortfall is visible.
+// Selection is a count, so a competitor's reasons can be among them.
 func shortfallReason(r *offline.Result) string {
 	var reasons []string
 	if r != nil {

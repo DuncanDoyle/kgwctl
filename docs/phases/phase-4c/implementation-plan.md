@@ -165,7 +165,7 @@ Review Focus for 4c.4:
 ### Task 22: View fields, offline gaps, verdict, exit codes
 **Files:** `internal/bundleview/offline.go`, `coverage.go` (gap kind `offline`, verdict), `view.go` (`HasFinding`, `ExitCode`), tests.
 - [ ] `Analysis.Recomputed` and `Analysis.Differences` with the §15.5 fields; recomputed findings mapped from `health.Finding` with `evidence` through the `check` projection (`internal/view/check.go:345-350`, shared, not copied), no next steps; `differences` omitted when not compared, `[]` when compared with none.
-- [ ] Gap kind `offline` with the four subjects of §15.6 (`adapter-rejections` from `Input.Rejections` only; run notes shown in `recomputed.coverage`); the verdict is computed after the offline gaps are added (`coverage.go:281` today finalizes it earlier).
+- [ ] Gap kind `offline` with the three subjects of §15.6, `run`, `selection` and `adapter-rejections` (`adapter-rejections` from `Input.Rejections` only; run notes shown in `recomputed.coverage`); the verdict is computed after the offline gaps are added (`coverage.go:281` today finalizes it earlier).
 - [ ] `notEvaluated`: `offline-checks` when the run did not run; `offline-branches-unsupported` in its place when it ran.
 - [ ] `HasFinding` counts recomputed warning and error findings; a cleared or undecided recorded finding still counts.
 - [ ] `TestExitCodesUnchanged`: for every fixture under `testdata/conformance` (writer, reader, payload), the 4c.4 exit code equals the 4c.3 exit code in a table in the test, except `writer/downstream-collector` (0 → 2, gap `selection`: no decided result).
