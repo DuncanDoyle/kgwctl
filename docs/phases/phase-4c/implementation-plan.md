@@ -122,9 +122,9 @@ Alert flags dropped (D-038); the number is kept so later task numbers don't chan
 - [ ] `hack/live-check.sh bundle-analyze` on kind `kgwctl-live`.
 - [ ] Release `v0.2.0` after CI on the commit is green (O3).
 
-## Sub-phase 4c.4 — Offline recompute (design §15; D-043 proposed, not approved)
+## Sub-phase 4c.4 — Offline recompute (design §15; D-043)
 
-r8, 2026-12-10 (takes the Codex reviews [`reviews/4c.4-design-codex.md`](reviews/4c.4-design-codex.md) to [`-r7`](reviews/4c.4-design-codex-r7.md)). Status: **proposed with D-043, not approved.** Builds on 4c.5 (branch `duncandoyle/bundleAnalyze`), Snellius `v0.10.0` and kgwbundle `v0.3.0` (local `replace` until its tag, 4c.5 Task 20). The cases for KGWUI-004, 023, 024, the proxy 021, version skew and parity follow Snellius's promotion minors (D-041).
+r8, 2026-12-10 (takes the Codex reviews [`reviews/4c.4-design-codex.md`](reviews/4c.4-design-codex.md) to [`-r7`](reviews/4c.4-design-codex-r7.md)). Status: **approved by the owner 2026-12-14 (D-043, O9–O13).** Builds on 4c.5 (branch `duncandoyle/bundleAnalyze`), Snellius `v0.10.0` and kgwbundle `v0.3.0` (local `replace` until its tag, 4c.5 Task 20). The cases for KGWUI-004, 023, 024, the proxy 021, version skew and parity follow Snellius's promotion minors (D-041).
 
 **Prerequisites (4c.5, both pending the owner):**
 - The redaction fix for numbers under a credential-named key (a number is masked only when its own key is credential-like) gates Task 25 and the release (§15.1). Tasks 21–24 and envtest cases without a projected token do not wait on it.

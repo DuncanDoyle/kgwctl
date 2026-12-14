@@ -6,13 +6,13 @@ Base: 7e0ef6f99a783a426e66adcbcf2a044d8f90affc
 Author: claude (Opus 5.5)
 Advisory: none
 Docs: docs/phases/phase-4c/
-Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); O1–O5 decided. 4c.1 and 4c.2 closed 2026-12-01, 4c.3 closed 2026-12-02 (kgwctl `v0.2.0`). 4c.4 waits on the Snellius library minor.
+Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); O1–O5 decided. 4c.1 and 4c.2 closed 2026-12-01, 4c.3 closed 2026-12-02 (kgwctl `v0.2.0`). 4c.4 design (D-043) approved 2026-12-14; Snellius v0.10.0 is out.
 
 ### Queue
 - [x] 4c.1 format module and reader (Tasks 1–4) — phase-4c.1-complete.md; kgwbundle `v0.1.0`
 - [x] 4c.2 bundle additions (Tasks 5–7, 9) — phase-4c.2-complete.md; kgwbundle `v0.2.0`
 - [x] 4c.3 `bundle analyze` (Tasks 10–13) — phase-4c.3-complete.md; kgwctl `v0.2.0`, kgwbundle `v0.2.1`
-- [ ] 4c.4 offline recompute (waits on the Snellius library minor)
+- [ ] 4c.4 offline recompute (Tasks 21–25, D-043 approved 2026-12-14) — after the 4c.5 release step
 - [ ] 4c.5 bundle writer fields (Tasks 14–20, D-042 accepted 2026-12-10; field 5 waits on Snellius `v0.10.0`) ← NEXT
 
 ### Exit gates
