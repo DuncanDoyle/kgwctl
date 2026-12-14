@@ -85,6 +85,16 @@ func TestOfflineRunPanic(t *testing.T) {
 	}
 }
 
+// TestOfflinePanicAfterRun: a panic after Run, in selection, comparison or
+// clearance, is the run gap too.
+func TestOfflinePanicAfterRun(t *testing.T) {
+	b := readConformance(t, "writer/clean")
+	o := newOffline(b, decodeRecorded(b), options{afterRun: func() { panic("after the run") }})
+	if o.Ran || o.Result != nil || o.Compared || o.Differences != nil || !strings.Contains(o.Error, "after the run") {
+		t.Errorf("offline = %+v, want only the run gap", o)
+	}
+}
+
 // TestOfflineStockOptions: the run gets no registry and no pinned install.
 func TestOfflineStockOptions(t *testing.T) {
 	var got offline.Options
@@ -131,6 +141,14 @@ func TestRecordedAdapter(t *testing.T) {
 	// An absent finding takes the legacy match: its key is the subject's.
 	if d := offline.Compare(got[1:2], &offline.Result{}); len(d) != 1 || d[0].Key != key {
 		t.Errorf("Compare(absent) = %+v, want key %s", d, key)
+	}
+	// A state the adapter does not know never takes the legacy match.
+	odd := recordedOf(kgwbundle.CheckReport{Installs: []kgwbundle.CheckInstall{{Findings: []kgwbundle.RecordedFinding{
+		f("future", kgwbundle.CompareState("future"), key, "not-ready"), f("empty", "", "", "")}}}})
+	for _, r := range odd {
+		if r.Key != unusableKey || r.Reason != "" {
+			t.Errorf("state of %s: key %q reason %q, want the unusable token", r.ID, r.Key, r.Reason)
+		}
 	}
 	// A finding without a resource keeps a nil resource.
 	nores := recordedOf(kgwbundle.CheckReport{Installs: []kgwbundle.CheckInstall{{Findings: []kgwbundle.RecordedFinding{{ID: "x"}}}}})

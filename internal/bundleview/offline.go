@@ -55,6 +55,8 @@ type Option func(*options)
 type options struct {
 	ctx context.Context
 	run Runner
+	// afterRun is a test seam, called after a successful run.
+	afterRun func()
 }
 
 // WithContext sets the context of the offline run.
@@ -110,8 +112,13 @@ type Difference struct {
 
 // newOffline runs the offline chain of design §15.2 on b with the stock
 // registry. rec is the recorded report the 4c.3 view decoded.
-func newOffline(b *kgwbundle.Bundle, rec recordedResult, o options) Offline {
-	var out Offline
+// A panic anywhere in it is the run gap: the archive is untrusted.
+func newOffline(b *kgwbundle.Bundle, rec recordedResult, o options) (out Offline) {
+	defer func() {
+		if p := recover(); p != nil {
+			out = Offline{Error: fmt.Sprintf("offline run panicked: %v", p)}
+		}
+	}()
 	if b.Manifest().End.IsZero() {
 		out.Error = ReasonNoCaptureEnd
 		return out
@@ -123,6 +130,9 @@ func newOffline(b *kgwbundle.Bundle, rec recordedResult, o options) Offline {
 		return out
 	}
 	out.Ran, out.Result = true, r
+	if o.afterRun != nil {
+		o.afterRun()
+	}
 	out.Selection = selection(b, r)
 	if rec.reason == "" {
 		out.Compared = true
@@ -132,13 +142,8 @@ func newOffline(b *kgwbundle.Bundle, rec recordedResult, o options) Offline {
 }
 
 // runOffline converts b and runs it with no registry, so Snellius uses its
-// stock one. A panic in either step is an error: the archive is untrusted.
+// stock one. newOffline recovers a panic.
 func runOffline(b *kgwbundle.Bundle, o options) (in offline.Input, r *offline.Result, err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			r, err = nil, fmt.Errorf("offline run panicked: %v", p)
-		}
-	}()
 	if in, err = frombundle.Input(b); err != nil {
 		return in, nil, err
 	}
@@ -168,7 +173,9 @@ func recordedOf(rep kgwbundle.CheckReport) []offline.Recorded {
 			switch f.CompareState {
 			case kgwbundle.ComparePresent:
 				r.Key, r.Reason = f.CompareKey, f.CompareReason
-			case kgwbundle.CompareUnusable:
+			case kgwbundle.CompareAbsent:
+				// No key: Compare takes the legacy match.
+			default:
 				r.Key = unusableKey
 			}
 			out = append(out, r)
@@ -277,10 +284,9 @@ func clearReason(rec *offline.Recorded, rep kgwbundle.CheckReport, assessed func
 }
 
 // stockProducer reports whether p names the stock build: kgwctl's module and
-// the stock registry. It compares whole structs, as the DD-9 hygiene scan
-// forbids reading a field named Module.
+// the stock registry. The DD-9 hygiene scan allows this Module read only.
 func stockProducer(p *kgwbundle.Producer) bool {
-	return p != nil && *p == kgwbundle.Producer{Kgwctl: p.Kgwctl, Snellius: p.Snellius, Module: stockModule, Registry: kgwbundle.RegistryStock}
+	return p != nil && p.Module == stockModule && p.Registry == kgwbundle.RegistryStock
 }
 
 // assessedUID returns a reader of the UID of the archived controller copy
