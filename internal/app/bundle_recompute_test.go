@@ -870,3 +870,93 @@ func TestRecomputeRunFailureCLI(t *testing.T) {
 		}
 	}
 }
+
+// olderCapture is an archive under testdata/offline/writer, written once by
+// a released kgwctl. Each was made by a throwaway test at that tag
+// (v0.1.1, v0.2.0) that ran `kgwctl bundle --skip version` against envtest
+// with the tag's fakes, the build version set to the tag, and the fixture
+// install.yaml plus a controller: controller-down.yaml scaled to 0
+// replicas, or controller.yaml with a projected serviceAccountToken volume
+// in its Pod template.
+func olderCapture(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/offline/writer/" + name + ".tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// TestRecomputeOlderWriters: archives from released writers (design §15.7).
+func TestRecomputeOlderWriters(t *testing.T) {
+	t.Run("v0.2.0 controller scaled to 0", func(t *testing.T) {
+		archive := olderCapture(t, "v0.2.0-controller-down")
+		rep := readCheck(t, archive)
+		f, _ := recordedOf(t, rep, code005)
+		if f.CompareState != kgwbundle.CompareAbsent || rep.Producer == nil || rep.Producer.Kgwctl != "v0.2.0" {
+			t.Fatalf("recorded 005 compare %s, producer %+v; want absent from v0.2.0", f.CompareState, rep.Producer)
+		}
+		code, a, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
+		wantBranches(t, a, controllerID, bundleview.BranchDecided, "")
+		// The legacy match: same severity, a reason it cannot compare.
+		oneDifference(t, a, code005, offline.UndecidedOffline, "")
+		if code != 1 {
+			t.Errorf("exit %d, want 1", code)
+		}
+	})
+
+	t.Run("v0.2.0 projected token", func(t *testing.T) {
+		archive := olderCapture(t, "v0.2.0-projected-token")
+		fileHas(t, bundletest.Extract(t, bytes.NewReader(archive)), "install/kgateway-system/kgateway.yaml", "expirationSeconds: '[redacted]'")
+		code, a, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
+		// Snellius rejects both controller copies, so the result has no install.
+		if len(a.Recomputed.Installs) != 0 || a.Offline().Selection.Decided != 0 {
+			t.Errorf("result installs %+v, selection %+v; want none", a.Recomputed.Installs, a.Offline().Selection)
+		}
+		g, ok := offlineGaps(a)[bundleview.GapSubjectSelection]
+		// Nothing is recorded but infos, so the gap is exit 2 (design §15.6 rule 2).
+		if !ok || g.Count != 1 || code != 2 || a.Recorded.HasFinding() {
+			t.Errorf("exit %d, offline gaps %v; want 2 with a selection gap of 1", code, offlineGaps(a))
+		}
+	})
+
+	t.Run("v0.1.1 controller scaled to 0", func(t *testing.T) {
+		archive := olderCapture(t, "v0.1.1-controller-down")
+		b, err := kgwbundle.Read(bytes.NewReader(archive), kgwbundle.ReadOptions{})
+		if err != nil || b.Manifest().FormatVersion != 0 {
+			t.Fatalf("read: %v; want format 0", err)
+		}
+		f, _ := recordedOf(t, readCheck(t, archive), code005)
+		if f.CompareState != kgwbundle.CompareAbsent {
+			t.Fatalf("recorded 005 compare %s, want absent", f.CompareState)
+		}
+		code, a, _ := analyzeWith(t, archive, app.Config{}, app.BundleTestHooks{}, nil)
+		if !slices.ContainsFunc(a.Coverage.Gaps, func(g bundleview.Gap) bool { return g.Kind == bundleview.GapMissingInput }) {
+			t.Errorf("gaps %+v, want the missing-input gaps kept", a.Coverage.Gaps)
+		}
+		for _, in := range a.Recomputed.Installs {
+			wantBranches(t, a, in.Install, bundleview.BranchCouldNotCheck, "")
+		}
+		if a.Offline().Selection.Decided != 0 {
+			t.Errorf("selection %+v, want no decided install", a.Offline().Selection)
+		}
+		if _, ok := offlineGaps(a)[bundleview.GapSubjectSelection]; !ok {
+			t.Errorf("offline gaps %v, want a selection gap", offlineGaps(a))
+		}
+		oneDifference(t, a, code005, offline.UndecidedOffline, "")
+		if code != 1 {
+			t.Errorf("exit %d, want 1", code)
+		}
+	})
+
+	t.Run("v0.2.x clean", func(t *testing.T) {
+		code, a, _ := analyzeWith(t, conformance(t, "writer/v0.2.x"), app.Config{}, app.BundleTestHooks{}, nil)
+		wantBranches(t, a, controllerID, bundleview.BranchDecided, "")
+		if len(a.Differences) != 0 || len(offlineGaps(a)) != 0 {
+			t.Errorf("differences %+v, offline gaps %v; want neither", a.Differences, offlineGaps(a))
+		}
+		if code != 0 {
+			t.Errorf("exit %d, want 0", code)
+		}
+	})
+}
