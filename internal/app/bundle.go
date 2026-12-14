@@ -26,6 +26,7 @@ import (
 
 	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/collect"
+	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 	"github.com/DuncanDoyle/kgwctl/internal/load"
 	"github.com/DuncanDoyle/kgwctl/internal/proxydump"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
@@ -49,6 +50,10 @@ type bundleTestHooks struct {
 	Scraper collect.Scraper
 	// BeforeOutput runs just before the output is created, as a slow destination would.
 	BeforeOutput func()
+	// OfflineRun replaces offline.Run for bundle analyze.
+	OfflineRun bundleview.Runner
+	// Analyzed receives the analysis bundle analyze built, before it is printed.
+	Analyzed func(bundleview.Analysis)
 }
 
 // collectorDeps are what built-in collectors read beyond Env; zero values
@@ -396,7 +401,7 @@ func newBundleCmd(reg *extension.Registry, registry string, build BuildInfo, ext
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		return &ExitError{Code: 2, Err: fmt.Errorf("%w\nUsage: %s", err, c.UseLine())}
 	})
-	cmd.AddCommand(newBundleAnalyzeCmd())
+	cmd.AddCommand(newBundleAnalyzeCmd(hooks))
 	fs := cmd.Flags()
 	fs.StringVarP(&output, "output", "o", "", "Output file; default kgwctl-bundle-<UTC time>.tar.gz, - for stdout")
 	fs.DurationVar(&since, "since", 24*time.Hour, "Include logs and Events newer than this")

@@ -78,7 +78,9 @@ func newRecorded(b *kgwbundle.Bundle) Recorded { return decodeRecorded(b).r }
 
 // recordedResult is the recorded report and why it is not evidence.
 type recordedResult struct {
-	r      Recorded
+	r Recorded
+	// report is DecodeCheck's result, which the offline adapter flattens.
+	report kgwbundle.CheckReport
 	reason kgwbundle.Reason
 	err    error
 }
@@ -90,17 +92,16 @@ var recordedDecodes atomic.Int64
 // evidence. Coverage uses the same result, so the two never disagree.
 func decodeRecorded(b *kgwbundle.Bundle) recordedResult {
 	recordedDecodes.Add(1)
-	r, reason, err := readRecorded(b)
-	return recordedResult{r, reason, err}
-}
-
-// readRecorded reads the report through kgwbundle's shared validation, so
-// bundle analyze accepts and refuses the same reports as every other reader.
-func readRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
+	// kgwbundle's shared validation: bundle analyze accepts and refuses the same reports as every other reader.
 	rep, ev, reason := kgwbundle.DecodeCheck(b)
 	if reason != "" {
-		return unusable(reason, ev.Err)
+		return recordedResult{r: unusable(reason, ev.Err), reason: reason, err: ev.Err}
 	}
+	return recordedResult{r: readRecorded(rep), report: rep}
+}
+
+// readRecorded is the view of a report DecodeCheck accepted.
+func readRecorded(rep kgwbundle.CheckReport) Recorded {
 	r := Recorded{Usable: true, SchemaVersion: rep.SchemaVersion, Producer: rep.Producer, GeneratedAt: rep.GeneratedAt,
 		Check: rep.Item, Incomplete: rep.Incomplete > 0, incomplete: rep.Incomplete}
 	for _, in := range rep.Installs {
@@ -117,13 +118,13 @@ func readRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
 		r.Counts.Warning += in.Counts.Warning
 		r.Counts.Info += in.Counts.Info
 	}
-	return r, "", nil
+	return r
 }
 
-func unusable(reason kgwbundle.Reason, err error) (Recorded, kgwbundle.Reason, error) {
+func unusable(reason kgwbundle.Reason, err error) Recorded {
 	r := Recorded{Reason: string(reason)}
 	if err != nil {
 		r.Error = err.Error()
 	}
-	return r, reason, err
+	return r
 }

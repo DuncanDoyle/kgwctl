@@ -20,11 +20,19 @@ type Analysis struct {
 	// NotEvaluated names the evidence this version shows but does not decide
 	// from (design §3.3).
 	NotEvaluated []string `json:"notEvaluated"`
+
+	// offline is the offline recompute; not yet part of the envelope.
+	offline Offline
 }
 
 // New builds the analysis of b. It reads only the format metadata that
 // kgwbundle.Read decoded; payload files go through the module's decoders.
-func New(b *kgwbundle.Bundle) Analysis {
+// It also runs Snellius offline on b with the stock registry (design §15.2).
+func New(b *kgwbundle.Bundle, opts ...Option) Analysis {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	// Proxies come first: their listener evidence gaps are coverage gaps.
 	proxies, replicaGaps := newProxies(b)
 	rec := decodeRecorded(b)
@@ -34,8 +42,12 @@ func New(b *kgwbundle.Bundle) Analysis {
 		Recorded:     rec.r,
 		Proxies:      proxies,
 		NotEvaluated: notEvaluated(),
+		offline:      newOffline(b, rec, o),
 	}
 }
+
+// Offline returns the offline recompute of the bundle.
+func (a Analysis) Offline() Offline { return a.offline }
 
 // HasFinding reports whether the evaluated evidence has a finding of
 // severity warning or error: in the recorded report, or a listener with
