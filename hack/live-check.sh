@@ -1230,7 +1230,11 @@ OFFLINE_DECIDED='
 # Reads dir from bundle_analyze (dynamic scope); sets code. Runs left of `||`, so errexit is off:
 # every step is checked explicitly.
 analyze_scaled_to_zero() {
-  local replicas="" ok=0 j="$dir/scaled-to-zero.analyze.json"
+  local replicas="" ok=0 j="$dir/scaled-to-zero.analyze.json" f
+  # A stale result that can't be removed would be read as this run's: fail before touching the controller.
+  for f in "$dir/scaled-to-zero.tar.gz" "$j" "$j.stderr"; do
+    rm -f "$f" && [ ! -e "$f" ] || { log "FAIL scaled-to-zero: cannot remove old $f; not scaling"; return 1; }
+  done
   replicas="$(k -n "$KGW_NS" get deployment kgateway -o jsonpath='{.spec.replicas}')" || replicas=""
   # No known restore value: fail before touching the controller.
   [[ "$replicas" =~ ^[1-9][0-9]*$ ]] ||
@@ -1238,7 +1242,6 @@ analyze_scaled_to_zero() {
   # Armed until the controller is back and Ready; also restores if the script exits early.
   trap 'k -n "$KGW_NS" scale deployment kgateway --replicas='"$replicas"' >/dev/null' EXIT
   log "scenario: controller scaled to 0 (from $replicas)"
-  rm -f "$dir/scaled-to-zero.tar.gz" "$j"
   if ! k -n "$KGW_NS" scale deployment kgateway --replicas=0 >/dev/null; then
     log "FAIL scaled-to-zero: scale to 0"; ok=1
   elif ! k -n "$KGW_NS" wait --for=delete pod -l app.kubernetes.io/name=kgateway --timeout=120s >/dev/null; then
