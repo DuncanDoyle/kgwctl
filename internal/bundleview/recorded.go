@@ -47,10 +47,12 @@ type RecordedInstall struct {
 
 // RecordedFinding is one recorded finding, as written.
 type RecordedFinding struct {
-	Severity string
-	Code     string
-	Resource *RecordedRef
-	Message  string
+	// Install and ID name the finding as a difference's recorded entry does.
+	Install, ID string
+	Severity    string
+	Code        string
+	Resource    *RecordedRef
+	Message     string
 }
 
 // RecordedRef is the object a recorded finding is about.
@@ -107,7 +109,7 @@ func readRecorded(rep kgwbundle.CheckReport) Recorded {
 	for _, in := range rep.Installs {
 		ri := RecordedInstall{Namespace: in.Namespace, Name: in.Name, State: in.State}
 		for _, f := range in.Findings {
-			rf := RecordedFinding{Severity: f.Severity, Code: f.Code, Message: f.Message}
+			rf := RecordedFinding{Install: f.Install, ID: f.ID, Severity: f.Severity, Code: f.Code, Message: f.Message}
 			if f.Resource != nil {
 				rf.Resource = &RecordedRef{Kind: f.Resource.Kind, Namespace: f.Resource.Namespace, Name: f.Resource.Name}
 			}

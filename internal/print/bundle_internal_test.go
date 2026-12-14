@@ -149,3 +149,42 @@ func TestDifferencesText(t *testing.T) {
 		}
 	}
 }
+
+// TestDifferencesTextNoResource: rows without a resource end with the
+// recorded (else recomputed) message, so two of them read apart; the cap
+// line uses the rows' indent.
+func TestDifferencesTextNoResource(t *testing.T) {
+	a := recomputedAnalysis()
+	a.Recomputed.Compared = true
+	a.Recorded = bundleview.Recorded{Usable: true, Installs: []bundleview.RecordedInstall{{Findings: []bundleview.RecordedFinding{
+		{Install: "i", ID: "x", Code: "KGWUI-008", Message: "Could not check xDS rejects"},
+		{Install: "i", ID: "y", Code: "KGWUI-008", Message: "No access to pods\x1b[31m"},
+	}}}}
+	rec := func(id string) *bundleview.DifferenceEntry {
+		return &bundleview.DifferenceEntry{Install: "i", ID: id, Code: "KGWUI-008", Severity: "info", CompareState: bundleview.CompareStateAbsent}
+	}
+	a.Differences = []bundleview.Difference{
+		{Class: "undecided-offline", Recorded: rec("x")},
+		{Class: "undecided-offline", Recorded: rec("y")},
+		{Class: "new-offline", Recomputed: &bundleview.RecomputedFinding{Code: "KGWUI-008", Severity: "info", Message: "Recomputed note"}},
+	}
+	for range 20 {
+		a.Differences = append(a.Differences, bundleview.Difference{Class: "undecided-offline", Recorded: rec("x")})
+	}
+	b := &strings.Builder{}
+	writeDifferences(b, a)
+	got := b.String()
+	for _, want := range []string{
+		`compare absent  "Could not check xDS rejects"` + "\n",
+		`compare absent  "No access to pods[31m"` + "\n",
+		`recomputed info  "Recomputed note"` + "\n",
+		"\n  ... and 3 more; -o json lists all\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "\x1b") {
+		t.Errorf("control character not cleaned:\n%q", got)
+	}
+}

@@ -191,7 +191,7 @@ func writeCoverage(b *strings.Builder, c bundleview.Coverage) {
 		rows = append(rows, row)
 	}
 	table(b, "    ", rows)
-	more(b, len(c.Items))
+	more(b, "    ", len(c.Items))
 
 	if len(c.Unlisted) > 0 {
 		fmt.Fprintf(b, "  Unlisted members (not evidence): %d\n", len(c.Unlisted))
@@ -201,7 +201,7 @@ func writeCoverage(b *strings.Builder, c bundleview.Coverage) {
 			}
 			b.WriteString("    " + clean(u) + "\n")
 		}
-		more(b, len(c.Unlisted))
+		more(b, "    ", len(c.Unlisted))
 	}
 
 	if len(c.Collectors) == 0 {
@@ -311,7 +311,7 @@ func writeFacts(b *strings.Builder, c bundleview.Coverage) {
 			rows = append(rows, []string{clean(l.ID), clean(l.Resource), domain, status, clean(l.Reason)})
 		}
 		table(b, "    ", rows)
-		more(b, len(c.Lists))
+		more(b, "    ", len(c.Lists))
 	}
 	fmt.Fprintf(b, "  Unknown facts (not gaps): %s\n", countOrNone(len(c.UnknownFacts)))
 	var rows [][]string
@@ -336,10 +336,10 @@ func countOrNone(n int) string {
 	return strconv.Itoa(n)
 }
 
-// more notes the rows a capped list leaves out.
-func more(b *strings.Builder, n int) {
+// more notes the rows a capped list leaves out, at the list's indent.
+func more(b *strings.Builder, indent string, n int) {
 	if n > maxListed {
-		fmt.Fprintf(b, "    ... and %d more; -o json lists all\n", n-maxListed)
+		fmt.Fprintf(b, "%s... and %d more; -o json lists all\n", indent, n-maxListed)
 	}
 }
 
@@ -529,7 +529,7 @@ func writeRecomputed(b *strings.Builder, r bundleview.Recomputed) {
 		}
 		fmt.Fprintf(b, "    %s (%d)\n", reason, counts[reason])
 	}
-	more(b, len(reasons))
+	more(b, "    ", len(reasons))
 	fmt.Fprintf(b, "  Adapter rejections: %s\n", countOrNone(len(r.AdapterRejections)))
 }
 
@@ -606,36 +606,47 @@ func writeDifferences(b *strings.Builder, a bundleview.Analysis) {
 		b.WriteString("  None: the recorded and recomputed findings agree.\n")
 		return
 	}
+	// Recorded messages by install and finding ID, to tell resource-less rows apart.
+	messages := map[[2]string]string{}
+	for _, in := range a.Recorded.Installs {
+		for _, f := range in.Findings {
+			messages[[2]string{f.Install, f.ID}] = f.Message
+		}
+	}
 	var rows [][]string
 	for i, d := range a.Differences {
 		if i == maxListed {
 			break
 		}
-		code, res, recSev, recompSev := "", "", "none", "none"
+		code, res, recSev, recompSev, msg := "", "", "none", "none", ""
 		var notes []string
 		if d.Reason != "" {
 			notes = append(notes, clean(d.Reason))
 		}
 		if rc := d.Recomputed; rc != nil {
-			code, res, recompSev = clean(rc.Code), refText(rc.Resource), clean(rc.Severity)
+			code, res, recompSev, msg = clean(rc.Code), refText(rc.Resource), clean(rc.Severity), rc.Message
 		}
 		if rd := d.Recorded; rd != nil {
 			code, recSev = clean(rd.Code), clean(rd.Severity)
 			if rd.Resource != nil {
 				res = refText(rd.Resource)
 			}
-			if rd.CompareState != "present" {
+			if rd.CompareState != bundleview.CompareStatePresent {
 				notes = append(notes, "compare "+clean(rd.CompareState))
 			}
+			msg = firstNonEmpty(messages[[2]string{rd.Install, rd.ID}], msg)
 		}
 		row := []string{clean(d.Class), code, firstNonEmpty(res, "-"), "recorded " + recSev, "recomputed " + recompSev}
 		if len(notes) > 0 {
 			row = append(row, strings.Join(notes, "; "))
 		}
+		if res == "" && msg != "" {
+			row = append(row, `"`+clean(msg)+`"`)
+		}
 		rows = append(rows, row)
 	}
 	table(b, "  ", rows)
-	more(b, len(a.Differences))
+	more(b, "  ", len(a.Differences))
 }
 
 // refText words a finding's resource as "Kind namespace/name"; "" for none.

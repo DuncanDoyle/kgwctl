@@ -135,8 +135,8 @@ DIFFERENCES (18)
   undecided-offline  KGWUI-019  Gateway live/web                     recorded warning  recomputed none   compare absent
   undecided-offline  KGWUI-019  Gateway kgwctl-proxy/proxy           recorded warning  recomputed none   compare absent
   undecided-offline  KGWUI-003  HTTPRoute live/orphan                recorded info     recomputed none   compare absent
-  undecided-offline  KGWUI-008  -                                    recorded info     recomputed none   compare absent
-  undecided-offline  KGWUI-008  -                                    recorded info     recomputed none   compare absent
+  undecided-offline  KGWUI-008  -                                    recorded info     recomputed none   compare absent  "Could not check xDS rejects"
+  undecided-offline  KGWUI-008  -                                    recorded info     recomputed none   compare absent  "Could not verify scope against the controller"
 
 NOT EVALUATED BY THIS VERSION
   offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)

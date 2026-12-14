@@ -33,9 +33,9 @@ const (
 
 // Compare states of a recorded entry in a difference.
 const (
-	compareStatePresent  = "present"
-	compareStateAbsent   = "absent"
-	compareStateUnusable = "unusable"
+	CompareStatePresent  = "present"
+	CompareStateAbsent   = "absent"
+	CompareStateUnusable = "unusable"
 )
 
 // Recomputed is the offline recompute as the envelope shows it (design
@@ -208,12 +208,12 @@ func differencesOf(o Offline) []Difference {
 func differenceOf(d OfflineDifference) Difference {
 	out := Difference{Class: string(d.Class), Reason: d.Reason, Key: d.Key}
 	if rec := d.Recorded; rec != nil {
-		state := compareStatePresent
+		state := CompareStatePresent
 		switch rec.Key {
 		case "":
-			state = compareStateAbsent
+			state = CompareStateAbsent
 		case unusableKey:
-			state = compareStateUnusable
+			state = CompareStateUnusable
 		}
 		out.Recorded = &DifferenceEntry{Install: rec.Install, ID: rec.ID, Code: rec.Code, Severity: string(rec.Severity),
 			Resource: rec.Resource, CompareState: state}

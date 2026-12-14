@@ -98,8 +98,8 @@ func TestRecordedInstalls(t *testing.T) {
 		`{"id":"b","code":"KGWUI-002","severity":"info","message":"m2"}]}]}`)
 	r := newRecorded(withCheck(t, rep))
 	want := []RecordedInstall{{Namespace: "ns", Name: "kgw", State: "degraded", Findings: []RecordedFinding{
-		{Severity: "error", Code: "KGWUI-001", Resource: &RecordedRef{Kind: "HTTPRoute", Namespace: "default", Name: "r"}, Message: "m1"},
-		{Severity: "info", Code: "KGWUI-002", Message: "m2"},
+		{Install: "ns.kgw", ID: "a", Severity: "error", Code: "KGWUI-001", Resource: &RecordedRef{Kind: "HTTPRoute", Namespace: "default", Name: "r"}, Message: "m1"},
+		{Install: "ns.kgw", ID: "b", Severity: "info", Code: "KGWUI-002", Message: "m2"},
 	}}}
 	if !r.Usable || !reflect.DeepEqual(r.Installs, want) {
 		t.Fatalf("installs = %+v, want %+v (%s)", r.Installs, want, r.Error)
