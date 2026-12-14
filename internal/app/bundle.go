@@ -54,6 +54,22 @@ type bundleTestHooks struct {
 	OfflineRun bundleview.Runner
 	// Analyzed receives the analysis bundle analyze built, before it is printed.
 	Analyzed func(bundleview.Analysis)
+	// Workers is the collector pool size passed to ib.RunOptions; 0 is the default.
+	Workers int
+	// BeforeCollector runs with a collector's name just before that collector starts.
+	BeforeCollector func(name string)
+}
+
+// hookedCollector runs before, with the collector's name, ahead of Collect.
+type hookedCollector struct {
+	pb.Collector
+	before func(name string)
+}
+
+// Collect implements pb.Collector.
+func (c hookedCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) error {
+	c.before(c.Name())
+	return c.Collector.Collect(ctx, env, s)
 }
 
 // collectorDeps are what built-in collectors read beyond Env; zero values
@@ -368,7 +384,12 @@ func newBundleCmd(reg *extension.Registry, registry string, build BuildInfo, ext
 			noInstall := res != nil && installsAbsent(res, loadLate)
 			cs = append(builtinCollectors(reg, build, collectorDeps{f: f, registry: registry, rc: grc, res: res, dialer: dialer, logs: logs, scrape: scrape,
 				noEndpoints: noEndpoints, noInstall: noInstall}, hooks), extra...)
-			ro := ib.RunOptions{Skip: skipSet, Deadline: deadline}
+			if hooks.BeforeCollector != nil {
+				for i := range cs {
+					cs[i] = hookedCollector{cs[i], hooks.BeforeCollector}
+				}
+			}
+			ro := ib.RunOptions{Skip: skipSet, Deadline: deadline, Workers: hooks.Workers}
 			if noInstall {
 				ro.NoInstall = noInstallCollectors
 			}

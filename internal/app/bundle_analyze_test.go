@@ -50,7 +50,13 @@ type manifestEdit func(m map[string]any, members map[string][]byte)
 // every ok item whose member exists is set to the member's length.
 func repack(t *testing.T, rel string, edit manifestEdit) []byte {
 	t.Helper()
-	zr, err := gzip.NewReader(bytes.NewReader(conformance(t, rel)))
+	return repackArchive(t, conformance(t, rel), edit)
+}
+
+// repackArchive is repack on the archive bytes.
+func repackArchive(t *testing.T, archive []byte, edit manifestEdit) []byte {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		t.Fatal(err)
 	}
