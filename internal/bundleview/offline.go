@@ -14,7 +14,10 @@ import (
 )
 
 // Branch names one branch of one check, as offline.BranchOutcome does.
-type Branch struct{ Check, Branch string }
+type Branch struct {
+	Check  string `json:"check"`
+	Branch string `json:"branch"`
+}
 
 // EvaluatedBranches are the offline branches this version evaluates (design
 // §15.4): KGWUI-005 and the controller case of KGWUI-021. Review the list on
@@ -57,7 +60,12 @@ type options struct {
 	run Runner
 	// afterRun is a test seam, called after a successful run.
 	afterRun func()
+	// input is a test seam that edits the adapter's input before the run.
+	input func(*offline.Input)
 }
+
+// withInput edits the adapter's input before the run; tests only.
+func withInput(f func(*offline.Input)) Option { return func(o *options) { o.input = f } }
 
 // WithContext sets the context of the offline run.
 func WithContext(ctx context.Context) Option { return func(o *options) { o.ctx = ctx } }
@@ -79,33 +87,37 @@ type Offline struct {
 	Selection  Selection
 	// Compared is true when the recorded report was usable and compared.
 	Compared    bool
-	Differences []Difference
+	Differences []OfflineDifference
 }
 
 // Selection is the capture's selected installs and how many results decided
 // both evaluated branches (design §15.3). No result install is labelled.
 type Selection struct {
 	// Installs are the manifest's selected installs, as captured.
-	Installs []SelectedInstall
+	Installs []SelectedInstall `json:"installs"`
 	// Reason is why the install detection facts are not usable, once for
 	// the whole selection; "" when they are.
-	Reason string
+	Reason string `json:"reason,omitempty"`
 	// Selected counts Installs; Decided the result installs that decided
 	// every evaluated branch; Shortfall is Selected less Decided, at least 0.
-	Selected, Decided, Shortfall int
+	Selected  int `json:"selected"`
+	Decided   int `json:"decided"`
+	Shortfall int `json:"shortfall"`
 }
 
 // SelectedInstall is one selected install and its Found ID.
 type SelectedInstall struct {
-	Namespace, Deployment, Chosen string
+	Namespace  string `json:"namespace"`
+	Deployment string `json:"deployment"`
+	Chosen     string `json:"chosen,omitempty"`
 	// Found is the detection's install ID on a bundle with the
 	// install-detection guarantee; "" otherwise.
-	Found string
+	Found string `json:"found,omitempty"`
 }
 
-// Difference is a Snellius difference and, for a cleared finding kgwctl
-// shows as undecided-offline, why (design §15.2 step 4).
-type Difference struct {
+// OfflineDifference is a Snellius difference and, for a cleared finding
+// kgwctl shows as undecided-offline, why (design §15.2 step 4).
+type OfflineDifference struct {
 	offline.Difference
 	Reason string
 }
@@ -146,6 +158,9 @@ func newOffline(b *kgwbundle.Bundle, rec recordedResult, o options) (out Offline
 func runOffline(b *kgwbundle.Bundle, o options) (in offline.Input, r *offline.Result, err error) {
 	if in, err = frombundle.Input(b); err != nil {
 		return in, nil, err
+	}
+	if o.input != nil {
+		o.input(&in)
 	}
 	ctx, run := o.ctx, o.run
 	if ctx == nil {
@@ -245,10 +260,10 @@ func decidedAll(in offline.InstallResult) bool {
 // controller object (design §15.2 step 4); any other cleared finding becomes
 // undecided-offline with a reason. assessed returns the archived controller
 // copy's UID, or "". Every other class stays as Snellius gives it.
-func clearance(diffs []offline.Difference, rep kgwbundle.CheckReport, assessed func(namespace, name string) string) []Difference {
-	out := make([]Difference, 0, len(diffs))
+func clearance(diffs []offline.Difference, rep kgwbundle.CheckReport, assessed func(namespace, name string) string) []OfflineDifference {
+	out := make([]OfflineDifference, 0, len(diffs))
 	for _, d := range diffs {
-		nd := Difference{Difference: d}
+		nd := OfflineDifference{Difference: d}
 		if d.Class == offline.ClearedOffline {
 			if nd.Reason = clearReason(d.Recorded, rep, assessed); nd.Reason != "" {
 				nd.Class = offline.UndecidedOffline

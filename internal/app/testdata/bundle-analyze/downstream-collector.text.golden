@@ -9,8 +9,10 @@ BUNDLE
   Workload namespaces:   default, kgateway-system
   Outside the -n bound:  none
 
-COVERAGE: complete
-  No gaps.
+COVERAGE: incomplete, 2 gaps
+  Gaps:
+    offline selection           controller Deployment not identified in the capture (1)
+    offline adapter-rejections  rejected (2)
   Items not used as evidence: none
   Collectors:
     resources           ok
@@ -64,7 +66,7 @@ PROXIES (1)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
 NOT EVALUATED BY THIS VERSION
-  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
-No findings; coverage complete.
+No findings; coverage incomplete (2 gaps).

@@ -68,8 +68,8 @@ func TestOfflineRunError(t *testing.T) {
 	if o.Ran || o.Result != nil || !strings.Contains(o.Error, "engine refused") || o.Compared {
 		t.Errorf("offline = %+v, want the run gap with the error", o)
 	}
-	// The 4c.3 sections stay.
-	if !a.Recorded.Usable || a.ExitCode() != 0 {
+	// The 4c.3 sections stay; the run gap alone exits 2.
+	if !a.Recorded.Usable || a.ExitCode() != 2 {
 		t.Errorf("recorded usable = %v, exit = %d", a.Recorded.Usable, a.ExitCode())
 	}
 }

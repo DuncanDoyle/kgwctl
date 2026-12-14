@@ -526,7 +526,7 @@ func TestCoverageJSON(t *testing.T) {
 			t.Errorf("%s = %s, want %s", k, got, want)
 		}
 	}
-	if want := []string{"offline-checks", "logs", "stats", "metrics", "proxy-admin"}; !reflect.DeepEqual(cov.NotEvaluated, want) {
+	if want := []string{"offline-branches-unsupported", "logs", "stats", "metrics", "proxy-admin"}; !reflect.DeepEqual(cov.NotEvaluated, want) {
 		t.Errorf("notEvaluated = %v, want %v", cov.NotEvaluated, want)
 	}
 }

@@ -9,10 +9,11 @@ BUNDLE
   Workload namespaces:   default, kgateway-system
   Outside the -n bound:  none
 
-COVERAGE: incomplete, 2 gaps
+COVERAGE: incomplete, 3 gaps
   Gaps:
     unusable                               not evidence (4)
     replica kgateway-system/http-replaced  identity not verified
+    offline adapter-rejections             rejected (4)
   Items not used as evidence: 4
     proxies/kgateway-system/http-replaced/certs.json        ok  identity not verified
     proxies/kgateway-system/http-replaced/clusters.txt      ok  identity not verified
@@ -67,7 +68,7 @@ PROXIES (1)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
 NOT EVALUATED BY THIS VERSION
-  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
-No findings; coverage incomplete (2 gaps).
+No findings; coverage incomplete (3 gaps).

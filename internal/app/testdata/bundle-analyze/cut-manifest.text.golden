@@ -9,11 +9,13 @@ BUNDLE
   Workload namespaces:   default, kgateway-system
   Outside the -n bound:  none
 
-COVERAGE: incomplete, 3 gaps
+COVERAGE: incomplete, 5 gaps
   Gaps:
-    records                status not ok (4096)
-    collector error-items  partial
-    manifest items         cut (4)
+    records                     status not ok (4096)
+    collector error-items       partial
+    manifest items              cut (4)
+    offline selection           controller Deployment not identified in the capture (1)
+    offline adapter-rejections  rejected (2)
   Items not used as evidence: 4096
     x/item-00000.txt  failed  failed
     x/item-00001.txt  failed  failed
@@ -88,7 +90,7 @@ PROXIES (1)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
 NOT EVALUATED BY THIS VERSION
-  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
-No findings; coverage incomplete (3 gaps).
+No findings; coverage incomplete (5 gaps).

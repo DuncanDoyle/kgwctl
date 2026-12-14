@@ -70,7 +70,7 @@ PROXIES (1)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
 NOT EVALUATED BY THIS VERSION
-  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
-1 recorded finding; coverage incomplete (4 gaps).
+1 recorded finding, 1 recomputed finding; coverage incomplete (4 gaps).

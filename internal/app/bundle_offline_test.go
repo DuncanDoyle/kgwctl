@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -203,9 +204,11 @@ func TestOfflineStockRegistry(t *testing.T) {
 		if s := o.Selection; s.Selected != 1 || s.Decided != 0 || s.Shortfall != 1 {
 			t.Errorf("selection = %+v, want one selected install and a shortfall of 1", s)
 		}
-		// The shortfall is not a coverage gap yet (plan Task 22), so the 4c.3 exit stands.
-		if code != 0 {
-			t.Errorf("exit %d, want 0; stderr %q", code, stderr)
+		// The shortfall is the selection gap, so nothing else found exits 2 (design §15.6).
+		if code != 2 || !slices.ContainsFunc(a.Coverage.Gaps, func(g bundleview.Gap) bool {
+			return g.Kind == bundleview.GapOffline && g.Subject == bundleview.GapSubjectSelection && g.Count == 1
+		}) {
+			t.Errorf("exit %d, gaps %+v; want 2 with a selection gap; stderr %q", code, a.Coverage.Gaps, stderr)
 		}
 	})
 }
@@ -226,9 +229,13 @@ func TestOfflineRunHook(t *testing.T) {
 		}, "boom"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, a, _ := analyzeWith(t, conformance(t, "writer/clean"), app.Config{}, app.BundleTestHooks{OfflineRun: tc.run}, nil)
+			code, a, _ := analyzeWith(t, conformance(t, "writer/clean"), app.Config{}, app.BundleTestHooks{OfflineRun: tc.run}, nil)
 			if o := a.Offline(); o.Ran || !strings.Contains(o.Error, tc.want) {
 				t.Errorf("offline = ran %v, error %q; want the run gap with %q", o.Ran, o.Error, tc.want)
+			}
+			// The run gap alone exits 2.
+			if code != 2 || a.Recomputed.Ran {
+				t.Errorf("exit %d, recomputed.ran %v; want 2 and false", code, a.Recomputed.Ran)
 			}
 		})
 	}

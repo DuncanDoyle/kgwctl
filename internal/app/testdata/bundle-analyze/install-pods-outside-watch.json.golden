@@ -464,11 +464,390 @@
       }
     ],
     "notEvaluated": [
-      "offline-checks",
+      "offline-branches-unsupported",
       "logs",
       "stats",
       "metrics",
       "proxy-admin"
-    ]
+    ],
+    "recomputed": {
+      "ran": true,
+      "snellius": "v0.10.0",
+      "now": "2026-01-02T03:04:05Z",
+      "convergence": "unknown",
+      "evaluated": [
+        {
+          "check": "controller pods",
+          "branch": "not-ready"
+        },
+        {
+          "check": "stuck rollouts",
+          "branch": "controller"
+        }
+      ],
+      "installs": [
+        {
+          "install": "kgateway-system.kgateway",
+          "state": "unknown",
+          "findings": [],
+          "branches": [
+            {
+              "check": "cluster access",
+              "branch": "access",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "served kinds",
+              "branch": "served",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "controller scope",
+              "branch": "scope",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "controller pods",
+              "branch": "not-ready",
+              "codes": [
+                "KGWUI-005"
+              ],
+              "state": "decided"
+            },
+            {
+              "check": "resource status",
+              "branch": "status",
+              "codes": [
+                "KGWUI-002",
+                "KGWUI-003",
+                "KGWUI-013",
+                "KGWUI-014",
+                "KGWUI-015",
+                "KGWUI-017"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "resource status",
+              "branch": "status-target",
+              "codes": [
+                "KGWUI-016"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "resource status",
+              "branch": "declared",
+              "codes": [
+                "KGWUI-011"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "resource status",
+              "branch": "computed-trigger",
+              "codes": [
+                "KGWUI-011"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "resource status",
+              "branch": "policy-target",
+              "codes": [
+                "KGWUI-016",
+                "KGWUI-012"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "gateway proxies",
+              "branch": "proxy",
+              "codes": [
+                "KGWUI-006"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "gateway proxies",
+              "branch": "self-managed",
+              "codes": [
+                "KGWUI-010"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "xDS rejects",
+              "branch": "gauge",
+              "codes": [
+                "KGWUI-001"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "xDS rejects",
+              "branch": "growth",
+              "codes": [
+                "KGWUI-001"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "xDS rejects",
+              "branch": "restart-hold",
+              "codes": [
+                "KGWUI-001"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "xDS rejects",
+              "branch": "unavailable",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "watched namespaces",
+              "branch": "unwatched",
+              "codes": [
+                "KGWUI-004"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "gateway ownership",
+              "branch": "ambiguous",
+              "codes": [
+                "KGWUI-009"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "scope matches controller",
+              "branch": "mismatch",
+              "codes": [
+                "KGWUI-007"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "scope matches controller",
+              "branch": "unavailable",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "backend status",
+              "branch": "backend",
+              "codes": [
+                "KGWUI-002"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "process restarts",
+              "branch": "restarts",
+              "codes": [
+                "KGWUI-019"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "probe failures",
+              "branch": "probes",
+              "codes": [
+                "KGWUI-020"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "stuck rollouts",
+              "branch": "controller",
+              "codes": [
+                "KGWUI-021"
+              ],
+              "state": "decided"
+            },
+            {
+              "check": "stuck rollouts",
+              "branch": "proxy",
+              "codes": [
+                "KGWUI-021"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "version skew",
+              "branch": "skew",
+              "codes": [
+                "KGWUI-022"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "proxy config warming",
+              "branch": "warming",
+              "codes": [
+                "KGWUI-025"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "proxy connection",
+              "branch": "disconnected",
+              "codes": [
+                "KGWUI-026"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "computed views",
+              "branch": "computed",
+              "codes": [
+                "KGWUI-012"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "status progress",
+              "branch": "progress",
+              "codes": [
+                "KGWUI-018"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "backend endpoints",
+              "branch": "endpoints",
+              "codes": [
+                "KGWUI-023"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "withheld config",
+              "branch": "withheld",
+              "codes": [
+                "KGWUI-024"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "withheld config",
+              "branch": "released",
+              "codes": [
+                "KGWUI-024"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            }
+          ]
+        }
+      ],
+      "selection": {
+        "installs": [
+          {
+            "namespace": "kgateway-system",
+            "deployment": "kgateway",
+            "chosen": "flag",
+            "found": "kgateway-system.kgateway"
+          }
+        ],
+        "selected": 1,
+        "decided": 1,
+        "shortfall": 0
+      },
+      "coverage": [
+        {
+          "input": "cluster/version.json",
+          "reason": "not evaluated yet"
+        },
+        {
+          "input": "proxies/",
+          "reason": "not evaluated yet"
+        },
+        {
+          "input": "check/",
+          "reason": "not evaluated yet"
+        },
+        {
+          "input": "controller/",
+          "reason": "not evaluated yet"
+        },
+        {
+          "input": "cluster/crds.json",
+          "reason": "usable, no annotation clipped; completeness not evaluated in this release"
+        },
+        {
+          "input": "resources/gateway.networking.k8s.io/Gateway",
+          "reason": "not-collected: completeness not evaluated in this release"
+        },
+        {
+          "input": "resources/gateway.networking.k8s.io/GatewayClass",
+          "reason": "not-collected: completeness not evaluated in this release"
+        },
+        {
+          "input": "resources/gateway.networking.k8s.io/HTTPRoute",
+          "reason": "not-collected: completeness not evaluated in this release"
+        },
+        {
+          "input": "workloads/default/events.yaml",
+          "reason": "filtered: Events before the capture window left out"
+        },
+        {
+          "input": "workloads/kgateway-system/events.yaml",
+          "reason": "filtered: Events before the capture window left out"
+        },
+        {
+          "input": "proxies",
+          "reason": "not-collected: completeness not evaluated in this release"
+        }
+      ],
+      "adapterRejections": [],
+      "compared": true
+    },
+    "differences": []
   }
 }

@@ -45,6 +45,9 @@ const (
 	// GapReplica is an inventoried proxy replica without complete listener
 	// evidence (design §6.4).
 	GapReplica GapKind = "replica"
+	// GapOffline is an offline recompute gap (design §15.6); Subject is
+	// GapSubjectRun, GapSubjectSelection or GapSubjectAdapterRejections.
+	GapOffline GapKind = "offline"
 )
 
 // Gap reasons this package writes; module reasons and statuses pass through.
@@ -221,11 +224,21 @@ type Metadata struct {
 // of design §3.3. replicaGaps are the replica listener evidence gaps, which
 // the proxies section decides; they are appended last.
 func newCoverage(b *kgwbundle.Bundle, replicaGaps []Gap) Coverage {
-	return newCoverageFrom(b, replicaGaps, decodeRecorded(b))
+	c := newCoverageFrom(b, replicaGaps, decodeRecorded(b))
+	c.finish()
+	return c
+}
+
+// finish sets the verdict from the gaps; call it once every gap is in.
+func (c *Coverage) finish() {
+	c.Verdict = VerdictComplete
+	if len(c.Gaps) > 0 {
+		c.Verdict = VerdictIncomplete
+	}
 }
 
 // newCoverageFrom is newCoverage with the recorded report already decoded,
-// so an analysis decodes it once.
+// so an analysis decodes it once. It leaves the verdict to finish.
 func newCoverageFrom(b *kgwbundle.Bundle, replicaGaps []Gap, rec recordedResult) Coverage {
 	m := b.Manifest()
 	c := Coverage{
@@ -280,10 +293,6 @@ func newCoverageFrom(b *kgwbundle.Bundle, replicaGaps []Gap, rec recordedResult)
 	}
 	// Writer facts are shown only; they never decide the verdict (design §14.2).
 	c.Lists, c.UnknownFacts = listCoverage(b), unknownFacts(b)
-	c.Verdict = VerdictComplete
-	if len(c.Gaps) > 0 {
-		c.Verdict = VerdictIncomplete
-	}
 	return c
 }
 
@@ -488,6 +497,12 @@ func evidence(b *kgwbundle.Bundle, r kgwbundle.Record, rec recordedResult) (kgwb
 // everything outside the manifest, the check report and the listeners.
 // "proxy-admin" is the admin output outside the dump's listeners section:
 // server_info, certs, clusters and the other config dump sections.
-func notEvaluated() []string {
-	return []string{"offline-checks", "logs", "stats", "metrics", "proxy-admin"}
+// Once the offline run ran, "offline-branches-unsupported" (the branches
+// outside Recomputed.Evaluated) replaces "offline-checks".
+func notEvaluated(ran bool) []string {
+	offline := "offline-checks"
+	if ran {
+		offline = "offline-branches-unsupported"
+	}
+	return []string{offline, "logs", "stats", "metrics", "proxy-admin"}
 }

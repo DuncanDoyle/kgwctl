@@ -486,6 +486,9 @@ func analysisSummary(a bundleview.Analysis) string {
 	if recorded > 0 {
 		parts = append(parts, fmt.Sprintf("%d recorded %s", recorded, plural(recorded, "finding", "findings")))
 	}
+	if n := a.Recomputed.FindingCount(); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d recomputed %s", n, plural(n, "finding", "findings")))
+	}
 	if listeners > 0 {
 		parts = append(parts, fmt.Sprintf("%d %s with Envoy errors", listeners, plural(listeners, "listener", "listeners")))
 	}

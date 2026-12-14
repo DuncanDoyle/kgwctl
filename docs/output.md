@@ -1214,8 +1214,8 @@ A CRD has `name`, `servedVersions` (string[], in the CRD's order), and `bundleVe
 Exit codes, first match wins:
 
 1. `2`: the archive can't be read.
-2. `1`: a recorded finding of severity `warning` or `error`, or a listener with Envoy error details (`status: rejected`, or any status with `error`). Info findings don't count.
-3. `2`: `coverage.verdict` is `incomplete`.
+2. `1`: a recorded finding of severity `warning` or `error`, a recomputed finding of severity `warning` or `error` in any install of `recomputed`, or a listener with Envoy error details (`status: rejected`, or any status with `error`). Info findings don't count. A recorded finding that the offline run clears, or leaves undecided, still counts.
+3. `2`: `coverage.verdict` is `incomplete`, offline gaps included.
 4. `0`: otherwise.
 
 ### BundleAnalysis
@@ -1226,9 +1226,52 @@ Exit codes, first match wins:
 | `coverage` | Coverage | What the bundle holds and lacks, and the verdict. Always present. |
 | `recorded` | Recorded | The check report saved at capture. Always present. |
 | `proxies` | AnalysisProxy[] | The inventoried proxy replicas, in manifest order. Always present, `[]` when none. |
-| `notEvaluated` | string[] | Evidence this version shows but never decides from: `offline-checks`, `logs`, `stats`, `metrics`, `proxy-admin` (Envoy admin output outside the config dump's listeners section). |
+| `notEvaluated` | string[] | Evidence this version shows but never decides from: `offline-checks` (while the offline run did not run) or `offline-branches-unsupported` (once it ran: the offline branches outside `recomputed.evaluated`), `logs`, `stats`, `metrics`, `proxy-admin` (Envoy admin output outside the config dump's listeners section). |
+| `recomputed` | Recomputed | The offline recompute of the archive on Snellius's stock checks. Always present. |
+| `differences` | Difference[] | The recorded and recomputed findings that are not the same in both. Absent when the comparison is skipped (no usable recorded report, or the run did not run); `[]` when it runs and nothing differs. |
 
-Recorded findings stay in `recorded.check`. They are never merged with findings this command derives.
+Recorded findings stay in `recorded.check` and recomputed ones in `recomputed`. The two lists are never merged.
+
+### Recomputed
+
+The offline run reads only the archive, with Snellius's stock registry. Only the branches in `evaluated` decide coverage; every other branch reads `could-not-check` in this release and is shown, not a gap.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ran` | boolean | Whether the run produced a result. |
+| `error` | string | Why it did not run: `no capture end`, the run's error, or `offline run panicked: …`. |
+| `snellius` | string | The Snellius version that computed the result. Absent when the run did not run. |
+| `now` | string | The run's clock: the capture end, RFC3339. Absent when the run did not run. |
+| `convergence` | string | Always `unknown`. Absent when the run did not run. |
+| `evaluated` | object[] | `check` and `branch` of the branches this version evaluates: `controller pods`/`not-ready` and `stuck rollouts`/`controller`. |
+| `installs` | RecomputedInstall[] | The result's installs. Always present, `[]` when none. |
+| `selection` | object | The capture's selected installs and how many results decided them: `installs` (`namespace`, `deployment`, `chosen`, and `found`, the detected install ID, on a bundle that guarantees install detection), `reason` (why the detection facts are not usable, once for the whole selection), `selected`, `decided` (result installs that decided every evaluated branch) and `shortfall`. Absent when the run did not run. No result install is labelled selected. |
+| `coverage` | object[] | Snellius's notes on the input it could not use: `input` and `reason`. Always present. Shown, not gaps. |
+| `adapterRejections` | object[] | Members the bundle adapter rejected: `source` and `reason`. Always present. Any is an `offline` gap. |
+| `compared` | boolean | Whether the recorded report was usable and compared. |
+
+### RecomputedInstall
+
+| Field | Type | Meaning |
+|---|---|---|
+| `install` | string | The engine's install ID. |
+| `state` | string | The offline roll-up; never `healthy`. |
+| `findings` | RecomputedFinding[] | The findings decided offline. Always present. |
+| `branches` | object[] | Every branch Snellius reports: `check`, `branch`, `codes`, `state` (`decided` or `could-not-check`) and `reason`, text for people, not a contract. |
+
+### RecomputedFinding
+
+`id`, `code`, `slug`, `severity`, `install`, `resource`, `message` and `detail` as in [CheckFinding](#checkfinding); `evidence` is the same projection of the typed facts; `compare` is the [Compare](#compare) key and reason. There are no next steps: those are commands against a cluster.
+
+### Difference
+
+| Field | Type | Meaning |
+|---|---|---|
+| `class` | string | `changed` (same key, another severity or reason token), `cleared-offline` (the key was assessed and nothing was found), `undecided-offline` (any other recorded entry), or `new-offline` (a recomputed finding no recorded entry has). |
+| `reason` | string | Why a finding the run cleared is shown as `undecided-offline`: `producer not stock`, `subject not the same object` or `subject UID not recorded`. |
+| `key` | string | The comparison key, when there is one. |
+| `recorded` | object | The recorded entry: `install`, `id`, `code`, `severity`, `resource` and `compareState` (`present`, `absent` or `unusable`). |
+| `recomputed` | RecomputedFinding | The recomputed finding. |
 
 ### AnalysisHeader
 
@@ -1314,6 +1357,7 @@ The gap rule is conservative: it doesn't try to tell which evidence a failure af
 | `check-report` | `check/check.json` missing, not usable or `incomplete`. |
 | `missing-input` | An input a format 0 bundle lacks. |
 | `replica` | A proxy replica without a usable config dump, or whose listener evidence is incomplete. |
+| `offline` | `subject: run`: the offline run produced no result (`reason` as `recomputed.error`). `subject: selection`: fewer result installs decided every evaluated branch than the capture selected; `count` is the shortfall and `reason` the `could-not-check` reasons Snellius gave on those branches. `subject: adapter-rejections`: the bundle adapter rejected members; `count` says how many. |
 
 Each gap has `kind`, and `subject`, `reason` and `count` when they apply.
 

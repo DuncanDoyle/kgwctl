@@ -9,11 +9,12 @@ BUNDLE
   Workload namespaces:   default, kgateway-system
   Outside the -n bound:  none
 
-COVERAGE: incomplete, 3 gaps
+COVERAGE: incomplete, 4 gaps
   Gaps:
     records                         status not ok (1)
     collector proxy-admin           partial
     replica kgateway-system/http-a  not committed
+    offline adapter-rejections      rejected (1)
   Items not used as evidence: 1
     proxies/kgateway-system/http-a/config_dump.json  dropped  size cap
   Collectors:
@@ -65,7 +66,7 @@ PROXIES (1)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
 NOT EVALUATED BY THIS VERSION
-  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
-No findings; coverage incomplete (3 gaps).
+No findings; coverage incomplete (4 gaps).

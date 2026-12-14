@@ -350,12 +350,7 @@ func checkFinding(f *health.Finding, in diagnose.Input, cmds diagnose.Commands, 
 	if f.Since != nil && (from.IsZero() || f.Since.Before(from)) {
 		cf.Since = new(f.Since.UTC())
 	}
-	if f.Facts != nil {
-		// An evidence that cannot be marshalled is left out rather than failing the report.
-		if b, err := json.Marshal(f.Facts); err == nil && string(b) != "null" && string(b) != "{}" {
-			cf.Evidence = red.JSON(b)
-		}
-	}
+	cf.Evidence = Evidence(f.Facts, red)
 	if cmds != nil {
 		fs := []health.Finding{*f}
 		// Steps reads members by index: pass this finding alone at index 0.
@@ -370,6 +365,20 @@ func checkFinding(f *health.Finding, in diagnose.Input, cmds diagnose.Commands, 
 		cf.Fix = &Fix{Title: fx.Title, Target: fx.Target, Create: fx.Create, Path: fx.Path, YAML: fx.YAML, Basis: fx.Basis}
 	}
 	return cf
+}
+
+// Evidence is the JSON projection of a finding's typed facts that check
+// shows, redacted by red; nil when there are none. bundle analyze shares it.
+func Evidence(facts health.Evidence, red Redactor) json.RawMessage {
+	if facts == nil {
+		return nil
+	}
+	// An evidence that cannot be marshalled is left out rather than failing the report.
+	b, err := json.Marshal(facts)
+	if err != nil || string(b) == "null" || string(b) == "{}" {
+		return nil
+	}
+	return red.JSON(b)
 }
 
 func checkStatus(cr health.CheckResult, red Redactor) CheckStatus {

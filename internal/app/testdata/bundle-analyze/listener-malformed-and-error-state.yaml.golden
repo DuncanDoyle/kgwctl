@@ -173,8 +173,9 @@ item:
       valid: true
     unknownFacts: []
     verdict: incomplete
+  differences: []
   notEvaluated:
-  - offline-checks
+  - offline-branches-unsupported
   - logs
   - stats
   - metrics
@@ -206,6 +207,251 @@ item:
       used: 0
     uid: 2b01e660-3170-4c8a-b365-a1f23c90cde8
     usable: true
+  recomputed:
+    adapterRejections: []
+    compared: true
+    convergence: unknown
+    coverage:
+    - input: cluster/version.json
+      reason: not evaluated yet
+    - input: proxies/
+      reason: not evaluated yet
+    - input: check/
+      reason: not evaluated yet
+    - input: controller/
+      reason: not evaluated yet
+    - input: cluster/crds.json
+      reason: usable, no annotation clipped; completeness not evaluated in this release
+    - input: resources/gateway.networking.k8s.io/Gateway
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.networking.k8s.io/GatewayClass
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.networking.k8s.io/HTTPRoute
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: workloads/default/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/kgateway-system/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: proxies
+      reason: 'not-collected: completeness not evaluated in this release'
+    evaluated:
+    - branch: not-ready
+      check: controller pods
+    - branch: controller
+      check: stuck rollouts
+    installs:
+    - branches:
+      - branch: access
+        check: cluster access
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: served
+        check: served kinds
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: scope
+        check: controller scope
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: not-ready
+        check: controller pods
+        codes:
+        - KGWUI-005
+        state: decided
+      - branch: status
+        check: resource status
+        codes:
+        - KGWUI-002
+        - KGWUI-003
+        - KGWUI-013
+        - KGWUI-014
+        - KGWUI-015
+        - KGWUI-017
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: status-target
+        check: resource status
+        codes:
+        - KGWUI-016
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: declared
+        check: resource status
+        codes:
+        - KGWUI-011
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: computed-trigger
+        check: resource status
+        codes:
+        - KGWUI-011
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: policy-target
+        check: resource status
+        codes:
+        - KGWUI-016
+        - KGWUI-012
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: proxy
+        check: gateway proxies
+        codes:
+        - KGWUI-006
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: self-managed
+        check: gateway proxies
+        codes:
+        - KGWUI-010
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: gauge
+        check: xDS rejects
+        codes:
+        - KGWUI-001
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: growth
+        check: xDS rejects
+        codes:
+        - KGWUI-001
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: restart-hold
+        check: xDS rejects
+        codes:
+        - KGWUI-001
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: unavailable
+        check: xDS rejects
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: unwatched
+        check: watched namespaces
+        codes:
+        - KGWUI-004
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: ambiguous
+        check: gateway ownership
+        codes:
+        - KGWUI-009
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: mismatch
+        check: scope matches controller
+        codes:
+        - KGWUI-007
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: unavailable
+        check: scope matches controller
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: backend
+        check: backend status
+        codes:
+        - KGWUI-002
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: restarts
+        check: process restarts
+        codes:
+        - KGWUI-019
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: probes
+        check: probe failures
+        codes:
+        - KGWUI-020
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: controller
+        check: stuck rollouts
+        codes:
+        - KGWUI-021
+        state: decided
+      - branch: proxy
+        check: stuck rollouts
+        codes:
+        - KGWUI-021
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: skew
+        check: version skew
+        codes:
+        - KGWUI-022
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: warming
+        check: proxy config warming
+        codes:
+        - KGWUI-025
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: disconnected
+        check: proxy connection
+        codes:
+        - KGWUI-026
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: computed
+        check: computed views
+        codes:
+        - KGWUI-012
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: progress
+        check: status progress
+        codes:
+        - KGWUI-018
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: endpoints
+        check: backend endpoints
+        codes:
+        - KGWUI-023
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: withheld
+        check: withheld config
+        codes:
+        - KGWUI-024
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: released
+        check: withheld config
+        codes:
+        - KGWUI-024
+        reason: not decided offline in this release
+        state: could-not-check
+      findings: []
+      install: kgateway-system.kgateway
+      state: unknown
+    now: "2026-01-02T03:04:05Z"
+    ran: true
+    selection:
+      decided: 1
+      installs:
+      - chosen: detected
+        deployment: kgateway
+        found: kgateway-system.kgateway
+        namespace: kgateway-system
+      selected: 1
+      shortfall: 0
+    snellius: v0.10.0
   recorded:
     check:
       context: ctx-0

@@ -55,6 +55,9 @@ item:
     - kind: check-report
       reason: no record
       subject: check/check.json
+    - kind: offline
+      reason: no capture end
+      subject: run
     items:
     - error: 'too many YAML aliases: anchor "a" where no aliases are allowed'
       evidence: payload did not decode within the limits
@@ -102,6 +105,18 @@ item:
   - metrics
   - proxy-admin
   proxies: []
+  recomputed:
+    adapterRejections: []
+    compared: false
+    coverage: []
+    error: no capture end
+    evaluated:
+    - branch: not-ready
+      check: controller pods
+    - branch: controller
+      check: stuck rollouts
+    installs: []
+    ran: false
   recorded:
     counts:
       error: 0

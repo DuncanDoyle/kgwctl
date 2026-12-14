@@ -10,7 +10,7 @@ BUNDLE
   Outside the -n bound:  backend and 3 more not listed (not collected; a scope exclusion, not a gap)
   Not recorded:          producer, capture.start, capture.end
 
-COVERAGE: incomplete, 13 gaps
+COVERAGE: incomplete, 14 gaps
   Gaps:
     collector resources            not recorded
     collector workloads            not recorded
@@ -25,6 +25,7 @@ COVERAGE: incomplete, 13 gaps
     manifest outsideBound          cut (3)
     manifest proxyInventory        not recorded
     check-report check/check.json  no record
+    offline run                    no capture end
   Items not used as evidence: none
   Collectors: none recorded
   Manifest cuts:          outside-bound namespaces 3
@@ -48,4 +49,4 @@ NOT EVALUATED BY THIS VERSION
   offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
-No findings; coverage incomplete (13 gaps).
+No findings; coverage incomplete (14 gaps).

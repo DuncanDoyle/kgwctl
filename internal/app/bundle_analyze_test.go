@@ -504,10 +504,11 @@ func TestBundleAnalyzeExit(t *testing.T) {
 				return
 			}
 			e := decodeAnalysis(t, analyze(t, archive, false, "-o", "json").stdout)
-			gaps := e.Item.Coverage.Gaps
-			if gaps == nil {
+			if e.Item.Coverage.Gaps == nil {
 				t.Fatal("no gaps list in the envelope")
 			}
+			// These cases pin the §3.3 gaps; an edited archive can add offline gaps (§15.6), pinned in bundleview.
+			gaps := slices.DeleteFunc(e.Item.Coverage.Gaps, func(g gap) bool { return g.Kind == "offline" })
 			want := tc.gaps
 			if want == nil {
 				want = []gap{}

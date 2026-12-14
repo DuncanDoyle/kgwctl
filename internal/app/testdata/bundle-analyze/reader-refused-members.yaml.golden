@@ -60,6 +60,9 @@ item:
     - kind: check-report
       reason: no record
       subject: check/check.json
+    - kind: offline
+      reason: no capture end
+      subject: run
     items:
     - path: x/a.txt
       reason: member limit
@@ -112,6 +115,18 @@ item:
   - metrics
   - proxy-admin
   proxies: []
+  recomputed:
+    adapterRejections: []
+    compared: false
+    coverage: []
+    error: no capture end
+    evaluated:
+    - branch: not-ready
+      check: controller pods
+    - branch: controller
+      check: stuck rollouts
+    installs: []
+    ran: false
   recorded:
     counts:
       error: 0

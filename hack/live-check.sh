@@ -1208,13 +1208,16 @@ analyze_run() {
 }
 
 # ANALYZE_EXIT is the jq program for the exit docs/output.md documents for a BundleAnalysis envelope:
-# 1 for a recorded warning or error or a listener with Envoy error details, else 2 for a gap, else 0.
-# Recorded findings come from the saved report's entries, not from the analyzer's counts.
+# 1 for a recorded or recomputed warning or error or a listener with Envoy error details, else 2 for
+# a gap (offline gaps included, through the verdict), else 0. Recorded findings come from the saved
+# report's entries, not from the analyzer's counts.
 ANALYZE_EXIT='
   (.item.recorded | .usable and ([.check.installs[]?.findings[]? | select(.severity == "warning" or .severity == "error")]
     | length > 0)) as $recorded
+  | ([.item.recomputed.installs[]?.findings[]? | select(.severity == "warning" or .severity == "error")]
+    | length > 0) as $recomputed
   | ([.item.proxies[].listeners[] | select(.status == "rejected" or .error != null)] | length > 0) as $listener
-  | if $recorded or $listener then 1 elif .item.coverage.verdict == "incomplete" then 2 else 0 end'
+  | if $recorded or $recomputed or $listener then 1 elif .item.coverage.verdict == "incomplete" then 2 else 0 end'
 
 # Captures a bundle as admin and as reader only, analyzes both offline, and checks the header,
 # the proxies section, the coverage verdict and the exit code.
