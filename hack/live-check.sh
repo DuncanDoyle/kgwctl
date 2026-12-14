@@ -1220,9 +1220,9 @@ ANALYZE_EXIT='
   | ([.item.proxies[].listeners[] | select(.status == "rejected" or .error != null)] | length > 0) as $listener
   | if $recorded or $recomputed or $listener then 1 elif .item.coverage.verdict == "incomplete" then 2 else 0 end'
 
-# OFFLINE_DECIDED: the offline run ran and one result install decided every evaluated branch.
+# OFFLINE_DECIDED: the offline run ran and one result install decided both evaluated branches.
 OFFLINE_DECIDED='
-  .item.recomputed as $r | $r.ran and any($r.installs[]; . as $i | all($r.evaluated[]; . as $e
+  .item.recomputed as $r | $r.ran and ($r.evaluated | length == 2) and any($r.installs[];. as $i | all($r.evaluated[]; . as $e
     | any($i.branches[]; .check == $e.check and .branch == $e.branch and .state == "decided")))'
 
 # Controller scaled to 0: the recorded and recomputed KGWUI-005 match on reason scaled-to-zero, so
@@ -1238,9 +1238,12 @@ analyze_scaled_to_zero() {
   rm -f "$dir/scaled-to-zero.tar.gz"
   "$OUT/kgwctl" --kubeconfig "$KUBECONFIG_FILE" --context "$CONTEXT" bundle -o "$dir/scaled-to-zero.tar.gz" \
     >/dev/null 2>"$dir/scaled-to-zero.bundle.stderr" || { log "FAIL bundle with the controller scaled to 0"; ok=1; }
-  k -n "$KGW_NS" scale deployment kgateway --replicas="$replicas" >/dev/null
-  k -n "$KGW_NS" rollout status deployment kgateway --timeout=180s >/dev/null
-  pods_ready "$KGW_NS" app.kubernetes.io/name=kgateway >/dev/null
+  k -n "$KGW_NS" scale deployment kgateway --replicas="$replicas" >/dev/null ||
+    { log "FAIL restore: scale the controller back to $replicas"; ok=1; }
+  k -n "$KGW_NS" rollout status deployment kgateway --timeout=180s >/dev/null ||
+    { log "FAIL restore: controller rollout did not finish"; ok=1; }
+  pods_ready "$KGW_NS" app.kubernetes.io/name=kgateway >/dev/null ||
+    { log "FAIL restore: controller Pods not Ready"; ok=1; }
   trap - EXIT
   [ "$ok" -eq 0 ] || return 1
 

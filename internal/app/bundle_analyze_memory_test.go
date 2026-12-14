@@ -187,7 +187,8 @@ func scaleCapture(t *testing.T) []byte {
 // TestBundleAnalyzeMemory runs bundle analyze -o json on the scale capture
 // from file read through output, and checks the sampled peak heap above the
 // baseline against analyzeHeapBudget (design §15.8). A measurement of this
-// shape, not a proof for every input.
+// shape, not a proof for every input: a capture spread over many namespaces
+// (more, smaller members and a larger manifest) is not measured.
 func TestBundleAnalyzeMemory(t *testing.T) {
 	if testing.Short() || raceEnabled {
 		t.Skip("measures heap on a 15 000-object capture; the race detector inflates it")

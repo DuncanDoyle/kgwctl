@@ -209,7 +209,7 @@ r13, 2026-12-09 (takes the Codex reviews [`reviews/4c.5-design-codex.md`](review
 - Format additions are additive; `formatVersion` stays `1`; a fact is present only with its guarantee in `Manifest.Guarantees` (§14.2).
 - A missing, cut, malformed or unproven new fact reads unknown in kgwbundle and in `bundle analyze`, never "none" (§14.2, §14.3).
 - `pkg/bundle` does not change; the list and read-window seam is internal (§14.3).
-- Redaction changes only for booleans under credential-named keys (O7); numbers and header-pair values stay masked.
+- Redaction changes only for booleans under credential-named keys (O7) and for a reviewed list of typed Pod and Deployment fields (O7a, design §14.5: projected token `expirationSeconds`, Secret file modes, resource quantities); other numbers and header-pair values stay masked.
 - `bundle analyze` verdicts and exit codes of existing fixtures do not change.
 
 Review Focus for 4c.5:
