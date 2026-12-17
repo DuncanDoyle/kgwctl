@@ -14,6 +14,7 @@ import (
 	"github.com/DuncanDoyle/snellius/pkg/ctrlmetrics"
 	"github.com/DuncanDoyle/snellius/pkg/engine"
 	"github.com/DuncanDoyle/snellius/pkg/extension"
+	"github.com/DuncanDoyle/snellius/pkg/install"
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/rest"
@@ -117,6 +118,10 @@ func newCheckCmd(reg *extension.Registry, build BuildInfo, now func() time.Time,
 			if err != nil {
 				return err
 			}
+			if err := checkSharedID(f, a.p.Model); err != nil {
+				a.stop()
+				return err
+			}
 			return runLive(cmd, a, liveConfig{reg: reg, sel: sel, f: f, build: build, output: output, timeout: timeout, hooks: hooks})
 		},
 	}
@@ -156,6 +161,16 @@ func observeOptions(hooks checkTestHooks, logs io.Writer) observe.Options {
 		MetricsInterval: hooks.MetricsInterval, Logger: engineLogger(logs), Published: hooks.Published}
 }
 
+// checkSharedID fails an --install that more than one install of m shares,
+// with bundle's usage error.
+func checkSharedID(f *Flags, m *engine.Model) error {
+	id, err := install.ParsePinned(f.Install)
+	if err != nil || id == "" {
+		return nil // Validate already refused a malformed value
+	}
+	return sharedInstallID(f.Install, pinnedInstalls(id, m.Installs))
+}
+
 // checkVerdict is the exit decided on a built report, returned so the report is written first.
 type checkVerdict struct{ err error }
 
@@ -184,6 +199,9 @@ func checkOnceFrom(ctx context.Context, f *Flags, start time.Time, rc *rest.Conf
 	}
 	a.stop()
 	p := a.p
+	if err := checkSharedID(f, p.Model); err != nil {
+		return view.Check{}, err
+	}
 	c := view.BuildCheck(p.Model, reg, sel)
 	c.Incomplete = incomplete(a.inputs, len(p.Model.Installs) > 0, sel.Server)
 	if ctx.Err() != nil {

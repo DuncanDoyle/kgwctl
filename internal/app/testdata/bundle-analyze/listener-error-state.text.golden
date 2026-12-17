@@ -29,22 +29,62 @@ COVERAGE: complete
   Finalization:           complete
   Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
   Exclusions (not gaps):  none
+  Lists not proven (not gaps): 18
+    l1   gateway.kgateway.dev/v1alpha1/backends                        all-namespaces  complete  empty list cannot prove emptiness
+    l2   gateway.kgateway.dev/v1alpha1/backendconfigpolicies           all-namespaces  complete  empty list cannot prove emptiness
+    l3   gateway.kgateway.dev/v1alpha1/directresponses                 all-namespaces  complete  empty list cannot prove emptiness
+    l4   gateway.kgateway.dev/v1alpha1/gatewayextensions               all-namespaces  complete  empty list cannot prove emptiness
+    l5   gateway.kgateway.dev/v1alpha1/gatewayparameters               all-namespaces  complete  empty list cannot prove emptiness
+    l6   gateway.kgateway.dev/v1alpha1/listenerpolicies                all-namespaces  complete  empty list cannot prove emptiness
+    l7   gateway.kgateway.dev/v1alpha1/trafficpolicies                 all-namespaces  complete  empty list cannot prove emptiness
+    l8   gateway.networking.k8s.io/v1/backendtlspolicies               all-namespaces  complete  empty list cannot prove emptiness
+    l9   gateway.networking.k8s.io/v1/grpcroutes                       all-namespaces  complete  empty list cannot prove emptiness
+    l13  gateway.networking.k8s.io/v1/listenersets                     all-namespaces  complete  empty list cannot prove emptiness
+    l14  gateway.networking.k8s.io/v1/referencegrants                  all-namespaces  complete  empty list cannot prove emptiness
+    l15  gateway.networking.k8s.io/v1/tcproutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l16  gateway.networking.k8s.io/v1/tlsroutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l17  gateway.networking.k8s.io/v1/udproutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l18  gateway.networking.x-k8s.io/v1alpha1/xbackends                all-namespaces  complete  empty list cannot prove emptiness
+    l19  gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies  all-namespaces  complete  empty list cannot prove emptiness
+    l20  gateway.networking.x-k8s.io/v1alpha1/xlistenersets            all-namespaces  complete  empty list cannot prove emptiness
+    l21  gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies       all-namespaces  complete  empty list cannot prove emptiness
+  Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-02 07:53:27 UTC · kgwctl v0.1.0 · Snellius v0.9.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-12 12:05:37 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 0 warnings, 0 info
   No recorded findings.
 
 PROXIES (1)
-  kgateway-system/http-a  owner kgateway-system/http  uid 6d7860ee-7aaa-485b-b784-d544420d1a99
+  kgateway-system/http-a  owner kgateway-system/http  uid 06274962-300e-455b-b544-82ebad2935e1
     Config dump: usable · endpoints captured
     Listener evidence: complete · used section 0, last 0
     L0  listener~8080  active  last updated 2026-01-02T03:04:00Z
       Envoy error: error adding listener '0.0.0.0:8080': duplicate filter chain match (last attempt 2026-01-02T03:04:01Z)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 
+FINDINGS RECOMPUTED OFFLINE
+  Snellius SNELLIUS · now 2026-01-02 03:04:05 UTC · convergence unknown
+  Install kgateway-system.kgateway · state: unknown
+    Evaluated branches:
+      controller pods/not-ready  decided
+      stuck rollouts/controller  decided
+    No recomputed findings.
+    Other branches: 30 could not check
+  Selection: 1 selected, 1 decided, shortfall 0
+    kgateway-system/kgateway (detected, found kgateway-system.kgateway)
+  Snellius notes (not gaps): 11
+    not evaluated yet (4)
+    usable, no annotation clipped; completeness not evaluated in this release (1)
+    not-collected: completeness not evaluated in this release (4)
+    filtered: Events before the capture window left out (2)
+  Adapter rejections: none
+
+DIFFERENCES (0)
+  None: the recorded and recomputed findings agree.
+
 NOT EVALUATED BY THIS VERSION
-  offline-checks, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
   Shown in coverage when not ok; never decides a finding.
 
 1 listener with Envoy errors; coverage complete.

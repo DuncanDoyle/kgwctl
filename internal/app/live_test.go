@@ -19,7 +19,9 @@ import (
 	"github.com/DuncanDoyle/snellius/pkg/collect"
 	"github.com/DuncanDoyle/snellius/pkg/engine"
 	"github.com/DuncanDoyle/snellius/pkg/extension"
+	"github.com/DuncanDoyle/snellius/pkg/install"
 	"github.com/spf13/cobra"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -846,4 +848,31 @@ func interruptHelper() {
 		return nil
 	}}
 	os.Exit(run(app.NewRoot(app.Config{Commands: []*cobra.Command{probe}}), "probe"))
+}
+
+// TestLiveSharedInstallID: a downstream Deployment that takes the --install ID
+// appears during observation. The run stops with bundle's usage error, exit 2,
+// and writes no report.
+func TestLiveSharedInstallID(t *testing.T) {
+	env := checkEnv(t, checkInstall, checkController)
+	reg := extension.New(extension.WithProxyStatsSource(fakeStats{}),
+		extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{sharedIDDetector{}}}))
+	r := startLive(t, env, liveOpts{reg: reg}, fastHooks(metricsScraper{}), "--install", "kgateway-system.kgateway", "--timeout", "1m", "-o", "json")
+	r.step(5 * time.Second)
+	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "acme", Namespace: "kgateway-system", Labels: map[string]string{"acme": "acme"}},
+		Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "acme"}},
+			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "acme"}},
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "acme", Image: "example.com/acme:v1"}}}}}}
+	kc := kubernetes.NewForConfigOrDie(env.Admin)
+	if _, err := kc.AppsV1().Deployments("kgateway-system").Create(context.Background(), dep, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = kc.AppsV1().Deployments("kgateway-system").Delete(context.Background(), "acme", metav1.DeleteOptions{})
+	})
+	res := r.finish()
+	const want = `--install "kgateway-system.kgateway" matches more than one install: kgateway-system/acme, kgateway-system/kgateway`
+	if res.code != 2 || !strings.Contains(res.stderr, want) || res.stdout != "" {
+		t.Errorf("exit %d, stderr %q, stdout %d bytes; want 2, %q and no report", res.code, res.stderr, len(res.stdout), want)
+	}
 }

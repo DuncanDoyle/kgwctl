@@ -11,7 +11,8 @@
 #   hack/live-check.sh bundle              plant canaries in namespace kgwctl-canary, run kgwctl bundle as admin and
 #                                          as reader only, scan both archives and check captures and grant lines
 #   hack/live-check.sh bundle-analyze      capture a bundle as admin and as reader only, run bundle analyze
-#                                          offline on each, check the header, proxies and coverage verdict
+#                                          offline on each, check the header, proxies and coverage verdict;
+#                                          then scale the controller to 0, recapture, and scale it back
 #
 # verify also runs `check`, with two scenarios as admin: controller down, route to a missing Service.
 # Env: KUBECONFIG_FILE (admin kubeconfig, default hack/live/out/admin.kubeconfig),
@@ -1208,16 +1209,75 @@ analyze_run() {
 }
 
 # ANALYZE_EXIT is the jq program for the exit docs/output.md documents for a BundleAnalysis envelope:
-# 1 for a recorded warning or error or a listener with Envoy error details, else 2 for a gap, else 0.
-# Recorded findings come from the saved report's entries, not from the analyzer's counts.
+# 1 for a recorded or recomputed warning or error or a listener with Envoy error details, else 2 for
+# a gap (offline gaps included, through the verdict), else 0. Recorded findings come from the saved
+# report's entries, not from the analyzer's counts.
 ANALYZE_EXIT='
   (.item.recorded | .usable and ([.check.installs[]?.findings[]? | select(.severity == "warning" or .severity == "error")]
     | length > 0)) as $recorded
+  | ([.item.recomputed.installs[]?.findings[]? | select(.severity == "warning" or .severity == "error")]
+    | length > 0) as $recomputed
   | ([.item.proxies[].listeners[] | select(.status == "rejected" or .error != null)] | length > 0) as $listener
-  | if $recorded or $listener then 1 elif .item.coverage.verdict == "incomplete" then 2 else 0 end'
+  | if $recorded or $recomputed or $listener then 1 elif .item.coverage.verdict == "incomplete" then 2 else 0 end'
+
+# OFFLINE_DECIDED: the offline run ran and one result install decided both evaluated branches.
+OFFLINE_DECIDED='
+  .item.recomputed as $r | $r.ran and ($r.evaluated | length == 2) and any($r.installs[];. as $i | all($r.evaluated[]; . as $e
+    | any($i.branches[]; .check == $e.check and .branch == $e.branch and .state == "decided")))'
+
+# Controller scaled to 0: the recorded and recomputed KGWUI-005 match on reason scaled-to-zero, so
+# no difference names 005, and the exit is 1. Scales the controller back and waits for it to be Ready.
+# Reads dir from bundle_analyze (dynamic scope); sets code. Runs left of `||`, so errexit is off:
+# every step is checked explicitly.
+analyze_scaled_to_zero() {
+  local replicas="" ok=0 j="$dir/scaled-to-zero.analyze.json" f
+  # A stale result that can't be removed would be read as this run's: fail before touching the controller.
+  for f in "$dir/scaled-to-zero.tar.gz" "$j" "$j.stderr"; do
+    rm -f "$f" && [ ! -e "$f" ] || { log "FAIL scaled-to-zero: cannot remove old $f; not scaling"; return 1; }
+  done
+  replicas="$(k -n "$KGW_NS" get deployment kgateway -o jsonpath='{.spec.replicas}')" || replicas=""
+  # No known restore value: fail before touching the controller.
+  [[ "$replicas" =~ ^[1-9][0-9]*$ ]] ||
+    { log "FAIL scaled-to-zero: controller replicas '$replicas' is not a positive number; not scaling"; return 1; }
+  # Armed until the controller is back and Ready; also restores if the script exits early.
+  trap 'k -n "$KGW_NS" scale deployment kgateway --replicas='"$replicas"' >/dev/null' EXIT
+  log "scenario: controller scaled to 0 (from $replicas)"
+  if ! k -n "$KGW_NS" scale deployment kgateway --replicas=0 >/dev/null; then
+    log "FAIL scaled-to-zero: scale to 0"; ok=1
+  elif ! k -n "$KGW_NS" wait --for=delete pod -l app.kubernetes.io/name=kgateway --timeout=120s >/dev/null; then
+    log "FAIL scaled-to-zero: controller Pods not deleted"; ok=1
+  elif ! "$OUT/kgwctl" --kubeconfig "$KUBECONFIG_FILE" --context "$CONTEXT" bundle -o "$dir/scaled-to-zero.tar.gz" \
+    >/dev/null 2>"$dir/scaled-to-zero.bundle.stderr"; then
+    log "FAIL bundle with the controller scaled to 0"; ok=1
+  fi
+  if k -n "$KGW_NS" scale deployment kgateway --replicas="$replicas" >/dev/null &&
+    k -n "$KGW_NS" rollout status deployment kgateway --timeout=180s >/dev/null &&
+    pods_ready "$KGW_NS" app.kubernetes.io/name=kgateway >/dev/null; then
+    trap - EXIT
+  else
+    log "FAIL restore: controller not back to $replicas Ready replicas; the EXIT trap retries"
+    return 1
+  fi
+  [ "$ok" -eq 0 ] || return 1
+
+  analyze_run scaled-to-zero "$dir/scaled-to-zero.tar.gz" json
+  jq -e '.kind == "BundleAnalysis"' "$j" >/dev/null 2>&1 ||
+    { log "FAIL analyze scaled-to-zero: exit $code, no BundleAnalysis envelope"; return 1; }
+  log "analyze scaled-to-zero: exit $code, verdict $(jq -r '.item.coverage.verdict' "$j")"
+  [ "$code" = 1 ] || { log "FAIL analyze scaled-to-zero: exit $code, want 1"; ok=1; }
+  [ "$code" = "$(jq -r "$ANALYZE_EXIT" "$j")" ] || { log "FAIL analyze scaled-to-zero: exit $code differs from the envelope"; ok=1; }
+  jq -e '[.item.recorded.check.installs[]?.findings[]? | select(.code == "KGWUI-005") | .compare.reason] == ["scaled-to-zero"]' \
+    "$j" >/dev/null || { log "FAIL analyze scaled-to-zero: recorded KGWUI-005 is not one scaled-to-zero finding"; ok=1; }
+  jq -e '[.item.recomputed.installs[]?.findings[]? | select(.code == "KGWUI-005") | .compare.reason] == ["scaled-to-zero"]' \
+    "$j" >/dev/null || { log "FAIL analyze scaled-to-zero: recomputed KGWUI-005 is not one scaled-to-zero finding"; ok=1; }
+  jq -e '(.item.differences | type == "array")
+    and ([.item.differences[] | select((.recorded.code // .recomputed.code) == "KGWUI-005")] | length == 0)' \
+    "$j" >/dev/null || { log "FAIL analyze scaled-to-zero: not compared, or a difference names KGWUI-005"; ok=1; }
+  return "$ok"
+}
 
 # Captures a bundle as admin and as reader only, analyzes both offline, and checks the header,
-# the proxies section, the coverage verdict and the exit code.
+# the proxies section, the coverage verdict and the exit code. Then the controller scaled to 0.
 bundle_analyze() {
   local dir="$OUT/bundle-analyze" failed=0 code=0 want got j name kc s want_code path_code
   build
@@ -1248,6 +1308,9 @@ bundle_analyze() {
       # Every dump is usable and shows at least one listener.
       jq -e 'all(.item.proxies[]; .usable and (.listeners | length > 0))' "$j" >/dev/null ||
         { log "FAIL analyze admin: a proxy has no usable dump or no listener"; failed=1; }
+      # A healthy capture: the offline run ran and decided both evaluated branches.
+      jq -e "$OFFLINE_DECIDED" "$j" >/dev/null ||
+        { log "FAIL analyze admin: offline run did not run or did not decide both evaluated branches"; failed=1; }
     else
       # Port-forward is denied: no dump is usable and the verdict is incomplete (Review Focus 3).
       jq -e '.item.coverage.verdict == "incomplete" and all(.item.proxies[]; .usable | not)' "$j" >/dev/null ||
@@ -1260,7 +1323,7 @@ bundle_analyze() {
 
     analyze_run "$name" "$dir/$name.tar.gz" text
     [ "$code" = "$path_code" ] || { log "FAIL analyze $name: -o text exit $code, -o json $path_code"; failed=1; }
-    for s in BUNDLE COVERAGE "FINDINGS RECORDED AT CAPTURE" PROXIES "NOT EVALUATED BY THIS VERSION"; do
+    for s in BUNDLE COVERAGE "FINDINGS RECORDED AT CAPTURE" PROXIES "FINDINGS RECOMPUTED OFFLINE" DIFFERENCES "NOT EVALUATED BY THIS VERSION"; do
       grep -q "^$s" "$dir/$name.analyze.text" || { log "FAIL analyze $name: no $s section"; failed=1; }
     done
     # stdin gives the same report and exit as the path.
@@ -1270,6 +1333,7 @@ bundle_analyze() {
     [ "$code" = "$path_code" ] || { log "FAIL analyze $name: stdin exit $code, path $path_code"; failed=1; }
     cmp -s "$j" "$dir/$name.analyze.stdin.json" || { log "FAIL analyze $name: stdin and path differ"; failed=1; }
   done
+  analyze_scaled_to_zero || failed=1
   [ "$failed" -eq 0 ] || { log "bundle-analyze failed; outputs in $dir"; exit 1; }
   log "bundle-analyze passed; outputs in $dir"
 }

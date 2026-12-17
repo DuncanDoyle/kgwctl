@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -108,10 +110,47 @@ func conformanceAdmin(dump string, onDump func(pod types.NamespacedName)) *targe
 	}}
 }
 
+// answerer is the Observe transport over a server that reports a request
+// write and a response, then answers 304 with one byte.
+var answerer = ib.Observe(&rest.Config{})
+
+// answer sends one answered request with ctx through the Observe transport, as
+// a real scrape or log stream does, so a fake's read has a window.
+func answer(ctx context.Context) {
+	rt, err := rest.HTTPWrappersForConfig(answerer, answeringTransport{})
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://fake/", nil)
+	if err != nil {
+		return
+	}
+	if resp, err := rt.RoundTrip(req); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+}
+
+// answeringTransport reports a request write and a response, then answers.
+type answeringTransport struct{}
+
+func (answeringTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if trace := httptrace.ContextClientTrace(req.Context()); trace != nil {
+		if trace.WroteRequest != nil {
+			trace.WroteRequest(httptrace.WroteRequestInfo{})
+		}
+		if trace.GotFirstResponseByte != nil {
+			trace.GotFirstResponseByte()
+		}
+	}
+	return &http.Response{StatusCode: http.StatusNotModified, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("x")), Request: req}, nil
+}
+
 // readyLogs serves one line for every container log.
 type readyLogs struct{}
 
-func (readyLogs) Stream(context.Context, types.NamespacedName, *corev1.PodLogOptions) (io.ReadCloser, error) {
+func (readyLogs) Stream(ctx context.Context, _ types.NamespacedName, _ *corev1.PodLogOptions) (io.ReadCloser, error) {
+	answer(ctx)
 	return io.NopCloser(strings.NewReader("2026-01-02T03:04:05Z ready\n")), nil
 }
 
@@ -119,10 +158,11 @@ func (readyLogs) Stream(context.Context, types.NamespacedName, *corev1.PodLogOpt
 // line and marks the item truncated.
 type cutLogs struct{}
 
-func (cutLogs) Stream(_ context.Context, pod types.NamespacedName, _ *corev1.PodLogOptions) (io.ReadCloser, error) {
+func (cutLogs) Stream(ctx context.Context, pod types.NamespacedName, _ *corev1.PodLogOptions) (io.ReadCloser, error) {
 	if !strings.HasPrefix(pod.Name, "http-") {
-		return readyLogs{}.Stream(context.Background(), pod, nil)
+		return readyLogs{}.Stream(ctx, pod, nil)
 	}
+	answer(ctx)
 	return io.NopCloser(io.MultiReader(strings.NewReader("2026-01-02T03:04:05Z ready\n"), errReader{})), nil
 }
 
@@ -251,10 +291,14 @@ type conformanceCase struct {
 	// dump is every proxy's config dump; empty means cleanDump.
 	dump string
 	args []string
+	// fixtures replace the healthy fixture when set.
+	fixtures []string
 	// yaml holds extra objects for the cluster, if any.
 	yaml string
 	// prepare edits the hooks and config; it may add rules to env.
 	prepare func(t *testing.T, env *testenv.Env, h *app.BundleTestHooks, cfg *app.Config)
+	// findings are the codes the recorded check report holds; most cases have none.
+	findings []string
 	// check asserts what makes the archive this case.
 	check func(t *testing.T, b *kgwbundle.Bundle)
 }
@@ -270,7 +314,7 @@ func TestConformanceFixtures(t *testing.T) {
 	for _, tc := range conformanceCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			data, b := conformanceBundle(t, tc)
-			noRecordedFindings(t, b)
+			recordedFindings(t, b, tc.findings)
 			apiThroughModule(t, b)
 			if tc.check != nil {
 				tc.check(t, b)
@@ -293,6 +337,9 @@ func conformanceBundle(t *testing.T, tc conformanceCase) ([]byte, *kgwbundle.Bun
 		pods = []string{"http-a"}
 	}
 	fixtures := []string{healthyFixture}
+	if tc.fixtures != nil {
+		fixtures = slices.Clone(tc.fixtures)
+	}
 	if len(pods) > 0 {
 		fixtures = append(fixtures, proxyPods(t, pods...))
 	}
@@ -319,6 +366,12 @@ func conformanceBundle(t *testing.T, tc conformanceCase) ([]byte, *kgwbundle.Bun
 		tc.prepare(t, env, &h, &cfg)
 	}
 	code := run(app.NewRootWithBundleHooks(cfg, h), append([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-"}, tc.args...)...)
+	// A failed case logs the run's stderr, which names a late or failed input.
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("bundle stderr: %s", errb.String())
+		}
+	})
 	b, err := kgwbundle.Read(bytes.NewReader(out.Bytes()), kgwbundle.ReadOptions{})
 	if err != nil {
 		t.Fatalf("exit %d, stderr %q: kgwbundle.Read: %v", code, errb.String(), err)
@@ -355,29 +408,23 @@ func TestBundleProxyInventory(t *testing.T) {
 	}
 }
 
-// noRecordedFindings fails unless the committed check report has no finding:
-// no fixture means to carry a recorded finding.
-func noRecordedFindings(t *testing.T, b *kgwbundle.Bundle) {
+// recordedFindings fails unless the recorded check report, read through
+// kgwbundle, is usable and its finding codes are exactly want, in order. Most
+// fixtures want none, so no finding masks a gap.
+func recordedFindings(t *testing.T, b *kgwbundle.Bundle, want []string) []kgwbundle.RecordedFinding {
 	t.Helper()
-	_, data, ok := b.Committed("check/check.json")
-	if !ok {
-		t.Fatal("no committed check/check.json")
+	fs, _, reason := kgwbundle.DecodeCheckFindings(b)
+	if reason != "" {
+		t.Fatalf("recorded check report: %s", reason)
 	}
-	var rep struct {
-		Item struct {
-			Installs []struct {
-				Findings []struct{ Code, Severity string } `json:"findings"`
-			} `json:"installs"`
-		} `json:"item"`
+	var codes []string
+	for _, f := range fs {
+		codes = append(codes, f.Code)
 	}
-	if err := kgwbundle.DecodeJSON(data, &rep, kgwbundle.DefaultJSONLimits); err != nil {
-		t.Fatal(err)
+	if !slices.Equal(codes, want) {
+		t.Errorf("recorded findings %v, want %v", codes, want)
 	}
-	for _, in := range rep.Item.Installs {
-		for _, f := range in.Findings {
-			t.Errorf("recorded finding %s (%s)", f.Code, f.Severity)
-		}
-	}
+	return fs
 }
 
 // apiThroughModule fails unless the format module reads served.json,
@@ -432,7 +479,7 @@ func conformanceCases() []conformanceCase {
 		return func(t *testing.T, b *kgwbundle.Bundle) { wantDump(t, b, "http-a", "", true, subs...) }
 	}
 	lds := func(entries ...string) string { return listeners(dynamicListeners(entries...)) }
-	return []conformanceCase{
+	return append([]conformanceCase{
 		{name: "clean", check: usable(`"listener~8080"`, "RoutesConfigDump", "EndpointsConfigDump")},
 		{name: "no-endpoints", args: []string{"--no-endpoints"}, check: func(t *testing.T, b *kgwbundle.Bundle) {
 			wantDump(t, b, "http-a", "", false)
@@ -600,7 +647,7 @@ func conformanceCases() []conformanceCase {
 				t.Errorf("config dump identity %q, want changed", d.Record.Source.Identity)
 			}
 		}},
-	}
+	}, slices.Concat(installCases(), contractCases())...)
 }
 
 // replacePod deletes pod and creates a Pod of the same name, so it has a new

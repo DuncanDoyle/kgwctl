@@ -408,3 +408,17 @@ func TestDiscoveryScopeExcluded(t *testing.T) {
 		t.Errorf("unreadable: %+v", d)
 	}
 }
+
+// TestDiscoveryScopeNoNilSelector checks what the writer can record as a
+// selector alternative: an empty or null one renders as match-all, and one
+// that does not parse makes the scope unknown, so "<error>" is never written.
+func TestDiscoveryScopeNoNilSelector(t *testing.T) {
+	d := discoveryScope(install.ParseSelectors(`[{}, null]`), true, nil)
+	if d.Mode != "selectors" || !slices.Equal(d.Selectors, []string{"<none>", "<none>"}) {
+		t.Errorf("empty and null selectors: %+v, want two match-all alternatives", d)
+	}
+	bad := `[{"matchExpressions":[{"key":"a","operator":"Bogus"}]}]`
+	if d := discoveryScope(install.ParseSelectors(bad), true, nil); d.Mode != "unknown" || len(d.Selectors) != 0 {
+		t.Errorf("invalid selector: %+v, want unknown with no selectors", d)
+	}
+}

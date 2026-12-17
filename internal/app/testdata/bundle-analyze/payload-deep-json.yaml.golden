@@ -55,6 +55,9 @@ item:
     - kind: check-report
       reason: no record
       subject: check/check.json
+    - kind: offline
+      reason: no capture end
+      subject: run
     items:
     - error: 'nesting too deep: JSON deeper than 128'
       evidence: payload did not decode within the limits
@@ -87,6 +90,13 @@ item:
       replicas: 0
       truncated: false
       workloadNamespaces: 0
+    unknownFacts:
+    - fact: lists
+      reason: fact not guaranteed by the writer
+    - fact: install-detection
+      reason: fact not guaranteed by the writer
+    - fact: labels-marked
+      reason: fact not guaranteed by the writer
     verdict: incomplete
   notEvaluated:
   - offline-checks
@@ -95,6 +105,18 @@ item:
   - metrics
   - proxy-admin
   proxies: []
+  recomputed:
+    adapterRejections: []
+    compared: false
+    coverage: []
+    error: no capture end
+    evaluated:
+    - branch: not-ready
+      check: controller pods
+    - branch: controller
+      check: stuck rollouts
+    installs: []
+    ran: false
   recorded:
     counts:
       error: 0

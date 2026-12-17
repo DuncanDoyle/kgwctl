@@ -7,7 +7,7 @@ See [`docs/roadmap.md`](docs/roadmap.md) for what comes next.
 ## Install
 
 ```bash
-go install github.com/DuncanDoyle/kgwctl/cmd/kgwctl@v0.2.0
+go install github.com/DuncanDoyle/kgwctl/cmd/kgwctl@v0.3.0
 ```
 
 Each GitHub release also has `kgwctl_<tag>_<os>_<arch>.tar.gz` archives for linux and darwin on amd64 and arm64, with a `checksums.txt`.
@@ -289,22 +289,26 @@ kgwctl bundle analyze - -o json < bundle.tar.gz
 
 The archive is read in memory and never extracted. A link, a `..` path, a second root, a duplicate member, a member over its cap, trailing data or an invalid manifest makes it unreadable. `--max-size` (default `1Gi`) caps the uncompressed size. Bundles of kgwctl `v0.1.x` are read as format 0, and the report lists the inputs that format lacks.
 
-The text report has five sections:
+The text report has seven sections:
 
 1. **Bundle**: the format, the kgwctl build that wrote it, the capture times and the scope, with `--no-endpoints`.
 2. **Coverage**: the verdict and its gaps, the items not used as evidence, collectors, manifest cuts, the member limit, format metadata and scope exclusions.
 3. **Findings recorded at capture**: the check report saved in the bundle, as written, with its check time and producer versions.
 4. **Proxies**: per proxy replica, whether its config dump is usable, and each listener's state with Envoy's own error details. Routes and convergence with the controller always read `unknown`: redaction can make different names match, so route joins are never decided from a bundle.
-5. **Not evaluated by this version**: logs, stats, metrics, other Envoy admin output and offline checks. Coverage shows them, and they never decide a finding.
+5. **Findings recomputed offline**: the stock checks run again on the archive alone, with the capture end as their clock. Per install, the two branches this version evaluates (controller not ready, controller rollout stuck) and their outcome, the findings with their evidence, and a count of the other branches, which can't decide offline yet. Then the selected installs, the engine's notes grouped by reason, and the rejected members.
+6. **Differences**: one line per recorded or recomputed finding that is not the same in both, such as a recorded finding the archive shows cleared. Not compared when the check report is not usable.
+7. **Not evaluated by this version**: logs, stats, metrics, other Envoy admin output and the offline branches that can't decide yet. Coverage shows them, and they never decide a finding.
 
-The gap rule is conservative. A gap is any record that is not `ok`, including collectors left out with `--skip`, and any built-in collector the manifest does not record. A cut or placeholder manifest is a gap, and so is a `redactions.json` that lists a file only in part. So is a manifest without the proxy inventory's outcome; a recorded successful list that found no proxy is not a gap. So is a check report that is missing, unusable or `incomplete`, or a proxy replica without complete listener evidence. A check report is unusable when a known field has the wrong type, its counts differ from its findings, or its schema version is unknown. Scope exclusions are not gaps.
+Recorded and recomputed findings are never merged. A recorded finding still counts when the offline run clears it: a recompute is not a new capture.
+
+The gap rule is conservative. A gap is any record that is not `ok`, including collectors left out with `--skip`, and any built-in collector the manifest does not record. A cut or placeholder manifest is a gap, and so is a `redactions.json` that lists a file only in part. So is a manifest without the proxy inventory's outcome; a recorded successful list that found no proxy is not a gap. So is a check report that is missing, unusable or `incomplete`, or a proxy replica without complete listener evidence. A check report is unusable when a known field has the wrong type, its counts differ from its findings, or its schema version is unknown. The offline recompute adds three gaps: it did not run, fewer installs decided both evaluated branches than the capture selected, or the archive had members it rejected. Scope exclusions are not gaps.
 
 Exit codes, first match wins:
 
 | Exit | When |
 |---|---|
 | `2` | The archive can't be read, or its format is newer than this kgwctl supports. Stdout stays empty. |
-| `1` | A recorded finding of severity warning or error, or a listener with Envoy error details (rejected, or any state with `error_state`). Info findings don't count. A gap beside a finding still gives `1`. |
+| `1` | A recorded or recomputed finding of severity warning or error, or a listener with Envoy error details (rejected, or any state with `error_state`). Info findings don't count. A gap beside a finding still gives `1`. |
 | `2` | At least one gap. |
 | `0` | No finding and no gap. |
 

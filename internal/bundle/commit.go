@@ -128,8 +128,10 @@ func (w *Writer) commit(m Manifest) error {
 	w.sortRecords()
 	end := w.now()
 	w.place(end)
+	lists := w.settleLists()
 
 	m = w.prepare(m, end)
+	m.Lists = lists
 	// errors.txt reads the full collector list, which manifest bounding may cut.
 	cols := m.Collectors
 	m, mb, err := w.manifestFooter(m)
@@ -203,6 +205,13 @@ func (w *Writer) prepare(m Manifest, end time.Time) Manifest {
 	}
 	m.Excluded = slices.Clone(w.frozen)
 	m.MemberLimit = kgwbundle.MemberLimit{Limit: kgwbundle.MaxMembers, Refused: w.refused}
+	// Every archived object passes redact.Object, whose rules mark each label value they rewrite.
+	// The writer records an outcome for every built-in LIST and a window for every read (§14.3, §14.4).
+	for _, g := range []string{kgwbundle.GuaranteeLabelsMarked, kgwbundle.GuaranteeLists} {
+		if !slices.Contains(m.Guarantees, g) {
+			m.Guarantees = append(slices.Clone(m.Guarantees), g)
+		}
+	}
 	deg := w.degraded()
 	m.Collectors = slices.Clone(m.Collectors)
 	for i := range m.Collectors {

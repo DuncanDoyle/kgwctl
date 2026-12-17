@@ -20,28 +20,53 @@ type Analysis struct {
 	// NotEvaluated names the evidence this version shows but does not decide
 	// from (design §3.3).
 	NotEvaluated []string `json:"notEvaluated"`
+	// Recomputed is the offline recompute on the stock registry (design §15.5).
+	Recomputed Recomputed `json:"recomputed"`
+	// Differences compare the recorded and recomputed findings: nil, so
+	// omitted, when the comparison did not run; empty when nothing differs.
+	Differences []Difference `json:"differences,omitzero"`
+
+	// offline is the offline recompute as Snellius returned it.
+	offline Offline
 }
 
 // New builds the analysis of b. It reads only the format metadata that
 // kgwbundle.Read decoded; payload files go through the module's decoders.
-func New(b *kgwbundle.Bundle) Analysis {
+// It also runs Snellius offline on b with the stock registry (design §15.2).
+func New(b *kgwbundle.Bundle, opts ...Option) Analysis {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	// Proxies come first: their listener evidence gaps are coverage gaps.
 	proxies, replicaGaps := newProxies(b)
 	rec := decodeRecorded(b)
+	off := newOffline(b, rec, o)
+	// The offline gaps come last, and the verdict only after them.
+	cov := newCoverageFrom(b, replicaGaps, rec)
+	cov.Gaps = append(cov.Gaps, offlineGaps(off)...)
+	cov.finish()
 	return Analysis{
 		Bundle:       newHeader(b.Manifest()),
-		Coverage:     newCoverageFrom(b, replicaGaps, rec),
+		Coverage:     cov,
 		Recorded:     rec.r,
 		Proxies:      proxies,
-		NotEvaluated: notEvaluated(),
+		NotEvaluated: notEvaluated(off.Ran),
+		Recomputed:   recomputedOf(off),
+		Differences:  differencesOf(off),
+		offline:      off,
 	}
 }
 
+// Offline returns the offline recompute of the bundle.
+func (a Analysis) Offline() Offline { return a.offline }
+
 // HasFinding reports whether the evaluated evidence has a finding of
-// severity warning or error: in the recorded report, or a listener with
-// Envoy error details (design §3.3, exit precedence row 2).
+// severity warning or error: in the recorded report, in the offline
+// recompute, or a listener with Envoy error details (design §3.3 row 2,
+// §15.6). A recorded finding the run clears still counts.
 func (a Analysis) HasFinding() bool {
-	if a.Recorded.HasFinding() {
+	if a.Recorded.HasFinding() || a.Recomputed.HasFinding() {
 		return true
 	}
 	for _, p := range a.Proxies {

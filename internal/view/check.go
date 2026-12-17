@@ -38,6 +38,8 @@ type InstallRef struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
 	Version   string `json:"version,omitempty"`
+	// UID is the controller Deployment UID, set only on the report a bundle saves.
+	UID string `json:"uid,omitempty"`
 }
 
 // Counts is the number of shown findings per severity.
@@ -50,6 +52,9 @@ type Counts struct {
 // InstallCheck is the report of one install.
 type InstallCheck struct {
 	Install InstallRef `json:"install"`
+	// ControllerUID is the UID of the controller Deployment check resolved;
+	// only the bundle's report writes it, as Install.UID.
+	ControllerUID string `json:"-"`
 	// State is the engine's roll-up and ignores any namespace filter.
 	State    string         `json:"state"`
 	Counts   Counts         `json:"counts"`
@@ -80,6 +85,14 @@ type CheckFinding struct {
 	Evidence  json.RawMessage `json:"evidence,omitempty"`
 	NextSteps []NextStep      `json:"nextSteps,omitempty"`
 	Fix       *Fix            `json:"fix,omitempty"`
+	// Compare lets offline analysis match this finding with a recomputed one.
+	Compare *Compare `json:"compare,omitempty"`
+}
+
+// Compare is a finding's comparison key and reason, as the engine built them.
+type Compare struct {
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
 }
 
 // NextStep is a command that helps to learn more about a finding.
@@ -254,6 +267,9 @@ func installCheck(m *engine.Model, im *engine.InstallModel, reg *extension.Regis
 		Groups:   []CheckGroup{},
 		Checks:   []CheckStatus{},
 	}
+	if r.Deployment != nil {
+		ic.ControllerUID = string(r.Deployment.UID)
+	}
 	fs := im.Health.Findings
 	// pos is a finding's place in diagnosis order; groups index fs, so resolve them before filtering.
 	pos := make([]int, len(fs))
@@ -334,12 +350,7 @@ func checkFinding(f *health.Finding, in diagnose.Input, cmds diagnose.Commands, 
 	if f.Since != nil && (from.IsZero() || f.Since.Before(from)) {
 		cf.Since = new(f.Since.UTC())
 	}
-	if f.Facts != nil {
-		// An evidence that cannot be marshalled is left out rather than failing the report.
-		if b, err := json.Marshal(f.Facts); err == nil && string(b) != "null" && string(b) != "{}" {
-			cf.Evidence = red.JSON(b)
-		}
-	}
+	cf.Evidence = Evidence(f.Facts, red)
 	if cmds != nil {
 		fs := []health.Finding{*f}
 		// Steps reads members by index: pass this finding alone at index 0.
@@ -347,10 +358,27 @@ func checkFinding(f *health.Finding, in diagnose.Input, cmds diagnose.Commands, 
 			cf.NextSteps = append(cf.NextSteps, NextStep{Description: s.Title, Command: s.Command, Note: s.Note})
 		}
 	}
+	if f.Compare != nil {
+		cf.Compare = &Compare{Key: f.Compare.Key, Reason: f.Compare.Reason}
+	}
 	if fx := diagnose.Fix(f); fx != nil {
 		cf.Fix = &Fix{Title: fx.Title, Target: fx.Target, Create: fx.Create, Path: fx.Path, YAML: fx.YAML, Basis: fx.Basis}
 	}
 	return cf
+}
+
+// Evidence is the JSON projection of a finding's typed facts that check
+// shows, redacted by red; nil when there are none. bundle analyze shares it.
+func Evidence(facts health.Evidence, red Redactor) json.RawMessage {
+	if facts == nil {
+		return nil
+	}
+	// An evidence that cannot be marshalled is left out rather than failing the report.
+	b, err := json.Marshal(facts)
+	if err != nil || string(b) == "null" || string(b) == "{}" {
+		return nil
+	}
+	return red.JSON(b)
 }
 
 func checkStatus(cr health.CheckResult, red Redactor) CheckStatus {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/DuncanDoyle/kgwbundle"
+	"github.com/DuncanDoyle/snellius/pkg/cache"
 	"github.com/DuncanDoyle/snellius/pkg/extension"
 	"github.com/DuncanDoyle/snellius/pkg/install"
 	"github.com/spf13/cobra"
@@ -25,6 +26,7 @@ import (
 
 	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/collect"
+	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 	"github.com/DuncanDoyle/kgwctl/internal/load"
 	"github.com/DuncanDoyle/kgwctl/internal/proxydump"
 	"github.com/DuncanDoyle/kgwctl/internal/redact"
@@ -48,17 +50,39 @@ type bundleTestHooks struct {
 	Scraper collect.Scraper
 	// BeforeOutput runs just before the output is created, as a slow destination would.
 	BeforeOutput func()
+	// OfflineRun replaces offline.Run for bundle analyze.
+	OfflineRun bundleview.Runner
+	// Analyzed receives the analysis bundle analyze built, before it is printed.
+	Analyzed func(bundleview.Analysis)
+	// Workers is the collector pool size passed to ib.RunOptions; 0 is the default.
+	Workers int
+	// BeforeCollector runs with a collector's name just before that collector starts.
+	BeforeCollector func(name string)
+}
+
+// hookedCollector runs before, with the collector's name, ahead of Collect.
+type hookedCollector struct {
+	pb.Collector
+	before func(name string)
+}
+
+// Collect implements pb.Collector.
+func (c hookedCollector) Collect(ctx context.Context, env pb.Env, s pb.Sink) error {
+	c.before(c.Name())
+	return c.Collector.Collect(ctx, env, s)
 }
 
 // collectorDeps are what built-in collectors read beyond Env; zero values
 // are enough for their names.
 type collectorDeps struct {
-	f      *Flags
-	rc     *rest.Config // guarded
-	res    *load.Result
-	dialer proxydump.Dialer
-	logs   collect.LogSource
-	scrape collect.Scraper
+	f *Flags
+	// registry is how the check report records reg: kgwbundle.RegistryStock or RegistryCustom.
+	registry string
+	rc       *rest.Config // guarded
+	res      *load.Result
+	dialer   proxydump.Dialer
+	logs     collect.LogSource
+	scrape   collect.Scraper
 	// noEndpoints is --no-endpoints: no EDS config dump and no clusters capture.
 	noEndpoints bool
 	// noInstall is set when complete detection found no install (design §3.2).
@@ -73,7 +97,7 @@ func builtinCollectors(reg *extension.Registry, build BuildInfo, d collectorDeps
 		install, logs = omitNoInstall{install, pb.InstallDir}, omitNoInstall{logs, pb.ControllerDir}
 	}
 	return []pb.Collector{collect.Resources(collect.Registry(reg)), collect.Workloads(), install,
-		collect.Version(build, d.res, d.dialer), collect.API(), newCheckCollector(d.f, d.rc, reg, build, hooks.Check), logs,
+		collect.Version(build, d.res, d.dialer), collect.APIFrom(d.rc), newCheckCollector(d.f, d.rc, reg, d.registry, build, hooks.Check), logs,
 		collect.ControllerMetrics(d.scrape), collect.ProxyMetrics(d.scrape), collect.ProxyAdmin(d.dialer, d.noEndpoints)}
 }
 
@@ -97,7 +121,7 @@ func (c omitNoInstall) Collect(ctx context.Context, env pb.Env, s pb.Sink) error
 
 // newBundleCmd builds the bundle command (phase 4 design §3). extra are the
 // downstream collectors, registered after the built-in ones.
-func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector, hooks bundleTestHooks) *cobra.Command {
+func newBundleCmd(reg *extension.Registry, registry string, build BuildInfo, extra []pb.Collector, hooks bundleTestHooks) *cobra.Command {
 	var (
 		output                 string
 		since, timeout         time.Duration
@@ -168,7 +192,8 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			}
 			// Every bundle-owned client, install detection included, goes through the guard (§6.1).
 			// Collectors list per kind and namespace, so they get install detection's throttle.
-			grc := load.ThrottleDefaults(ib.Guard(rc))
+			// Observe lets the writer see each list page's status and raw body (phase 4c §14.3).
+			grc := load.ThrottleDefaults(ib.Observe(ib.Guard(rc)))
 			// Server Warning headers are dropped: their text never reaches stderr (§7.1).
 			grc.WarningHandler, grc.WarningHandlerWithContext = rest.NoWarnings{}, rest.NoWarnings{}
 			kube, err := kubernetes.NewForConfig(grc)
@@ -234,11 +259,25 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			dctx, dcancel := f.Context(rctx)
 			defer dcancel()
 			defer context.AfterFunc(dctx, func() { bcancel(context.Cause(dctx)) })()
+			detStart := now()
 			res, err := loadBundle(dctx, reg, dc)
+			detObserved := kgwbundle.Observed{Start: detStart.UTC(), End: now().UTC()}
+			// Read before dcancel: detection is late only when its deadline ended the load.
+			detEnded := dctx.Err() != nil
 			dcancel()
 			// An interrupt aborts; any other detection failure is sealed without cluster data (D-030).
 			if err != nil && cmd.Context().Err() != nil {
 				return &ExitError{Code: 2, Err: loadError(cmd.Context(), err, rc.Host)}
+			}
+			// The detection fact reads only detection's inputs. Scope, the timeout item and
+			// warnings read every input but the endpoint watches, as before.
+			detectLate := res != nil && detEnded && stillLoading(res, isDetectorInput)
+			loadLate := res != nil && detEnded && stillLoading(res, notEndpoints)
+			// Detection's facts are taken before an --install that names no install drops res (design §14.6).
+			det := detection(reg.Detectors, res, err, detectLate, detObserved)
+			var found []ib.FoundInstall
+			if res != nil {
+				found = foundInstalls(reg, res)
 			}
 			var (
 				noData     error  // why the archive holds no cluster data
@@ -249,7 +288,6 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				detectItem, notStarted = detectionOutcome(err)
 				noData = detectionError(err, notStarted, rc.Host)
 			}
-			detectLate := res != nil && stillLoading(res)
 			explicitNs := cmd.Flags().Changed(flagNamespace)
 			var (
 				scope    = baseScope(f, explicitNs)
@@ -263,11 +301,11 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				proxyInv *kgwbundle.ProxyInventory
 			)
 			if res != nil {
-				scope, gws, keep, warns, err = resolveScope(f, explicitNs, detectLate, res)
+				scope, gws, keep, warns, err = resolveScope(f, explicitNs, loadLate, res)
 				if errors.Is(err, errNoSuchInstall) {
 					// With detection cut, the pinned install may just not have loaded yet.
 					detectItem, notStarted, noData = errNoSuchInstall, errNoSuchInstall.Error(), err
-					if detectLate {
+					if loadLate {
 						detectItem, notStarted = errDetectionTimeout, msgDetectionTimeout
 						noData = errors.New(msgDetectionTimeout + " before the --install install was found")
 					}
@@ -283,7 +321,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 					warns = append(warns, e.Error())
 				}
 			}
-			if detectLate && res != nil {
+			if loadLate {
 				warns = append([]string{"install detection timed out; installs and Gateways may be missing"}, warns...)
 			}
 			for _, w := range warns {
@@ -302,7 +340,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			// The writer hides the real host in error text; the manifest only gets the placeholder.
 			w := ib.NewWriter(dest, sp, root, limits, redact.Options{ExtraHeaders: redactHeaders, MaxSize: limits.MaxSize}, rc.Host, now)
 			inv := w.Sink(inventoryName)
-			if detectItem == nil && detectLate {
+			if detectItem == nil && loadLate {
 				// Detection ended at a deadline: installs and Gateways may be missing.
 				detectItem = errDetectionTimeout
 			}
@@ -326,11 +364,13 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				Now:            now,
 				RequestTimeout: f.RequestTimeout,
 			}
+			markSelected(found, scope)
 			m := ib.Manifest{
 				Build:   ib.BuildInfo{Version: build.Version, Commit: build.Commit},
 				Context: kctx, Server: apiserverPlaceholder,
 				Flags: ib.RecordFlags(cmd.Flags()), Window: env.Window, Start: t0,
 				Scope: scope, Replicas: replicas, ProxyInventory: proxyInv,
+				Detection: det, Found: found, Guarantees: []string{kgwbundle.GuaranteeInstallDetection},
 			}
 			dialer := hooks.Dialer
 			if dialer == nil {
@@ -341,10 +381,15 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 				logs = collect.KubeLogSource(kube)
 			}
 			// A cut detection or an unread detection input leaves an absent install unknown.
-			noInstall := res != nil && installsAbsent(res, detectLate)
-			cs = append(builtinCollectors(reg, build, collectorDeps{f: f, rc: grc, res: res, dialer: dialer, logs: logs, scrape: scrape,
+			noInstall := res != nil && installsAbsent(res, loadLate)
+			cs = append(builtinCollectors(reg, build, collectorDeps{f: f, registry: registry, rc: grc, res: res, dialer: dialer, logs: logs, scrape: scrape,
 				noEndpoints: noEndpoints, noInstall: noInstall}, hooks), extra...)
-			ro := ib.RunOptions{Skip: skipSet, Deadline: deadline}
+			if hooks.BeforeCollector != nil {
+				for i := range cs {
+					cs[i] = hookedCollector{cs[i], hooks.BeforeCollector}
+				}
+			}
+			ro := ib.RunOptions{Skip: skipSet, Deadline: deadline, Workers: hooks.Workers}
 			if noInstall {
 				ro.NoInstall = noInstallCollectors
 			}
@@ -365,7 +410,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 			if !holdsClusterData(w, m) {
 				if noData == nil {
 					noData = errors.New("no collector wrote cluster data")
-					if detectLate {
+					if loadLate {
 						noData = errors.New(msgDetectionTimeout + "; no collector wrote cluster data")
 					}
 				}
@@ -377,7 +422,7 @@ func newBundleCmd(reg *extension.Registry, build BuildInfo, extra []pb.Collector
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		return &ExitError{Code: 2, Err: fmt.Errorf("%w\nUsage: %s", err, c.UseLine())}
 	})
-	cmd.AddCommand(newBundleAnalyzeCmd())
+	cmd.AddCommand(newBundleAnalyzeCmd(hooks))
 	fs := cmd.Flags()
 	fs.StringVarP(&output, "output", "o", "", "Output file; default kgwctl-bundle-<UTC time>.tar.gz, - for stdout")
 	fs.DurationVar(&since, "since", 24*time.Hour, "Include logs and Events newer than this")
@@ -464,15 +509,26 @@ func detectionError(err error, outcome, host string) error {
 	return loadError(context.Background(), err, host)
 }
 
-// stillLoading reports whether detection ended with inputs still loading,
-// which happens only when its context ended first.
-func stillLoading(res *load.Result) bool {
-	for _, in := range res.Inputs {
-		if in.State == load.StateLoading {
+// stillLoading reports whether an input that keep accepts was still loading
+// when the load returned. Callers also check that the deadline ended.
+func stillLoading(res *load.Result, keep func(schema.GroupVersionResource) bool) bool {
+	for gvr, in := range res.Inputs {
+		if keep(gvr) && in.State == load.StateLoading {
 			return true
 		}
 	}
 	return false
+}
+
+// isDetectorInput selects the inputs detection reads (Deployments, Pods).
+func isDetectorInput(gvr schema.GroupVersionResource) bool {
+	return slices.Contains(detectorInputs, gvr)
+}
+
+// notEndpoints selects every input but the endpoint watches, which neither
+// installs nor Gateways depend on.
+func notEndpoints(gvr schema.GroupVersionResource) bool {
+	return gvr != cache.ServicesGVR && gvr != cache.EndpointSlicesGVR
 }
 
 // loadError classifies a failed install detection: interrupted, no reachable

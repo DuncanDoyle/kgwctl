@@ -144,8 +144,9 @@ func TestObjectListItemKinds(t *testing.T) {
 }
 
 func TestScalarUnderCredentialKey(t *testing.T) {
-	const in = `{"password":123456,"auth":{"token":true},"tokens":[42],"port":8080,"secretName":7,"name":null,
-		"hdr":{"name":"x-api-key","value":98765}}`
+	// Booleans under a credential key keep their value (O7); in a sensitive pair they stay masked.
+	const in = `{"password":123456,"auth":{"token":false},"tokens":[42],"port":8080,"secretName":7,"name":null,
+		"hdr":{"name":"x-api-key","value":98765},"flag":{"name":"x-api-key","value":true}}`
 	check := func(t *testing.T, out []byte, fs []redact.Finding) {
 		t.Helper()
 		for _, s := range []string{"123456", "true", "42", "98765"} {
@@ -153,7 +154,7 @@ func TestScalarUnderCredentialKey(t *testing.T) {
 				t.Errorf("%s kept:\n%s", s, out)
 			}
 		}
-		for _, s := range []string{"8080", `"secretName": 7`, `"name": null`} {
+		for _, s := range []string{"8080", `"secretName": 7`, `"name": null`, `"token": false`} {
 			if !strings.Contains(string(out), s) {
 				t.Errorf("%s lost:\n%s", s, out)
 			}

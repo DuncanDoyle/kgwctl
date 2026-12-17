@@ -319,3 +319,33 @@ func TestLoadRequestedNotLoaded(t *testing.T) {
 		t.Fatalf("err = %v, want a non-timeout error", err)
 	}
 }
+
+// TestLoadSkipsEndpointWait: Load returns once the core inputs settle, before
+// its deadline, though the EndpointSlices list never answers; that input reads loading.
+func TestLoadSkipsEndpointWait(t *testing.T) {
+	env := testenv.New(t, testenv.Options{Fixtures: []string{healthy}})
+	hold := make(chan struct{})
+	t.Cleanup(func() { close(hold) })
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io"}, testenv.Action{Until: hold})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	c, err := load.NewClients(ctx, restConfig(t, env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := load.Load(ctx, c, extension.New(), load.Needs{})
+	if ctx.Err() != nil {
+		t.Fatalf("Load returned at its deadline: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if in := input(t, r, cache.EndpointSlicesGVR); in.State != load.StateLoading {
+		t.Errorf("endpointslices = %+v, want loading", in)
+	}
+	for gvr, in := range r.Inputs {
+		if gvr != cache.EndpointSlicesGVR && gvr != cache.ServicesGVR && in.State == load.StateLoading {
+			t.Errorf("%s is loading", gvr)
+		}
+	}
+}

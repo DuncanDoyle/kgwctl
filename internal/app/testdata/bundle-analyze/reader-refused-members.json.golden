@@ -94,6 +94,11 @@
           "kind": "check-report",
           "subject": "check/check.json",
           "reason": "no record"
+        },
+        {
+          "kind": "offline",
+          "subject": "run",
+          "reason": "no capture end"
         }
       ],
       "items": [
@@ -150,6 +155,20 @@
           "valid": true,
           "clipped": false
         }
+      ],
+      "unknownFacts": [
+        {
+          "fact": "lists",
+          "reason": "fact not guaranteed by the writer"
+        },
+        {
+          "fact": "install-detection",
+          "reason": "fact not guaranteed by the writer"
+        },
+        {
+          "fact": "labels-marked",
+          "reason": "fact not guaranteed by the writer"
+        }
       ]
     },
     "recorded": {
@@ -169,6 +188,24 @@
       "stats",
       "metrics",
       "proxy-admin"
-    ]
+    ],
+    "recomputed": {
+      "ran": false,
+      "error": "no capture end",
+      "evaluated": [
+        {
+          "check": "controller pods",
+          "branch": "not-ready"
+        },
+        {
+          "check": "stuck rollouts",
+          "branch": "controller"
+        }
+      ],
+      "installs": [],
+      "coverage": [],
+      "adapterRejections": [],
+      "compared": false
+    }
   }
 }

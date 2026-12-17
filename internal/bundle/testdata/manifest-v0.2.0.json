@@ -1,0 +1,365 @@
+{
+  "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
+  "kind": "BundleManifest",
+  "item": {
+    "formatVersion": 1,
+    "build": {
+      "version": "v0.2.0",
+      "commit": "abc",
+      "date": "2026-11-30"
+    },
+    "context": "kind-kgw",
+    "server": "https://\u003credacted\u003e",
+    "flags": [
+      {
+        "name": "timeout",
+        "value": "5m"
+      },
+      {
+        "name": "no-endpoints"
+      }
+    ],
+    "scope": {
+      "namespace": "kgateway-system",
+      "installs": [
+        {
+          "namespace": "kgateway-system",
+          "deployment": "kgateway",
+          "chosen": "flag",
+          "metricsPort": 9092,
+          "discovery": {
+            "mode": "selectors",
+            "selectors": [
+              "a=b"
+            ],
+            "selectorsOmitted": 2,
+            "source": "s",
+            "reason": "r",
+            "unwatched": [
+              "x"
+            ],
+            "unwatchedOmitted": 3
+          }
+        },
+        {
+          "namespace": "other",
+          "deployment": "kgw"
+        }
+      ],
+      "allControllers": true,
+      "workloadNamespaces": [
+        "gw"
+      ],
+      "installsOmitted": 1,
+      "workloadNamespacesOmitted": 4,
+      "outsideBound": [
+        "backend"
+      ],
+      "outsideBoundOmitted": 5
+    },
+    "window": {
+      "start": "2026-11-22T09:00:00Z",
+      "since": "2026-11-22T09:59:00Z",
+      "tail": 10
+    },
+    "start": "2026-11-22T10:00:00Z",
+    "sealed": "2026-11-22T10:00:01Z",
+    "end": "2026-11-22T10:00:02Z",
+    "finalization": "complete",
+    "replicas": [
+      {
+        "namespace": "gw",
+        "pod": "p-0",
+        "uid": "u-0",
+        "role": "proxy",
+        "owner": "gw/http",
+        "identity": "annotation",
+        "ready": true,
+        "terminating": true,
+        "phase": "Running",
+        "containers": [
+          {
+            "name": "envoy",
+            "init": true,
+            "restarts": 2
+          }
+        ],
+        "startTime": "2026-11-22T10:00:00Z",
+        "metricsPort": 19000,
+        "metricsPortDeclared": true
+      },
+      {
+        "namespace": "gw",
+        "pod": "p-1",
+        "role": "controller",
+        "ready": false
+      }
+    ],
+    "collectors": [
+      {
+        "name": "c",
+        "status": "partial",
+        "reason": "r",
+        "durationMs": 5,
+        "error": "e",
+        "late": 1
+      }
+    ],
+    "items": [
+      {
+        "path": "p/",
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/list",
+        "size": 1,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "list",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/log",
+        "size": 2,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "log",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/previous-log",
+        "size": 3,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "previous-log",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/metrics",
+        "size": 4,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "metrics",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/config-dump",
+        "size": 5,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "config-dump",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/config-dump-eds",
+        "size": 6,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "config-dump-eds",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/stats",
+        "size": 7,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "stats",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/server-info",
+        "size": 8,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "server-info",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/certs",
+        "size": 9,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "certs",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/clusters",
+        "size": 10,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "clusters",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/check",
+        "size": 11,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "check",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/custom",
+        "size": 12,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "custom",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "p/Op(13)",
+        "size": 13,
+        "contentType": "text",
+        "capturedAt": "2026-11-22T10:00:00Z",
+        "source": {
+          "namespace": "gw",
+          "pod": "p-0",
+          "uid": "u-0",
+          "container": "envoy",
+          "operation": "Op(13)",
+          "identity": "verified"
+        },
+        "status": "ok",
+        "reason": "\u003cr\u003e",
+        "redactions": 1
+      },
+      {
+        "path": "zero-source",
+        "status": "dropped"
+      }
+    ],
+    "excluded": [
+      {
+        "kind": "core/Pod",
+        "reason": "ownership",
+        "count": 2
+      }
+    ],
+    "replicasOmitted": 1,
+    "collectorsOmitted": 2,
+    "itemsOmitted": 3,
+    "memberLimit": {
+      "limit": 200000,
+      "refused": 7
+    }
+  }
+}

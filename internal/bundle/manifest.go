@@ -72,6 +72,11 @@ type Item struct {
 	Status      pb.ItemStatus `json:"status"`
 	Reason      string        `json:"reason,omitempty"`
 	Redactions  int           `json:"redactions,omitempty"`
+	// List names the list outcome whose objects the item holds, or whose LIST
+	// failed; set at commit.
+	List string `json:"list,omitempty"`
+	// Observed is the item's own read window; an item of a list uses its list's.
+	Observed kgwbundle.Observed `json:"observed,omitzero"`
 }
 
 // Manifest is the content of manifest.json.
@@ -99,6 +104,34 @@ type Manifest struct {
 	MemberLimit kgwbundle.MemberLimit `json:"memberLimit,omitzero"`
 	// ProxyInventory is the proxy Pod list's outcome; it survives bounding too.
 	ProxyInventory *kgwbundle.ProxyInventory `json:"proxyInventory,omitempty"`
+	// Guarantees are the facts the writer vouches for, such as
+	// kgwbundle.GuaranteeLabelsMarked; they survive bounding too.
+	Guarantees []string `json:"guarantees,omitempty"`
+	// Lists are the outcomes of the built-in LISTs, under GuaranteeLists.
+	Lists        []kgwbundle.ListOutcome `json:"lists,omitempty"`
+	ListsOmitted int                     `json:"listsOmitted,omitempty"`
+	// Detection, Found and FoundOmitted are install detection's facts, under
+	// GuaranteeInstallDetection; toWire writes them into the scope.
+	Detection    *kgwbundle.Detection `json:"-"`
+	Found        []FoundInstall       `json:"-"`
+	FoundOmitted int                  `json:"-"`
+}
+
+// FoundInstall is one install detection resolved, as kgwbundle.FoundInstall
+// with the discovery scope of pkg/bundle, so Bound caps it like an install's.
+type FoundInstall struct {
+	// ID is the install ID detection resolved, as --install names it.
+	ID                             string
+	Namespace, Deployment, UID     string
+	Generation, ObservedGeneration int64
+	PodSelector                    string
+	Detector                       string
+	ControllerNames                []string
+	Selected                       bool
+	Discovery                      pb.DiscoveryScope
+	ScopeSource, ScopeProvider     string
+	ScopePod                       *kgwbundle.PodRef
+	Pods                           []kgwbundle.FoundPod
 }
 
 // WriteManifest writes m, converted to the wire types at the current format
@@ -125,6 +158,9 @@ func toWire(m Manifest) kgwbundle.Manifest {
 			WorkloadNamespacesOmitted: m.Scope.WorkloadNamespacesOmitted,
 			OutsideBound:              m.Scope.OutsideBound,
 			OutsideBoundOmitted:       m.Scope.OutsideBoundOmitted,
+			Detection:                 m.Detection,
+			Found:                     convert(m.Found, wireFound),
+			FoundOmitted:              m.FoundOmitted,
 		},
 		Window:       kgwbundle.Window(m.Window),
 		Start:        m.Start,
@@ -146,6 +182,9 @@ func toWire(m Manifest) kgwbundle.Manifest {
 		Truncated:         m.Truncated,
 		MemberLimit:       m.MemberLimit,
 		ProxyInventory:    m.ProxyInventory,
+		Guarantees:        m.Guarantees,
+		Lists:             m.Lists,
+		ListsOmitted:      m.ListsOmitted,
 	}
 }
 
@@ -162,7 +201,32 @@ func convert[S, D any](s []S, f func(S) D) []D {
 
 func wireInstall(in pb.Install) kgwbundle.Install {
 	return kgwbundle.Install{Namespace: in.Namespace, Deployment: in.Deployment, Chosen: in.Chosen, MetricsPort: in.MetricsPort,
-		Discovery: kgwbundle.DiscoveryScope(in.Discovery)}
+		Discovery: wireDiscovery(in.Discovery)}
+}
+
+// wireDiscovery copies d field by field: the wire type has fields pkg/bundle's has not.
+// It cuts each selector to maxString bytes, counting the cut ones in SelectorsClipped.
+func wireDiscovery(d pb.DiscoveryScope) kgwbundle.DiscoveryScope {
+	sel, clipped := d.Selectors, 0
+	for i, s := range d.Selectors {
+		if len(s) <= maxString {
+			continue
+		}
+		if clipped == 0 {
+			sel = slices.Clone(d.Selectors)
+		}
+		sel[i] = cut(s, maxString)
+		clipped++
+	}
+	return kgwbundle.DiscoveryScope{Mode: d.Mode, Selectors: sel, SelectorsOmitted: d.SelectorsOmitted, SelectorsClipped: clipped,
+		Source: d.Source, Reason: d.Reason, Unwatched: d.Unwatched, UnwatchedOmitted: d.UnwatchedOmitted}
+}
+
+func wireFound(f FoundInstall) kgwbundle.FoundInstall {
+	return kgwbundle.FoundInstall{ID: f.ID, Namespace: f.Namespace, Deployment: f.Deployment, UID: f.UID, Generation: f.Generation,
+		ObservedGeneration: f.ObservedGeneration, PodSelector: f.PodSelector, Detector: f.Detector, ControllerNames: f.ControllerNames,
+		Selected: f.Selected, Discovery: wireDiscovery(f.Discovery), ScopeSource: f.ScopeSource, ScopeProvider: f.ScopeProvider,
+		ScopePod: f.ScopePod, Pods: f.Pods}
 }
 
 func wireReplica(r pb.Replica) kgwbundle.Replica {
@@ -182,7 +246,7 @@ func wireItem(it Item) kgwbundle.Item {
 		ws.Operation = s.Operation.String()
 	}
 	return kgwbundle.Item{Path: it.Path, Size: it.Size, ContentType: it.ContentType, CapturedAt: it.CapturedAt, Source: ws,
-		Status: kgwbundle.ItemStatus(it.Status), Reason: it.Reason, Redactions: it.Redactions}
+		Status: kgwbundle.ItemStatus(it.Status), Reason: it.Reason, Redactions: it.Redactions, List: it.List, Observed: it.Observed}
 }
 
 type countWriter struct{ n int64 }
@@ -224,8 +288,8 @@ func cutEscaped(s string, n int) string {
 
 // Bound limits m so that its encoding is at most max bytes (no limit when max
 // is not positive). It drops list entries in this order, recording each drop
-// in an omitted count: items, replicas, workload namespaces, outside-bound
-// namespaces, unwatched namespace names, selectors, installs, collectors. When that is not enough it
+// in an omitted count: items, list outcomes, replicas, workload namespaces, outside-bound
+// namespaces, found installs, unwatched namespace names, selectors, installs, collectors. When that is not enough it
 // replaces m with a minimal manifest marked Truncated. Every field of the
 // minimal manifest is capped, so it stays under 1 MiB, below the smallest
 // manifest cap.
@@ -241,6 +305,10 @@ func Bound(m *Manifest, max int64) {
 	fit(m, max, len(items), func(k int) {
 		m.Items, m.ItemsOmitted = items[:k], itemsOm+len(items)-k
 	})
+	lists, listsOm := m.Lists, m.ListsOmitted
+	fit(m, max, len(lists), func(k int) {
+		m.Lists, m.ListsOmitted = lists[:k], listsOm+len(lists)-k
+	})
 	reps, repsOm := m.Replicas, m.ReplicasOmitted
 	fit(m, max, len(reps), func(k int) {
 		m.Replicas, m.ReplicasOmitted = reps[:k], repsOm+len(reps)-k
@@ -252,6 +320,10 @@ func Bound(m *Manifest, max int64) {
 	obs, obsOm := m.Scope.OutsideBound, m.Scope.OutsideBoundOmitted
 	fit(m, max, len(obs), func(k int) {
 		m.Scope.OutsideBound, m.Scope.OutsideBoundOmitted = obs[:k], obsOm+len(obs)-k
+	})
+	found, foundOm := m.Found, m.FoundOmitted
+	fit(m, max, len(found), func(k int) {
+		m.Found, m.FoundOmitted = found[:k], foundOm+len(found)-k
 	})
 	fitInstallLists(m, max, func(d *pb.DiscoveryScope) (*[]string, *int) { return &d.Unwatched, &d.UnwatchedOmitted })
 	fitInstallLists(m, max, func(d *pb.DiscoveryScope) (*[]string, *int) { return &d.Selectors, &d.SelectorsOmitted })
@@ -322,29 +394,62 @@ func max2(a, b int) int {
 	return b
 }
 
-// capStrings applies the per-string and per-install caps. Selectors get the
-// pattern pass before the cut, since a valid label value can hold a credential.
+// capStrings applies the per-string and per-install caps. Selectors, watch
+// selectors included, get the pattern pass, since a valid label value can hold
+// a credential; wireDiscovery cuts them afterwards and counts the cuts.
 func capStrings(m *Manifest) {
 	m.Build.Version = cut(m.Build.Version, maxString)
 	m.Build.Commit = cut(m.Build.Commit, maxString)
 	m.Build.Date = cut(m.Build.Date, maxString)
 	ins := slices.Clone(m.Scope.Installs)
 	for i := range ins {
-		d := &ins[i].Discovery
-		if len(d.Selectors) > maxSelectors {
-			d.SelectorsOmitted += len(d.Selectors) - maxSelectors
-			d.Selectors = d.Selectors[:maxSelectors]
-		}
-		sel := make([]string, len(d.Selectors))
-		for j, s := range d.Selectors {
-			sel[j] = cut(redact.Pattern(s), maxString)
-		}
-		if len(sel) > 0 {
-			d.Selectors = sel
-		}
+		capSelectors(&ins[i].Discovery)
 	}
 	if ins != nil {
 		m.Scope.Installs = ins
+	}
+	// Found holds label values too: selectors and pod-template-hash get the pattern pass.
+	// So does the ID, as in the recorded check report, so the two agree.
+	found := slices.Clone(m.Found)
+	for i := range found {
+		f := &found[i]
+		f.ID = redact.Pattern(f.ID)
+		capSelectors(&f.Discovery)
+		f.PodSelector = redact.Pattern(f.PodSelector)
+		if f.Pods != nil {
+			f.Pods = slices.Clone(f.Pods)
+			for j := range f.Pods {
+				f.Pods[j].PodTemplateHash = redact.Pattern(f.Pods[j].PodTemplateHash)
+			}
+		}
+	}
+	if found != nil {
+		m.Found = found
+	}
+	// Watch selectors are detector label values; the caller's Detection is not changed.
+	if d := m.Detection; d != nil && d.WatchSelectors != nil {
+		c := *d
+		c.WatchSelectors = slices.Clone(d.WatchSelectors)
+		for i := range c.WatchSelectors {
+			c.WatchSelectors[i].Selector = redact.Pattern(c.WatchSelectors[i].Selector)
+		}
+		m.Detection = &c
+	}
+}
+
+// capSelectors keeps at most maxSelectors selectors of d, counting the rest
+// in SelectorsOmitted, and gives each the pattern pass.
+func capSelectors(d *pb.DiscoveryScope) {
+	if len(d.Selectors) > maxSelectors {
+		d.SelectorsOmitted += len(d.Selectors) - maxSelectors
+		d.Selectors = d.Selectors[:maxSelectors]
+	}
+	sel := make([]string, len(d.Selectors))
+	for j, s := range d.Selectors {
+		sel[j] = redact.Pattern(s)
+	}
+	if len(sel) > 0 {
+		d.Selectors = sel
 	}
 }
 
@@ -397,9 +502,12 @@ func minimal(m Manifest) Manifest {
 		ReplicasOmitted:   m.ReplicasOmitted + len(m.Replicas),
 		CollectorsOmitted: m.CollectorsOmitted + len(m.Collectors),
 		ItemsOmitted:      m.ItemsOmitted + len(m.Items),
+		ListsOmitted:      m.ListsOmitted + len(m.Lists),
+		FoundOmitted:      m.FoundOmitted + len(m.Found),
 		Truncated:         true,
 		MemberLimit:       m.MemberLimit,
 		ProxyInventory:    m.ProxyInventory,
+		Guarantees:        m.Guarantees,
 	}
 	for i, f := range m.Flags {
 		if i == maxMinimalFlags {

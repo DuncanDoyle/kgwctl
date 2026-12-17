@@ -20,6 +20,8 @@ type BuildInfo = app.BuildInfo
 type options struct {
 	name     string
 	registry *extension.Registry
+	// custom is set by WithRegistry; the bundle's check report then records registry "custom".
+	custom   bool
 	commands []*cobra.Command
 	build    BuildInfo
 
@@ -37,7 +39,11 @@ func WithName(name string) Option { return func(o *options) { o.name = name } }
 // A vendor's checks, collectors and kinds belong in its own Snellius pack
 // (extension.WithPack). extension.WithDetectors attaches detectors to the
 // default kgateway pack, so the installs they claim get the kgateway checks.
-func WithRegistry(r *extension.Registry) Option { return func(o *options) { o.registry = r } }
+// A bundle's check report records a non-nil registry as "custom", so a reader
+// can tell a report from the stock build.
+func WithRegistry(r *extension.Registry) Option {
+	return func(o *options) { o.registry, o.custom = r, r != nil }
+}
 
 // WithCommands adds top-level commands.
 func WithCommands(c ...*cobra.Command) Option {
@@ -73,7 +79,7 @@ func NewRootCommand(opts ...Option) *cobra.Command {
 		o.registry = extension.New()
 	}
 	logIgnored(o.registry)
-	return app.NewRoot(app.Config{Name: o.name, Registry: o.registry, Commands: o.commands, Collectors: o.collectors, Modules: o.modules, Build: o.build})
+	return app.NewRoot(app.Config{Name: o.name, Registry: o.registry, CustomRegistry: o.custom, Commands: o.commands, Collectors: o.collectors, Modules: o.modules, Build: o.build})
 }
 
 // Execute runs root and returns the exit code: 0, or 1 after "Error: <msg>" on stderr.

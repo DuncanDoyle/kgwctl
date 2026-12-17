@@ -76,7 +76,7 @@ One command that collects what support asks for, so nobody hand-collects it (D-0
 - Close: tag `v0.1.0`, the first release.
 
 ### Phase 4c — Bundle analysis
-**Status:** In progress — 4c.1 and 4c.2 done (kgwbundle `v0.2.0`, 2026-12-01); 4c.3 `bundle analyze` next
+**Status:** In progress — 4c.1–4c.3 done; `bundle analyze` released in `v0.2.0` (2026-12-02); 4c.4 offline recompute waits on the Snellius library minor
 **Docs:** `docs/phases/phase-4c/`
 **Waits on:** none to start; where the bundle-to-snapshot reader lives is agreed with Snellius in the design (E16, snellius#74)
 

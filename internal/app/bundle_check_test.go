@@ -30,7 +30,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+	"sigs.k8s.io/yaml"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/app"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/print"
@@ -341,7 +343,7 @@ func normalizeJSON(t *testing.T, b []byte) any {
 }
 
 // TestCheckCollectorMatchesCheck: check/check.json is `check -o json` with the
-// same -n, apart from times and the producer.
+// same -n, apart from times, the producer and each install's controller uid.
 func TestCheckCollectorMatchesCheck(t *testing.T) {
 	env := checkEnv(t, checkInstall, checkController)
 	reg := statsRegistry(fakeStats{})
@@ -355,8 +357,16 @@ func TestCheckCollectorMatchesCheck(t *testing.T) {
 		t.Fatal("archive lacks check/check.json")
 	}
 	g, w := normalizeJSON(t, got), normalizeJSON(t, []byte(r.stdout))
-	// The producer is the one field the bundle adds.
-	delete(g.(map[string]any)["item"].(map[string]any), "producer")
+	// The producer and the install uids are the fields the bundle adds.
+	item := g.(map[string]any)["item"].(map[string]any)
+	delete(item, "producer")
+	for _, in := range item["installs"].([]any) {
+		ref := in.(map[string]any)["install"].(map[string]any)
+		if uid, _ := ref["uid"].(string); uid == "" {
+			t.Errorf("install %v has no uid", ref["id"])
+		}
+		delete(ref, "uid")
+	}
 	if !reflect.DeepEqual(g, w) {
 		t.Errorf("check.json differs from check -o json:\n got %s\nwant %s", got, r.stdout)
 	}
@@ -634,41 +644,150 @@ func TestBundleCheckRejectedPolicy(t *testing.T) {
 }
 
 // TestBundleCheckRecordsProducer: check/check.json names the kgwctl and
-// Snellius versions that wrote it; `check -o json` does not carry them.
+// Snellius versions, the main module and registry kind of the build that
+// wrote it, and each install's controller Deployment UID, the archived
+// controller copy's; kgwbundle reads them back. `check -o json` carries none.
 func TestBundleCheckRecordsProducer(t *testing.T) {
 	env := checkEnv(t, checkInstall, checkController)
 	reg := statsRegistry(fakeStats{})
 	// Test binaries before Go 1.27 carry no module deps, so the build info is injected.
 	const snellius = "v0.0.0-producer-test"
-	h := fastHooks(metricsScraper{})
-	h.BuildInfo = func() (*debug.BuildInfo, bool) {
-		return &debug.BuildInfo{Deps: []*debug.Module{{Path: "github.com/DuncanDoyle/snellius", Version: snellius}}}, true
-	}
-	a := archiveWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: h}, "-n", "kgateway-system", "--skip", "version")
-	b, ok := a.File("check/check.json")
-	if !ok {
-		t.Fatal("archive lacks check/check.json")
-	}
-	var doc struct {
-		Item struct {
-			Producer *struct{ Kgwctl, Snellius string } `json:"producer"`
-		} `json:"item"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		t.Fatal(err)
-	}
-	p := doc.Item.Producer
-	if p == nil {
-		t.Fatalf("check.json has no producer:\n%s", b)
-	}
-	if p.Kgwctl != testBuild.Version {
-		t.Errorf("producer.kgwctl %q, want %q", p.Kgwctl, testBuild.Version)
-	}
-	if p.Snellius != snellius {
-		t.Errorf("producer.snellius %q, want %q", p.Snellius, snellius)
+	for _, tc := range []struct {
+		name, module string
+		custom       bool
+		wantModule   string
+		wantRegistry string
+	}{
+		{"stock", "github.com/DuncanDoyle/kgwctl", false, "github.com/DuncanDoyle/kgwctl", kgwbundle.RegistryStock},
+		{"downstream main with its own registry", "example.test/vendorctl", true, "example.test/vendorctl", kgwbundle.RegistryCustom},
+		{"no main module", "", false, kgwbundle.Unknown, kgwbundle.RegistryStock},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := fastHooks(metricsScraper{})
+			h.BuildInfo = func() (*debug.BuildInfo, bool) {
+				return &debug.BuildInfo{Main: debug.Module{Path: tc.module}, Deps: []*debug.Module{{Path: "github.com/DuncanDoyle/snellius", Version: snellius}}}, true
+			}
+			var out, errb bytes.Buffer
+			cfg := app.Config{Registry: reg, CustomRegistry: tc.custom, Build: testBuild, Out: &out, Err: &errb, Now: testNow}
+			hooks := app.BundleTestHooks{Now: func() time.Time { return bundleNow }, Check: h}
+			args := []string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-", "-n", "kgateway-system", "--skip", "version"}
+			if code := run(app.NewRootWithBundleHooks(cfg, hooks), args...); code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, errb.String())
+			}
+			bdl, err := kgwbundle.Read(bytes.NewReader(out.Bytes()), kgwbundle.ReadOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rep, _, reason := kgwbundle.DecodeCheck(bdl)
+			if reason != "" || rep.Producer == nil || len(rep.Installs) != 1 {
+				t.Fatalf("DecodeCheck: %+v, %q", rep, reason)
+			}
+			want := kgwbundle.Producer{Kgwctl: testBuild.Version, Snellius: snellius, Module: tc.wantModule, Registry: tc.wantRegistry}
+			if *rep.Producer != want {
+				t.Errorf("producer %+v, want %+v", *rep.Producer, want)
+			}
+			in := rep.Installs[0]
+			copyUID := archivedUID(t, bundletest.Extract(t, bytes.NewReader(out.Bytes())), "install/"+in.Namespace+"/"+in.Name+".yaml")
+			if in.UID == kgwbundle.Unknown || in.UID != copyUID {
+				t.Errorf("install uid %q, want the archived controller copy's %q", in.UID, copyUID)
+			}
+		})
 	}
 	r := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
-	if strings.Contains(r.stdout, `"producer"`) {
-		t.Errorf("check -o json has a producer:\n%s", r.stdout)
+	var live struct {
+		Item struct {
+			Installs []struct {
+				Install map[string]any `json:"install"`
+			} `json:"installs"`
+			Producer any `json:"producer"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &live); err != nil {
+		t.Fatal(err)
+	}
+	if live.Item.Producer != nil || len(live.Item.Installs) != 1 || live.Item.Installs[0].Install["uid"] != nil {
+		t.Errorf("check -o json has a producer or an install uid:\n%s", r.stdout)
+	}
+}
+
+// archivedUID is the metadata.uid of the object archived at path.
+func archivedUID(t *testing.T, a bundletest.Archive, path string) string {
+	t.Helper()
+	b, ok := a.File(path)
+	if !ok {
+		t.Fatalf("archive lacks %s", path)
+	}
+	var obj struct {
+		Metadata struct {
+			UID string `json:"uid"`
+		} `json:"metadata"`
+	}
+	if err := yaml.Unmarshal(b, &obj); err != nil || obj.Metadata.UID == "" {
+		t.Fatalf("%s: uid %q, %v", path, obj.Metadata.UID, err)
+	}
+	return obj.Metadata.UID
+}
+
+// TestBundleCheckRecordsCompare: a recorded KGWUI-005 keeps the exact compare
+// key and reason of `check -o json` through the archive and the pattern pass,
+// and kgwbundle reads it as present. With KGWBUNDLE_CONFORMANCE_DIR set, the
+// archive is also written there as a conformance fixture.
+func TestBundleCheckRecordsCompare(t *testing.T) {
+	env := checkEnv(t, checkInstall, checkControllerDown)
+	reg := statsRegistry(fakeStats{})
+	live := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
+	var doc struct {
+		Item struct {
+			Installs []struct {
+				Findings []struct {
+					Code    string
+					Compare *struct{ Key, Reason string }
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(live.stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	var wantKey, wantReason string
+	for _, in := range doc.Item.Installs {
+		for _, f := range in.Findings {
+			if f.Code == "KGWUI-005" && f.Compare != nil {
+				wantKey, wantReason = f.Compare.Key, f.Compare.Reason
+			}
+		}
+	}
+	if wantKey == "" || wantReason == "" {
+		t.Fatalf("check -o json has no KGWUI-005 with compare key and reason:\n%s", live.stdout)
+	}
+	r := runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-o", "-", "--skip", "version")
+	if r.code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	b, err := kgwbundle.Read(strings.NewReader(r.stdout), kgwbundle.ReadOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, _, reason := kgwbundle.DecodeCheckFindings(b)
+	if reason != "" {
+		t.Fatalf("DecodeCheckFindings reason %q", reason)
+	}
+	found := false
+	for _, f := range fs {
+		if f.Code != "KGWUI-005" {
+			continue
+		}
+		found = true
+		if f.CompareState != kgwbundle.ComparePresent || f.CompareKey != wantKey || f.CompareReason != wantReason {
+			t.Errorf("KGWUI-005 compare %v %q %q, want present %q %q", f.CompareState, f.CompareKey, f.CompareReason, wantKey, wantReason)
+		}
+	}
+	if !found {
+		t.Fatalf("no recorded KGWUI-005 in %+v", fs)
+	}
+	if dir := os.Getenv(conformanceDirEnv); dir != "" {
+		if err := os.WriteFile(filepath.Join(dir, "check-compare.tar.gz"), []byte(r.stdout), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
