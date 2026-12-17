@@ -57,13 +57,13 @@ COVERAGE: incomplete, 4 gaps
   Unknown facts (not gaps): none
 
 FINDINGS RECORDED AT CAPTURE
-  Check report: checked 2026-12-14 11:36:13 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  Check report: checked 2026-12-17 07:56:47 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
   0 errors, 1 warning, 0 info
   Install kgateway-system/kgateway · state: warning
     warning  KGWUI-021  Deployment kgateway-system/kgateway  Controller rollout stuck
 
 PROXIES (1)
-  kgateway-system/http-6f7c9d8b4-ax0  uid ad568b18-61fe-4dfd-985a-7a9d16365fa9
+  kgateway-system/http-6f7c9d8b4-ax0  uid b473e06f-3e00-42c0-b472-ab7a53b7686f
     Config dump: not usable (no record)
     Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
 

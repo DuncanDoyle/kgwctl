@@ -294,7 +294,7 @@
         "module": "example.test/vendorctl",
         "registry": "custom"
       },
-      "generatedAt": "2026-12-14T11:36:13.018643Z",
+      "generatedAt": "2026-12-17T07:56:47.840661Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -303,7 +303,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-14T11:36:13.018643Z",
+        "generatedAt": "2026-12-17T07:56:47.840661Z",
         "installs": [
           {
             "install": {
@@ -311,7 +311,7 @@
               "namespace": "kgateway-system",
               "name": "kgateway",
               "version": "2.5.0",
-              "uid": "6845b563-5184-4c6f-ba01-2c3845d3adfb"
+              "uid": "710a1d68-766a-4db2-906c-59fde7bad672"
             },
             "state": "warning",
             "counts": {
@@ -497,7 +497,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-6f7c9d8b4-ax0",
-        "uid": "ad568b18-61fe-4dfd-985a-7a9d16365fa9",
+        "uid": "b473e06f-3e00-42c0-b472-ab7a53b7686f",
         "usable": false,
         "reason": "no record",
         "listeners": [],

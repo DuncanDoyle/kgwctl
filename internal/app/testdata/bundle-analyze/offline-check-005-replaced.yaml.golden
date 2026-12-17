@@ -221,7 +221,7 @@ item:
     routes: unknown
     routesReason: 'route joins are not decided from a bundle: redaction can make different
       names match'
-    uid: 4572c8a6-d08e-4681-848a-b6c15e765198
+    uid: dee19967-9fe0-4400-b453-92fa7028b62d
     usable: false
   recomputed:
     adapterRejections: []
@@ -478,7 +478,7 @@ item:
   recorded:
     check:
       context: ctx-0
-      generatedAt: "2026-12-14T11:36:09.21519Z"
+      generatedAt: "2026-12-17T07:56:46.115194Z"
       installs:
       - checks:
         - name: backend endpoints
@@ -597,7 +597,7 @@ item:
           id: kgateway-system.kgateway
           name: kgateway
           namespace: kgateway-system
-          uid: e2e8f9e2-88ec-428b-83fd-89de9613ce99
+          uid: b2b40d2c-92fb-4296-a919-15c584c76302
           version: 2.5.0
         state: error
       producer:
@@ -609,7 +609,7 @@ item:
       error: 1
       info: 0
       warning: 0
-    generatedAt: "2026-12-14T11:36:09.21519Z"
+    generatedAt: "2026-12-17T07:56:46.115194Z"
     incomplete: false
     producer:
       kgwctl: v0.1.0

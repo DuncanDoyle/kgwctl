@@ -294,7 +294,7 @@
         "module": "github.com/DuncanDoyle/kgwctl",
         "registry": "stock"
       },
-      "generatedAt": "2026-12-14T11:36:14.800143Z",
+      "generatedAt": "2026-12-17T07:56:49.853661Z",
       "incomplete": false,
       "counts": {
         "error": 0,
@@ -303,7 +303,7 @@
       },
       "check": {
         "context": "ctx-0",
-        "generatedAt": "2026-12-14T11:36:14.800143Z",
+        "generatedAt": "2026-12-17T07:56:49.853661Z",
         "installs": [
           {
             "install": {
@@ -311,7 +311,7 @@
               "namespace": "kgateway-system",
               "name": "kgateway",
               "version": "2.5.0",
-              "uid": "3e9f5f5f-b5fd-499f-b3fa-079a40c6e4f5"
+              "uid": "31bf62f3-c2d0-4871-9371-f5d51e3b1ecc"
             },
             "state": "warning",
             "counts": {
@@ -497,7 +497,7 @@
       {
         "namespace": "kgateway-system",
         "pod": "http-6f7c9d8b4-ax0",
-        "uid": "5cfc8d28-6b91-4b22-ac40-725528864cee",
+        "uid": "102beb62-6d2b-4ee0-bf3e-947464427da5",
         "usable": false,
         "reason": "no record",
         "listeners": [],
