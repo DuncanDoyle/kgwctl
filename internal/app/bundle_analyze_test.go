@@ -827,13 +827,16 @@ func normalizeSnellius(t *testing.T, format, out string) string {
 }
 
 // TestRecomputedSnelliusVersion: recomputed.snellius, normalized in the
-// goldens, is the Snellius dependency's version in every format.
+// goldens, is offline.Version() in every format, and a built kgwctl reports
+// the Snellius version from go.mod. Test binaries of some Go releases carry
+// no dependency versions, so offline.Version() alone may read "dev" here.
 func TestRecomputedSnelliusVersion(t *testing.T) {
 	want := offline.Version()
-	if want == "" || !strings.HasPrefix(want, "v") {
-		t.Fatalf("offline.Version() = %q, want a module version", want)
+	if want == "" {
+		t.Fatal("offline.Version() is empty")
 	}
 	archive := conformance(t, "writer/clean")
+	t.Run("built binary", func(t *testing.T) { builtSnelliusVersion(t, archive) })
 	var e struct {
 		Item struct {
 			Recomputed struct {
@@ -855,5 +858,37 @@ func TestRecomputedSnelliusVersion(t *testing.T) {
 		if normalizeSnellius(t, format, out) == out {
 			t.Errorf("-o %s: normalization changed nothing", format)
 		}
+	}
+}
+
+// builtSnelliusVersion builds cmd/kgwctl and checks that bundle analyze on
+// archive reports the Snellius version that go.mod requires.
+func builtSnelliusVersion(t *testing.T, archive []byte) {
+	mod, err := exec.Command("go", "list", "-m", "-f", "{{.Version}}", "github.com/DuncanDoyle/snellius").Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	want := strings.TrimSpace(string(mod))
+	bin := filepath.Join(t.TempDir(), "kgwctl")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/kgwctl")
+	build.Dir = filepath.Join("..", "..")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	run := exec.Command(bin, "bundle", "analyze", "-", "-o", "json")
+	run.Stdin = bytes.NewReader(archive)
+	out, _ := run.Output() // a nonzero exit is expected: the archive has gaps
+	var e struct {
+		Item struct {
+			Recomputed struct {
+				Snellius string `json:"snellius"`
+			} `json:"recomputed"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal(out, &e); err != nil {
+		t.Fatalf("decode analyze output: %v", err)
+	}
+	if e.Item.Recomputed.Snellius != want {
+		t.Errorf("built kgwctl reports Snellius %q, want %q from go.mod", e.Item.Recomputed.Snellius, want)
 	}
 }
