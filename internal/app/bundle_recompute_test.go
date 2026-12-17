@@ -3,9 +3,11 @@ package app_test
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1096,6 +1098,17 @@ func TestRecomputeStoredFixtures(t *testing.T) {
 		"check-021-downstream": expect021Downstream,
 		"check-021-controller": expect021Controller,
 	} {
-		t.Run(name, func(t *testing.T) { expect(t, storedFixture(t, name)) })
+		t.Run(name, func(t *testing.T) {
+			archive := storedFixture(t, name)
+			// Proves the fixture came from the neutral advertise address, wherever it was generated.
+			zr, err := gzip.NewReader(bytes.NewReader(archive))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw, err := io.ReadAll(zr); err != nil || !bytes.Contains(raw, []byte(testenv.FixtureAdvertiseAddress)) {
+				t.Errorf("%s does not advertise the apiserver at %s (err %v); regenerate it", name, testenv.FixtureAdvertiseAddress, err)
+			}
+			expect(t, archive)
+		})
 	}
 }
