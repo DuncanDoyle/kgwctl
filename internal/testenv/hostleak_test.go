@@ -19,7 +19,7 @@ import (
 var homeLAN = regexp.MustCompile(`\b192\.168\.\d{1,3}\.\d{1,3}\b`)
 
 // TestTestdataHasNoHostDetails: no checked-in bundle archive carries a
-// home-network address, or the address or name of the machine running the test.
+// home-network address, or the address, name or home directory of the machine running the test.
 func TestTestdataHasNoHostDetails(t *testing.T) {
 	needles := hostNeedles(t)
 	root := filepath.Join("..", "..")
@@ -42,7 +42,7 @@ func TestTestdataHasNoHostDetails(t *testing.T) {
 			}
 			for _, n := range needles {
 				if bytes.Contains(data, []byte(n)) {
-					t.Errorf("%s: %s holds this machine's network address or hostname", path, member)
+					t.Errorf("%s: %s holds this machine's network address, hostname or home directory", path, member)
 				}
 			}
 		}
@@ -56,8 +56,8 @@ func TestTestdataHasNoHostDetails(t *testing.T) {
 	}
 }
 
-// hostNeedles returns this machine's non-loopback IPv4 addresses and its
-// hostname (when it is specific enough to search for).
+// hostNeedles returns this machine's non-loopback IPv4 addresses, hostname
+// and home directory (each when specific enough to search for).
 func hostNeedles(t *testing.T) []string {
 	t.Helper()
 	var out []string
@@ -71,6 +71,9 @@ func hostNeedles(t *testing.T) []string {
 		}
 	}
 	if h, err := os.Hostname(); err == nil && len(h) >= 6 && h != "localhost" {
+		out = append(out, h)
+	}
+	if h, err := os.UserHomeDir(); err == nil && len(h) >= 6 {
 		out = append(out, h)
 	}
 	return out
