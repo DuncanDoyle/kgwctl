@@ -42,8 +42,7 @@ kgwctl makes no API request for these:
 |---|---|
 | Secrets | They hold credentials and TLS keys. Helm values live only in `helm.sh/release.v1` Secrets, so Helm values are not collected either. RBAC cannot grant metadata-only Secret reads. |
 | ConfigMaps | They often hold credentials and application config. |
-| Controller admin `/snapshots/xds` | It inlines listener TLS keys, backend client keys and cloud credentials in clear. |
-| Controller admin `/snapshots/krt` | It can return raw snapshots and every registered collection, including ConfigMaps. |
+| Controller admin paths | kgwctl does not read controller admin paths. |
 | Envoy admin paths outside the allowlist | Only fixed operations are sent: `/config_dump` (with or without `include_eds`), `/stats`, `/server_info`, `/certs` and `/clusters`, all `GET` on port 19000 (D-025). An unknown operation fails before a stream opens, and redirects are refused. |
 
 Enforcement has two layers:

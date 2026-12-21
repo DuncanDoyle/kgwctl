@@ -187,7 +187,7 @@ A link is `verified` only when one of these sources states it for the objects sh
 | `certs` | `GET :19000 /certs` |
 | `clusters` | `GET :19000 /clusters` |
 
-An unknown operation fails before a stream opens, and redirects are refused. `proxy dump` and `proxy routes` keep `config-dump`. The bundle uses `config-dump-eds` by default; `--no-endpoints` uses `config-dump` and skips `clusters`. No controller admin path is on the list: `/snapshots/xds` holds TLS keys and inline credentials in clear, and `/snapshots/krt` can return raw snapshots and ConfigMaps (kgateway v2.5.1, read from source).
+An unknown operation fails before a stream opens, and redirects are refused. `proxy dump` and `proxy routes` keep `config-dump`. The bundle uses `config-dump-eds` by default; `--no-endpoints` uses `config-dump` and skips `clusters`. No controller admin path is on the list: kgwctl does not read controller admin paths.
 **Alternatives:** One path per command, as D-021 has it — the bundle would need its own transport. A path allowlist without the query — cannot express `include_eds`. Any GET — opens admin endpoints whose output nobody reviewed.
 **Consequences:** The `pods/portforward` grant and its warning are unchanged. A new operation needs a decision entry.
 
