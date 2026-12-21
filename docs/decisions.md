@@ -387,3 +387,9 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 - kgwctl's next minor ships 4c.4 with the 4c.5 fields (O8), after the number fix and kgwbundle `v0.3.0` tagged and pinned.
 - Tasks 22 and 24 exceed the 5-file guardrail; approving D-043 covers that.
 - Open for the owner: O9–O14 (design §15.11). O13 (r6): offline recompute in a downstream build covers only stock kgateway installs, and clears nothing it recorded. O14 (r7, r8): the 4c.5 producer fields and install UID that limit clearance to stock builds and the same object (plan Task 19a); a writer change outside the approved 4c.5 scope.
+
+## D-044 — The recorded-report memory guard is 448 MiB (2026-12-21, Phase 4c) — decided by the owner 2026-12-21
+**Context:** `TestRecordedMemory` (`internal/bundleview`) measures the peak heap of the report-reading step of `bundle analyze` on a check report at the shared JSON limits (64 MB). Its 320 MiB bound was copied from kgwbundle's bound for one JSON decode. The step now does more: kgwbundle `v0.3.0`'s shared `DecodeCheck` (the producer pass, a shape check, compare keys) and the fields 4c.5 keeps. Its largest shape peaks at 331–385 MiB on Go 1.26.0 (the `go.mod` version CI uses) and at 268 MiB on Go 1.27.5; `v0.2.0` peaked at about 220 MiB on Go 1.26.0. The whole-command budget (design §15.8) is 512 MiB, and `TestBundleAnalyzeMemory` peaks at 276 MiB in CI.
+**Decision:** the guard is 448 MiB, still under the 512 MiB budget of the whole command. It stays a regression guard, not a target.
+**Alternatives:** cut the memory first in kgwbundle (one decode of the member, sized slices; a trial saved little on Go 1.26.0) before releasing (rejected for this release: follow-up work); build CI with Go 1.27 (rejected: hides the cost for builds with Go 1.26).
+**Consequences:** reducing the decode's memory in kgwbundle is a tracked follow-up; the local trial is on kgwbundle branch `duncandoyle/checkOnce`.

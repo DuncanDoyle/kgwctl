@@ -13,9 +13,10 @@ import (
 	"github.com/DuncanDoyle/kgwbundle"
 )
 
-// peakBudget is the module's JSON memory guard: a recorded report at the
-// shared JSON limits must analyze within it (measured, not proven).
-const peakBudget = 320 << 20
+// peakBudget guards the recorded-report path: a report at the shared JSON
+// limits must analyze within it (measured, not proven). It sits under the
+// 512 MiB budget of the whole command (design §15.8, D-044).
+const peakBudget = 448 << 20
 
 // heapNow reads the bytes of live and unswept heap objects.
 func heapNow() uint64 {
