@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bytes"
@@ -12,14 +12,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/snellius/pkg/extension"
-	"github.com/DuncanDoyle/snellius/pkg/install"
 	"github.com/go-logr/logr/funcr"
 	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/klog/v2"
 
+	"github.com/DuncanDoyle/snellius/pkg/extension"
+	"github.com/DuncanDoyle/snellius/pkg/install"
+
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -46,7 +48,7 @@ func writeFixture(t *testing.T, name, body string) string {
 // team=value, set on the Deployment template and the controller Pod.
 func selectorFixture(t *testing.T, value string) string {
 	t.Helper()
-	healthy, err := os.ReadFile(healthyFixture)
+	healthy, err := os.ReadFile(apptest.HealthyFixture)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +69,7 @@ func selectorFixture(t *testing.T, value string) string {
 // token-shaped value reaches manifest.json only after the pattern pass.
 func TestBundleManifestRedactsValidSelector(t *testing.T) {
 	canary := "ghp_" + strings.Repeat("kgwctlCanary", 3)
-	e := newEnv(t, testenv.Options{Fixtures: []string{selectorFixture(t, canary)}})
+	e := apptest.NewEnv(t, testenv.Options{Fixtures: []string{selectorFixture(t, canary)}})
 	a := bundleArchive(t, e)
 	b, _ := a.File("manifest.json")
 	if bytes.Contains(b, []byte(canary)) {
@@ -99,7 +101,7 @@ func TestBundleManifestKeepsClusterTextOut(t *testing.T) {
 		"gateway-full-name: http}", "gateway-full-name: '"+ownerCanary+"'}").Replace(proxyPodYAML("http-a"))
 	proxies := writeFixture(t, "proxies.yaml", proxyPodYAML("http-a")+"---\n"+bogus)
 
-	e := newEnv(t, testenv.Options{Fixtures: []string{inst, proxies}})
+	e := apptest.NewEnv(t, testenv.Options{Fixtures: []string{inst, proxies}})
 	a := bundleArchive(t, e, "--all-controllers")
 	b, _ := a.File("manifest.json")
 	for _, c := range []string{selectorCanary, ownerCanary} {
@@ -158,12 +160,12 @@ func TestBundleDetectorErrorStderr(t *testing.T) {
 	const dep = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: leaky, namespace: default, labels: {app: leaky-controller}}\n" +
 		"spec:\n  selector: {matchLabels: {app: leaky-controller}}\n  template:\n    metadata: {labels: {app: leaky-controller}}\n" +
 		"    spec: {containers: [{name: c, image: example.com/leaky:v1}]}\n"
-	e := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, writeFixture(t, "leaky.yaml", dep)}})
+	e := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, writeFixture(t, "leaky.yaml", dep)}})
 	var out, errb bytes.Buffer
-	cfg := app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow,
+	cfg := app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow,
 		Registry: extension.New(extension.WithDetectors(leakyDetector{}))}
 	root := app.NewRootWithBundleHooks(cfg, app.BundleTestHooks{Now: func() time.Time { return bundleNow }})
-	code := run(root, "--kubeconfig", e.Kubeconfig, "bundle", "--skip", "version,check", "-o", filepath.Join(t.TempDir(), "out.tar.gz"))
+	code := apptest.Run(root, "--kubeconfig", e.Kubeconfig, "bundle", "--skip", "version,check", "-o", filepath.Join(t.TempDir(), "out.tar.gz"))
 	if code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errb.String())
 	}
@@ -184,13 +186,13 @@ func (versionProbe) Collect(ctx context.Context, env pb.Env, _ pb.Sink) error {
 // TestBundleWarningHeaders: a server Warning header never reaches stderr, even
 // when the command's context carries a logger that writes there.
 func TestBundleWarningHeaders(t *testing.T) {
-	e := newEnv(t, testenv.Options{})
+	e := apptest.NewEnv(t, testenv.Options{})
 	body := []byte(`{"major":"1","minor":"36","gitVersion":"v1.36.0"}`)
 	hits := e.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "version"},
 		testenv.Action{Status: http.StatusOK, Body: body, Header: http.Header{"Warning": {`299 - "` + warningCanary + `"`}}})
-	var errb syncBuffer
+	var errb apptest.SyncBuffer
 	logger := funcr.New(func(prefix, args string) { fmt.Fprintln(&errb, prefix, args) }, funcr.Options{})
-	cfg := app.Config{Build: testBuild, Out: &bytes.Buffer{}, Err: &errb, Now: testNow, Collectors: []pb.Collector{versionProbe{}}}
+	cfg := app.Config{Build: apptest.TestBuild, Out: &bytes.Buffer{}, Err: &errb, Now: apptest.TestNow, Collectors: []pb.Collector{versionProbe{}}}
 	root := app.NewRootWithBundleHooks(cfg, app.BundleTestHooks{Now: func() time.Time { return bundleNow }})
 	root.SetArgs([]string{"--kubeconfig", e.Kubeconfig, "bundle", "--skip", "version,check", "-o", filepath.Join(t.TempDir(), "out.tar.gz")})
 	if err := root.ExecuteContext(klog.NewContext(context.Background(), logger)); err != nil {

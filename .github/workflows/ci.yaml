@@ -30,7 +30,7 @@ jobs:
           go test -race ./...
       # The memory guards skip under -race, so run them on their own.
       - name: Memory guards
-        run: go test -count=1 -run 'Memory' -v ./internal/bundleview/ ./internal/app/
+        run: go test -count=1 -run 'Memory' -v ./internal/bundleview/ ./internal/app/bundlecmd/
       # The bundle writer's size-budget tests skip under -race, which slows them 30 times.
       - name: Bundle size budgets
         run: go test -count=1 -v ./internal/bundle/

@@ -10,6 +10,7 @@ import (
 
 	"github.com/DuncanDoyle/snellius/pkg/install"
 
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
 
@@ -20,19 +21,7 @@ const (
 	listenerSetsFixture = "../testenv/testdata/listenersets.yaml"
 	paramsFixture       = "../testenv/testdata/parameters-and-backends.yaml"
 	delegationFixture   = "../testenv/testdata/delegation.yaml"
-	xListenerSetCRDs    = "../testenv/testdata/crds/xlistenerset"
-	httpRoutes          = "httproutes.gateway.networking.k8s.io"
 )
-
-// testNow puts AGE ten days after creation, so every fixture object prints "10d".
-func testNow() time.Time { return time.Now().Add(240 * time.Hour) }
-
-// newEnv starts an Env with the XListenerSet CRD, so served kinds never depend on test order (R18).
-func newEnv(t *testing.T, opts testenv.Options) *testenv.Env {
-	t.Helper()
-	opts.CRDDirs = append(opts.CRDDirs, xListenerSetCRDs)
-	return testenv.New(t, opts)
-}
 
 // serverFields are the fields the API server sets differently on every run.
 var serverFields = regexp.MustCompile(`((?:creationTimestamp|resourceVersion|uid)"?:\s*)("[^"]*"|\S+)`)
@@ -69,60 +58,60 @@ func TestGet(t *testing.T) {
 		// group means the table output must have a GROUP column.
 		group bool
 	}{
-		{name: "healthy", fixtures: []string{healthyFixture}, args: everything},
-		{name: "healthy-gateways", fixtures: []string{healthyFixture}, args: []string{"get", "gw", "-n", "kgateway-system"}},
-		{name: "healthy-named", fixtures: []string{healthyFixture}, args: []string{"get", "hr", "example", "-n", "default"}},
-		{name: "healthy-selector", fixtures: []string{healthyFixture}, args: []string{"get", "gw,hr", "-A", "-l", "app!=none"}},
-		{name: "orphans", fixtures: []string{healthyFixture, orphansFixture}, args: everything},
-		{name: "mixed-parents", fixtures: []string{healthyFixture, mixedFixture}, args: []string{"get", "gw,hr", "-n", "mixed"}},
-		{name: "two-installs", fixtures: []string{twoInstalls}, args: everything},
-		{name: "two-installs-pinned", fixtures: []string{twoInstalls}, args: append(everything, "--install", "kgw-a/kgateway")},
-		{name: "other-controller", fixtures: []string{healthyFixture, otherFixture}, args: everything},
-		{name: "other-controller-all", fixtures: []string{healthyFixture, otherFixture}, args: append(everything, "--all-controllers")},
-		{name: "listenersets", fixtures: []string{healthyFixture, listenerSetsFixture}, args: []string{"get", "ls,hr", "-n", "kgateway-system"}},
+		{name: "healthy", fixtures: []string{apptest.HealthyFixture}, args: everything},
+		{name: "healthy-gateways", fixtures: []string{apptest.HealthyFixture}, args: []string{"get", "gw", "-n", "kgateway-system"}},
+		{name: "healthy-named", fixtures: []string{apptest.HealthyFixture}, args: []string{"get", "hr", "example", "-n", "default"}},
+		{name: "healthy-selector", fixtures: []string{apptest.HealthyFixture}, args: []string{"get", "gw,hr", "-A", "-l", "app!=none"}},
+		{name: "orphans", fixtures: []string{apptest.HealthyFixture, orphansFixture}, args: everything},
+		{name: "mixed-parents", fixtures: []string{apptest.HealthyFixture, mixedFixture}, args: []string{"get", "gw,hr", "-n", "mixed"}},
+		{name: "two-installs", fixtures: []string{apptest.TwoInstalls}, args: everything},
+		{name: "two-installs-pinned", fixtures: []string{apptest.TwoInstalls}, args: append(everything, "--install", "kgw-a/kgateway")},
+		{name: "other-controller", fixtures: []string{apptest.HealthyFixture, otherFixture}, args: everything},
+		{name: "other-controller-all", fixtures: []string{apptest.HealthyFixture, otherFixture}, args: append(everything, "--all-controllers")},
+		{name: "listenersets", fixtures: []string{apptest.HealthyFixture, listenerSetsFixture}, args: []string{"get", "ls,hr", "-n", "kgateway-system"}},
 		// Overlapping names list each object once, in the alias table.
-		{name: "listenersets-overlap", fixtures: []string{healthyFixture, listenerSetsFixture}, args: []string{"get", "ls,xlistenersets", "-n", "kgateway-system"}, group: true},
-		{name: "all-overlap", fixtures: []string{healthyFixture, listenerSetsFixture}, args: []string{"get", "all,xlistenersets", "-n", "kgateway-system"}, group: true},
+		{name: "listenersets-overlap", fixtures: []string{apptest.HealthyFixture, listenerSetsFixture}, args: []string{"get", "ls,xlistenersets", "-n", "kgateway-system"}, group: true},
+		{name: "all-overlap", fixtures: []string{apptest.HealthyFixture, listenerSetsFixture}, args: []string{"get", "all,xlistenersets", "-n", "kgateway-system"}, group: true},
 		// Only ListenerSet served: the alias table still has GROUP. The CRD stays installed (R18); discovery hides it.
-		{name: "listenersets-one-api", fixtures: []string{healthyFixture, listenerSetsFixture}, args: []string{"get", "ls", "-n", "kgateway-system"}, group: true,
+		{name: "listenersets-one-api", fixtures: []string{apptest.HealthyFixture, listenerSetsFixture}, args: []string{"get", "ls", "-n", "kgateway-system"}, group: true,
 			rules: func(p *testenv.Proxy) {
 				p.Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "gateway.networking.x-k8s.io/v1alpha1"}, testenv.Action{Status: http.StatusNotFound})
 			}},
 		// R24: a name selects an object the hiding rule hides.
-		{name: "other-controller-named", fixtures: []string{healthyFixture, otherFixture}, args: []string{"get", "gw", "edge", "-n", "other"}},
-		{name: "xlistenersets", fixtures: []string{healthyFixture, listenerSetsFixture}, args: []string{"get", "xlistenersets", "-n", "kgateway-system"}},
-		{name: "parameters-and-backends", fixtures: []string{healthyFixture, paramsFixture}, args: everything},
-		{name: "delegation", fixtures: []string{healthyFixture, delegationFixture}, args: []string{"get", "hr", "-n", "default"}},
+		{name: "other-controller-named", fixtures: []string{apptest.HealthyFixture, otherFixture}, args: []string{"get", "gw", "edge", "-n", "other"}},
+		{name: "xlistenersets", fixtures: []string{apptest.HealthyFixture, listenerSetsFixture}, args: []string{"get", "xlistenersets", "-n", "kgateway-system"}},
+		{name: "parameters-and-backends", fixtures: []string{apptest.HealthyFixture, paramsFixture}, args: everything},
+		{name: "delegation", fixtures: []string{apptest.HealthyFixture, delegationFixture}, args: []string{"get", "hr", "-n", "default"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{Fixtures: tc.fixtures})
+			env := apptest.NewEnv(t, testenv.Options{Fixtures: tc.fixtures})
 			if tc.rules != nil {
 				tc.rules(env.Proxies[0])
 			}
 			for _, format := range getFormats {
 				t.Run(format, func(t *testing.T) {
 					r := runCmd(t, env, append(tc.args, "-o", format)...)
-					if r.code != 0 {
-						t.Fatalf("exit %d, stderr: %s", r.code, r.stderr)
+					if r.Code != 0 {
+						t.Fatalf("exit %d, stderr: %s", r.Code, r.Stderr)
 					}
-					if tc.warn == "" && r.stderr != "" {
-						t.Errorf("stderr = %q, want empty", r.stderr)
+					if tc.warn == "" && r.Stderr != "" {
+						t.Errorf("stderr = %q, want empty", r.Stderr)
 					}
-					if tc.warn != "" && !strings.Contains(r.stderr, tc.warn) {
-						t.Errorf("stderr = %q, want it to contain %q", r.stderr, tc.warn)
+					if tc.warn != "" && !strings.Contains(r.Stderr, tc.warn) {
+						t.Errorf("stderr = %q, want it to contain %q", r.Stderr, tc.warn)
 					}
-					onlyWarnings(t, r.stderr)
+					onlyWarnings(t, r.Stderr)
 					if format == "json" {
-						checkList(t, r.stdout)
+						checkList(t, r.Stdout)
 					}
-					if tc.group && format == "table" && !strings.Contains(r.stdout, " GROUP ") {
-						t.Errorf("header has no GROUP column:\n%s", r.stdout)
+					if tc.group && format == "table" && !strings.Contains(r.Stdout, " GROUP ") {
+						t.Errorf("header has no GROUP column:\n%s", r.Stdout)
 					}
-					if strings.Contains(r.stdout, "managedFields") {
+					if strings.Contains(r.Stdout, "managedFields") {
 						t.Error("stdout carries managedFields")
 					}
-					golden(t, "get", tc.name+"."+format, normalize(format, r.stdout))
+					apptest.Golden(t, "get", tc.name+"."+format, normalize(format, r.Stdout))
 				})
 			}
 		})
@@ -154,26 +143,26 @@ func checkList(t *testing.T, stdout string) {
 
 // TestGetEmpty prints kubectl's message on stderr and an empty List for yaml.
 func TestGetEmpty(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	r := runCmd(t, env, "get", "hr", "-n", "kgateway-system")
-	if r.code != 0 || r.stdout != "" || r.stderr != "No resources found in kgateway-system namespace.\n" {
-		t.Errorf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	if r.Code != 0 || r.Stdout != "" || r.Stderr != "No resources found in kgateway-system namespace.\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 	r = runCmd(t, env, "get", "hr", "-A", "-l", "app=none")
-	if r.code != 0 || r.stdout != "" || r.stderr != "No resources found\n" {
-		t.Errorf("-A: exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	if r.Code != 0 || r.Stdout != "" || r.Stderr != "No resources found\n" {
+		t.Errorf("-A: exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 	r = runCmd(t, env, "get", "hr", "-n", "kgateway-system", "-o", "yaml")
 	want := "apiVersion: v1\nitems: []\nkind: List\nmetadata:\n  resourceVersion: \"\"\n"
-	if r.code != 0 || r.stdout != want || r.stderr != "" {
-		t.Errorf("yaml: exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	if r.Code != 0 || r.Stdout != want || r.Stderr != "" {
+		t.Errorf("yaml: exit %d, stdout %q, stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 }
 
 func TestGetErrors(t *testing.T) {
 	deny := func(kind string, status int) func(p *testenv.Proxy) {
 		return func(p *testenv.Proxy) {
-			p.Rule(testenv.Match{Kind: kind, Resource: httpRoutes}, testenv.Action{Status: status})
+			p.Rule(testenv.Match{Kind: kind, Resource: apptest.HTTPRoutes}, testenv.Action{Status: status})
 		}
 	}
 	cases := []struct {
@@ -186,13 +175,13 @@ func TestGetErrors(t *testing.T) {
 		stderr string
 	}{
 		{name: "httproutes-500", rules: deny(testenv.KindAcquire, http.StatusInternalServerError), args: []string{"get", "hr", "-A"},
-			stderr: "cannot read " + httpRoutes + ": failed: "},
+			stderr: "cannot read " + apptest.HTTPRoutes + ": failed: "},
 		// Classic LIST denied.
 		{name: "httproutes-403", classic: true, rules: deny(testenv.KindAcquire, http.StatusForbidden), args: []string{"get", "hr", "-A"},
-			stderr: "cannot read " + httpRoutes + ": denied: "},
+			stderr: "cannot read " + apptest.HTTPRoutes + ": denied: "},
 		// The WatchList request is the acquisition, so its 403 is the watch denied before any data.
 		{name: "watch-denied-immediate", rules: deny(testenv.KindAcquire, http.StatusForbidden), args: []string{"get", "gw,hr", "-A"},
-			stderr: "cannot read " + httpRoutes + ": denied: "},
+			stderr: "cannot read " + apptest.HTTPRoutes + ": denied: "},
 		{name: "unknown-kind", args: []string{"get", "directresponses"}, stderr: `unknown kind "directresponses"`},
 		{name: "unserved-kind", rules: func(p *testenv.Proxy) {
 			p.Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "gateway.networking.x-k8s.io/v1alpha1"}, testenv.Action{Status: http.StatusNotFound})
@@ -201,10 +190,10 @@ func TestGetErrors(t *testing.T) {
 		{name: "named-in-one-kind", args: []string{"get", "hr,gw", "example", "-n", "default"}, stderr: `gateways "example" not found`},
 		{name: "not-found", args: []string{"get", "gw", "missing", "-n", "kgateway-system"}, stderr: `gateways "missing" not found`},
 		{name: "timeout", rules: func(p *testenv.Proxy) {
-			p.Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, testenv.Action{Delay: 5 * time.Second})
-		}, args: []string{"get", "hr", "-A", "--request-timeout", "1s"}, stderr: "timed out loading " + httpRoutes},
+			p.Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, testenv.Action{Delay: 5 * time.Second})
+		}, args: []string{"get", "hr", "-A", "--request-timeout", "1s"}, stderr: "timed out loading " + apptest.HTTPRoutes},
 		// R16: an --install that names no detected install is an error while ownership is known.
-		{name: "install-not-detected", fixtures: []string{twoInstalls}, args: []string{"get", "gw", "-A", "--install", "kgw-x/nope"},
+		{name: "install-not-detected", fixtures: []string{apptest.TwoInstalls}, args: []string{"get", "gw", "-A", "--install", "kgw-x/nope"},
 			stderr: `install "kgw-x/nope" not detected`},
 	}
 	for _, tc := range cases {
@@ -214,22 +203,22 @@ func TestGetErrors(t *testing.T) {
 			}
 			fixtures := tc.fixtures
 			if fixtures == nil {
-				fixtures = []string{healthyFixture}
+				fixtures = []string{apptest.HealthyFixture}
 			}
-			env := newEnv(t, testenv.Options{Fixtures: fixtures})
+			env := apptest.NewEnv(t, testenv.Options{Fixtures: fixtures})
 			if tc.rules != nil {
 				tc.rules(env.Proxies[0])
 			}
 			for _, format := range getFormats {
 				r := runCmd(t, env, append(tc.args, "-o", format)...)
-				if r.code != 1 {
-					t.Errorf("%s: exit %d, want 1; stderr %q", format, r.code, r.stderr)
+				if r.Code != 1 {
+					t.Errorf("%s: exit %d, want 1; stderr %q", format, r.Code, r.Stderr)
 				}
-				if r.stdout != "" {
-					t.Errorf("%s: stdout = %q, want empty", format, r.stdout)
+				if r.Stdout != "" {
+					t.Errorf("%s: stdout = %q, want empty", format, r.Stdout)
 				}
-				if !strings.HasPrefix(r.stderr, "Error: "+tc.stderr) || strings.Count(r.stderr, "\n") != 1 {
-					t.Errorf("%s: stderr = %q, want one line starting %q", format, r.stderr, "Error: "+tc.stderr)
+				if !strings.HasPrefix(r.Stderr, "Error: "+tc.stderr) || strings.Count(r.Stderr, "\n") != 1 {
+					t.Errorf("%s: stderr = %q, want one line starting %q", format, r.Stderr, "Error: "+tc.stderr)
 				}
 			}
 		})
@@ -241,19 +230,19 @@ func TestGetErrors(t *testing.T) {
 // table with exit 0 or fails denied with empty stdout. No timing aid.
 func TestGetWatchDeniedHeld(t *testing.T) {
 	testenv.ClassicWatch(t)
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
-	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindWatch, Resource: httpRoutes}, testenv.Action{HoldWatchThenStatus: http.StatusForbidden})
-	want := readGolden(t, "get", "healthy.table")
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindWatch, Resource: apptest.HTTPRoutes}, testenv.Action{HoldWatchThenStatus: http.StatusForbidden})
+	want := apptest.ReadGolden(t, "get", "healthy.table")
 	var ok, denied int
 	for i := range 10 {
 		r := runCmd(t, env, "get", "gwc,all", "-A")
 		switch {
-		case r.code == 0 && r.stdout == want:
+		case r.Code == 0 && r.Stdout == want:
 			ok++
-		case r.code == 1 && r.stdout == "" && strings.Contains(r.stderr, "denied"):
+		case r.Code == 1 && r.Stdout == "" && strings.Contains(r.Stderr, "denied"):
 			denied++
 		default:
-			t.Errorf("run %d breaks the invariant: exit %d, stderr %q, stdout:\n%s", i, r.code, r.stderr, r.stdout)
+			t.Errorf("run %d breaks the invariant: exit %d, stderr %q, stdout:\n%s", i, r.Code, r.Stderr, r.Stdout)
 		}
 	}
 	t.Logf("%d runs ok, %d denied", ok, denied)
@@ -264,21 +253,21 @@ func TestGetWatchDeniedHeld(t *testing.T) {
 // the 403 lands 200ms after the httproutes LIST. Every run must fail denied.
 func TestGetWatchDeniedAfterSync(t *testing.T) {
 	testenv.ClassicWatch(t)
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	p := env.Proxies[0]
-	held := p.Rule(testenv.Match{Kind: testenv.KindWatch, Resource: httpRoutes}, testenv.Action{HoldWatchThenStatus: http.StatusForbidden})
+	held := p.Rule(testenv.Match{Kind: testenv.KindWatch, Resource: apptest.HTTPRoutes}, testenv.Action{HoldWatchThenStatus: http.StatusForbidden})
 	slow := p.Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "deployments.apps"}, testenv.Action{Delay: time.Second})
-	want := readGolden(t, "get", "healthy.table")
+	want := apptest.ReadGolden(t, "get", "healthy.table")
 	const runs = 3
 	for i := range runs {
 		before := held.N()
 		r := runCmd(t, env, "get", "gwc,all", "-A")
 		switch {
-		case r.code == 1 && r.stdout == "" && strings.Contains(r.stderr, "cannot read "+httpRoutes+": denied"):
-		case r.code == 0 && r.stdout == want:
+		case r.Code == 1 && r.Stdout == "" && strings.Contains(r.Stderr, "cannot read "+apptest.HTTPRoutes+": denied"):
+		case r.Code == 0 && r.Stdout == want:
 			t.Errorf("run %d: exit 0 with the full table; the 403 did not land before the snapshot", i)
 		default:
-			t.Errorf("run %d: breaks the invariant: exit %d, stderr %q, stdout:\n%s", i, r.code, r.stderr, r.stdout)
+			t.Errorf("run %d: breaks the invariant: exit %d, stderr %q, stdout:\n%s", i, r.Code, r.Stderr, r.Stdout)
 		}
 		if held.N() == before {
 			t.Errorf("run %d: the held watch rule never applied", i)
@@ -289,69 +278,69 @@ func TestGetWatchDeniedAfterSync(t *testing.T) {
 
 // TestGetIndexInputDown: with Namespaces denied, Gateways still list and ROUTES says why it is unknown.
 func TestGetIndexInputDown(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "namespaces"}, testenv.Action{Status: http.StatusForbidden})
 	r := runCmd(t, env, "get", "gateways", "-A", "-o", "wide")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(r.Stdout, "\n"), "\n")
 	if len(lines) != 2 || !strings.Contains(lines[1], "unknown (namespaces: denied)") {
-		t.Errorf("stdout = %q, want one Gateway with ROUTES unknown (namespaces: denied)", r.stdout)
+		t.Errorf("stdout = %q, want one Gateway with ROUTES unknown (namespaces: denied)", r.Stdout)
 	}
 	if strings.Count(lines[1], "unknown (namespaces: denied)") != 2 {
 		t.Errorf("ROUTES and LISTENERSETS are not both unknown: %q", lines[1])
 	}
-	onlyWarnings(t, r.stderr)
-	if !strings.Contains(r.stderr, "Warning: relations unknown (namespaces: denied)") {
-		t.Errorf("stderr = %q, want the relations warning", r.stderr)
+	onlyWarnings(t, r.Stderr)
+	if !strings.Contains(r.Stderr, "Warning: relations unknown (namespaces: denied)") {
+		t.Errorf("stderr = %q, want the relations warning", r.Stderr)
 	}
 	// GatewayClasses have no index-derived cell, so no relations warning.
 	r = runCmd(t, env, "get", "gwc")
-	if r.code != 0 || strings.Contains(r.stderr, "relations unknown") {
-		t.Errorf("get gwc: exit %d, stderr %q, want no relations warning", r.code, r.stderr)
+	if r.Code != 0 || strings.Contains(r.Stderr, "relations unknown") {
+		t.Errorf("get gwc: exit %d, stderr %q, want no relations warning", r.Code, r.Stderr)
 	}
 }
 
 // TestGetOwnershipUnknown: with controller Pods denied, INSTALL is unknown (R17)
 // and an undetected --install warns and hides nothing (R16).
 func TestGetOwnershipUnknown(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{twoInstalls}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.TwoInstalls}})
 	ctrlSel := install.UpstreamDetector{}.ControllerPodSelector().String()
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "pods", LabelSelector: ctrlSel}, testenv.Action{Status: http.StatusForbidden})
 	r := runCmd(t, env, "get", "gw", "-A", "--install", "kgw-x/nope")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(r.Stdout, "\n"), "\n")
 	if len(lines) != 3 || !strings.HasSuffix(lines[0], "INSTALL") {
-		t.Fatalf("stdout = %q, want both Gateways with an INSTALL column", r.stdout)
+		t.Fatalf("stdout = %q, want both Gateways with an INSTALL column", r.Stdout)
 	}
 	for _, l := range lines[1:] {
 		if !strings.HasSuffix(l, " unknown") {
 			t.Errorf("row %q, want INSTALL unknown", l)
 		}
 	}
-	onlyWarnings(t, r.stderr)
-	if !strings.Contains(r.stderr, "ownership unknown (pods: denied)") {
-		t.Errorf("stderr = %q, want the ownership warning", r.stderr)
+	onlyWarnings(t, r.Stderr)
+	if !strings.Contains(r.Stderr, "ownership unknown (pods: denied)") {
+		t.Errorf("stderr = %q, want the ownership warning", r.Stderr)
 	}
 }
 
 // TestGetAllControllersKeepsInputWarnings: --all-controllers drops only the
 // hiding explanation; an unreadable ownership input still warns.
 func TestGetAllControllersKeepsInputWarnings(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, otherFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, otherFixture}})
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "deployments.apps"}, testenv.Action{Status: http.StatusForbidden})
 	r := runCmd(t, env, "get", "tp", "-A", "--all-controllers")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	onlyWarnings(t, r.stderr)
-	if !strings.Contains(r.stderr, "Warning: ownership unknown (deployments: denied)") {
-		t.Errorf("stderr = %q, want the ownership warning", r.stderr)
+	onlyWarnings(t, r.Stderr)
+	if !strings.Contains(r.Stderr, "Warning: ownership unknown (deployments: denied)") {
+		t.Errorf("stderr = %q, want the ownership warning", r.Stderr)
 	}
-	if strings.Contains(r.stderr, "showing objects of all controllers") {
-		t.Errorf("stderr = %q, want no hiding explanation under --all-controllers", r.stderr)
+	if strings.Contains(r.Stderr, "showing objects of all controllers") {
+		t.Errorf("stderr = %q, want no hiding explanation under --all-controllers", r.Stderr)
 	}
 }

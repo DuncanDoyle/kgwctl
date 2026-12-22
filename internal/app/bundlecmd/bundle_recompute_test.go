@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bytes"
@@ -19,18 +19,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/snellius/pkg/cache"
-	"github.com/DuncanDoyle/snellius/pkg/extension"
-	"github.com/DuncanDoyle/snellius/pkg/install"
-	"github.com/DuncanDoyle/snellius/pkg/offline"
-	"github.com/DuncanDoyle/snellius/pkg/process"
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"sigs.k8s.io/yaml"
 
+	"github.com/DuncanDoyle/snellius/pkg/cache"
+	"github.com/DuncanDoyle/snellius/pkg/extension"
+	"github.com/DuncanDoyle/snellius/pkg/install"
+	"github.com/DuncanDoyle/snellius/pkg/offline"
+	"github.com/DuncanDoyle/snellius/pkg/process"
+
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
@@ -81,9 +83,9 @@ func (c recapture) capture(t *testing.T, env *testenv.Env) []byte {
 	t.Helper()
 	reg := c.reg
 	if reg == nil {
-		reg = statsRegistry(fakeStats{})
+		reg = apptest.StatsRegistry(apptest.FakeStats{})
 	}
-	h := fastHooks(metricsScraper{})
+	h := apptest.FastHooks(apptest.MetricsScraper{})
 	h.BuildInfo = buildOf(cmp.Or(c.module, stockModule))
 	hooks := app.BundleTestHooks{Now: func() time.Time { return bundleNow }, Check: h, Workers: 1}
 	if c.beforeCheck != nil {
@@ -95,9 +97,9 @@ func (c recapture) capture(t *testing.T, env *testenv.Env) []byte {
 		}
 	}
 	var out, errb bytes.Buffer
-	cfg := app.Config{Registry: reg, CustomRegistry: c.custom, Build: testBuild, Out: &out, Err: &errb, Now: testNow}
+	cfg := app.Config{Registry: reg, CustomRegistry: c.custom, Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}
 	args := append([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-", "--skip", "version"}, c.args...)
-	if code := run(app.NewRootWithBundleHooks(cfg, hooks), args...); code != 0 {
+	if code := apptest.Run(app.NewRootWithBundleHooks(cfg, hooks), args...); code != 0 {
 		t.Fatalf("bundle exit %d, stderr %q", code, errb.String())
 	}
 	if dir := os.Getenv(offlineFixtureDirEnv); dir != "" && c.fixture != "" {
@@ -330,7 +332,7 @@ const controllerID = "kgateway-system.kgateway"
 // report records 005 on the same object, and analyze clears it offline; the
 // recorded finding still counts, so the exit is 1.
 func TestRecomputeCleared005(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
 	archive := recapture{beforeCheck: func(t *testing.T) { setReady(t, env, false) }, fixture: "check-005-cleared"}.capture(t, env)
 	expectCleared005(t, archive)
 }
@@ -364,7 +366,7 @@ func expectCleared005(t *testing.T, archive []byte) {
 // the same key, but its install UID is the new object's, so analyze never
 // clears it (design §15.2 step 4).
 func TestRecomputeReplaced005(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
 	archive := recapture{beforeCheck: func(t *testing.T) { replaceNotReady(t, env) }, fixture: "check-005-replaced"}.capture(t, env)
 	expectReplaced005(t, archive)
 }
@@ -395,7 +397,7 @@ func expectReplaced005(t *testing.T, archive []byte) {
 // Ready only for the live check, so the valid report has no 005 and the
 // offline run decides one from the archive: new-offline, exit 1.
 func TestRecomputeNew005(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkControllerDown)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckControllerDown)
 	archive := recapture{beforeCheck: func(t *testing.T) { setReady(t, env, true) }}.capture(t, env)
 
 	if inst, wl := archivedControllers(t, archive); inst != wl || inst.Ready != 0 {
@@ -435,8 +437,8 @@ func (p stuckProcess) Controller(in install.Resolved, snap *cache.Snapshot) proc
 // the report is not the stock build's, so nothing clears: undecided-offline,
 // reason producer not stock, exit 1 from the recorded warning.
 func TestRecompute021Downstream(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
-	reg := extension.New(extension.WithProxyStatsSource(fakeStats{}), extension.WithProcessSource(stuckProcess{}))
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
+	reg := extension.New(extension.WithProxyStatsSource(apptest.FakeStats{}), extension.WithProcessSource(stuckProcess{}))
 	archive := recapture{reg: reg, custom: true, module: downstreamModule, fixture: "check-021-downstream"}.capture(t, env)
 	expect021Downstream(t, archive)
 }
@@ -469,7 +471,7 @@ func expect021Downstream(t *testing.T, archive []byte) {
 // the same key and reason, so there is no difference; exit 1. No Pod
 // evidence is expected: on v0.10.0 it needs a complete cluster-wide Pod list.
 func TestRecompute021Controller(t *testing.T) {
-	env := checkEnv(t, checkInstall, "testdata/check/controller-stuck.yaml")
+	env := apptest.CheckEnv(t, apptest.CheckInstall, "../testdata/check/controller-stuck.yaml")
 	archive := recapture{fixture: "check-021-controller"}.capture(t, env)
 	expect021Controller(t, archive)
 }
@@ -507,12 +509,12 @@ func expect021Controller(t *testing.T, archive []byte) {
 // (the deadline reason comes before generation lag); offline both branches
 // could not check, which is the selection gap beside exit 1.
 func TestRecompute021StaleStatus(t *testing.T) {
-	stuck, err := os.ReadFile("testdata/check/controller-stuck.yaml")
+	stuck, err := os.ReadFile("../testdata/check/controller-stuck.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	stale := strings.Replace(string(stuck), "  observedGeneration: 1\n", "", 1)
-	env := checkEnv(t, checkInstall, writeFixture(t, "controller-stale.yaml", stale))
+	env := apptest.CheckEnv(t, apptest.CheckInstall, writeFixture(t, "controller-stale.yaml", stale))
 	archive := recapture{}.capture(t, env)
 
 	recordedOf(t, readCheck(t, archive), code021)
@@ -538,11 +540,11 @@ func projectedToken(fixture string) string {
 // (the 4c.5 fix), so Snellius accepts the controller Deployment and both
 // branches decide; before the fix both were blocked (writer/v0.2.0-projected-token).
 func TestRecomputeProjectedToken(t *testing.T) {
-	ctrl, err := os.ReadFile(checkController)
+	ctrl, err := os.ReadFile(apptest.CheckController)
 	if err != nil {
 		t.Fatal(err)
 	}
-	env := checkEnv(t, checkInstall, writeFixture(t, "controller-token.yaml", projectedToken(string(ctrl))))
+	env := apptest.CheckEnv(t, apptest.CheckInstall, writeFixture(t, "controller-token.yaml", projectedToken(string(ctrl))))
 	archive := recapture{}.capture(t, env)
 
 	a := bundletest.Extract(t, bytes.NewReader(archive))
@@ -885,7 +887,7 @@ func analyzeJSON(t *testing.T, archive []byte, h app.BundleTestHooks) (int, map[
 	t.Helper()
 	src := writeFixture(t, "bundle.tar.gz", string(archive))
 	var out, errb bytes.Buffer
-	code := run(app.NewRootWithBundleHooks(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow}, h), "bundle", "analyze", src, "-o", "json")
+	code := apptest.Run(app.NewRootWithBundleHooks(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}, h), "bundle", "analyze", src, "-o", "json")
 	var doc struct {
 		Item map[string]any `json:"item"`
 	}

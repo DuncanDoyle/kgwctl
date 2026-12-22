@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bytes"
@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,7 +24,7 @@ import (
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/app"
-	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -110,47 +109,11 @@ func conformanceAdmin(dump string, onDump func(pod types.NamespacedName)) *targe
 	}}
 }
 
-// answerer is the Observe transport over a server that reports a request
-// write and a response, then answers 304 with one byte.
-var answerer = ib.Observe(&rest.Config{})
-
-// answer sends one answered request with ctx through the Observe transport, as
-// a real scrape or log stream does, so a fake's read has a window.
-func answer(ctx context.Context) {
-	rt, err := rest.HTTPWrappersForConfig(answerer, answeringTransport{})
-	if err != nil {
-		return
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://fake/", nil)
-	if err != nil {
-		return
-	}
-	if resp, err := rt.RoundTrip(req); err == nil {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-	}
-}
-
-// answeringTransport reports a request write and a response, then answers.
-type answeringTransport struct{}
-
-func (answeringTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if trace := httptrace.ContextClientTrace(req.Context()); trace != nil {
-		if trace.WroteRequest != nil {
-			trace.WroteRequest(httptrace.WroteRequestInfo{})
-		}
-		if trace.GotFirstResponseByte != nil {
-			trace.GotFirstResponseByte()
-		}
-	}
-	return &http.Response{StatusCode: http.StatusNotModified, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("x")), Request: req}, nil
-}
-
 // readyLogs serves one line for every container log.
 type readyLogs struct{}
 
 func (readyLogs) Stream(ctx context.Context, _ types.NamespacedName, _ *corev1.PodLogOptions) (io.ReadCloser, error) {
-	answer(ctx)
+	apptest.Answer(ctx)
 	return io.NopCloser(strings.NewReader("2026-01-02T03:04:05Z ready\n")), nil
 }
 
@@ -162,7 +125,7 @@ func (cutLogs) Stream(ctx context.Context, pod types.NamespacedName, _ *corev1.P
 	if !strings.HasPrefix(pod.Name, "http-") {
 		return readyLogs{}.Stream(ctx, pod, nil)
 	}
-	answer(ctx)
+	apptest.Answer(ctx)
 	return io.NopCloser(io.MultiReader(strings.NewReader("2026-01-02T03:04:05Z ready\n"), errReader{})), nil
 }
 
@@ -172,7 +135,7 @@ func (errReader) Read([]byte) (int, error) { return 0, errors.New("stream reset"
 
 // tokenMetrics is a metrics body with a query token in a label value, which
 // the pattern rule redacts.
-var tokenMetrics = metricsScraper{body: managed + "# TYPE http_requests_total counter\nhttp_requests_total{path=\"/login?token=fake-conformance-value\"} 1\n"}
+var tokenMetrics = apptest.MetricsScraper{Body: apptest.Managed + "# TYPE http_requests_total counter\nhttp_requests_total{path=\"/login?token=fake-conformance-value\"} 1\n"}
 
 // errorItems is a downstream collector that records n failed items, more
 // than the writer lists per collector, so the manifest is cut.
@@ -336,7 +299,7 @@ func conformanceBundle(t *testing.T, tc conformanceCase) ([]byte, *kgwbundle.Bun
 	if pods == nil {
 		pods = []string{"http-a"}
 	}
-	fixtures := []string{healthyFixture}
+	fixtures := []string{apptest.HealthyFixture}
 	if tc.fixtures != nil {
 		fixtures = slices.Clone(tc.fixtures)
 	}
@@ -351,21 +314,21 @@ func conformanceBundle(t *testing.T, tc conformanceCase) ([]byte, *kgwbundle.Bun
 		fixtures = append(fixtures, path)
 	}
 	// One Gateway API bundle version and channel, as a real cluster has; else KGWUI-022 fires.
-	env := checkEnv(t, fixtures...)
+	env := apptest.CheckEnv(t, fixtures...)
 	dump := tc.dump
 	if dump == "" {
 		dump = cleanDump
 	}
 	h := app.BundleTestHooks{
 		Now: func() time.Time { return bundleNow }, Dialer: conformanceAdmin(dump, nil),
-		Logs: readyLogs{}, Scraper: metricsScraper{}, Check: fastHooks(metricsScraper{}),
+		Logs: readyLogs{}, Scraper: apptest.MetricsScraper{}, Check: apptest.FastHooks(apptest.MetricsScraper{}),
 	}
 	var out, errb bytes.Buffer
-	cfg := app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow}
+	cfg := app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}
 	if tc.prepare != nil {
 		tc.prepare(t, env, &h, &cfg)
 	}
-	code := run(app.NewRootWithBundleHooks(cfg, h), append([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-"}, tc.args...)...)
+	code := apptest.Run(app.NewRootWithBundleHooks(cfg, h), append([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-"}, tc.args...)...)
 	// A failed case logs the run's stderr, which names a late or failed input.
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -443,7 +406,7 @@ func apiThroughModule(t *testing.T, b *kgwbundle.Bundle) {
 	}) {
 		t.Errorf("crds.json: reason %q, crds %+v", reason, c.CRDs)
 	}
-	if p, _, reason := kgwbundle.DecodeCheckProducer(b); reason != "" || p == nil || p.Kgwctl != testBuild.Version || p.Snellius == "" {
+	if p, _, reason := kgwbundle.DecodeCheckProducer(b); reason != "" || p == nil || p.Kgwctl != apptest.TestBuild.Version || p.Snellius == "" {
 		t.Errorf("check producer: reason %q, %+v", reason, p)
 	}
 }
@@ -520,7 +483,7 @@ func conformanceCases() []conformanceCase {
 		}},
 		{name: "dump-with-redactions", dump: configDump(lds(activeListener), redactedRoutes),
 			prepare: func(_ *testing.T, _ *testenv.Env, h *app.BundleTestHooks, _ *app.Config) {
-				h.Scraper, h.Check = tokenMetrics, fastHooks(tokenMetrics)
+				h.Scraper, h.Check = tokenMetrics, apptest.FastHooks(tokenMetrics)
 			}, check: func(t *testing.T, b *kgwbundle.Bundle) {
 				wantDump(t, b, "http-a", "", true)
 				d, _ := dumpReason(t, b, "http-a")

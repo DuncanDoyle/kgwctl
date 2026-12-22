@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bytes"
@@ -8,11 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/kgwbundle"
-	"github.com/DuncanDoyle/snellius/pkg/install"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/DuncanDoyle/kgwbundle"
+	"github.com/DuncanDoyle/snellius/pkg/install"
+
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -32,13 +34,13 @@ const (
 // withheld series, and the downstream-collector fixture. kgwctl asserts only
 // the facts; Snellius owns the offline decision.
 func contractCases() []conformanceCase {
-	withheld := metricsScraper{body: managed + buildInfo +
+	withheld := apptest.MetricsScraper{Body: apptest.Managed + buildInfo +
 		"# TYPE kgateway_xds_snapshot_perclient_withheld_clients gauge\n" + withheldSeries + "\n"}
-	control := metricsScraper{body: managed + buildInfo}
+	control := apptest.MetricsScraper{Body: apptest.Managed + buildInfo}
 	// The run's clock is real, so read windows and the Gateway's creationTimestamp share one.
-	scrape := func(s metricsScraper) func(*testing.T, *testenv.Env, *app.BundleTestHooks, *app.Config) {
+	scrape := func(s apptest.MetricsScraper) func(*testing.T, *testenv.Env, *app.BundleTestHooks, *app.Config) {
 		return func(_ *testing.T, _ *testenv.Env, h *app.BundleTestHooks, _ *app.Config) {
-			h.Now, h.Scraper, h.Check = time.Now, s, fastHooks(s)
+			h.Now, h.Scraper, h.Check = time.Now, s, apptest.FastHooks(s)
 		}
 	}
 	return []conformanceCase{

@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
@@ -48,10 +49,10 @@ func timedBundleExit(t *testing.T, env *testenv.Env, limit time.Duration, code i
 	if el := time.Since(start); el > limit {
 		t.Errorf("run took %v, want at most %v", el.Round(time.Millisecond), limit)
 	}
-	if r.code != code {
-		t.Fatalf("exit %d, stderr %q; want %d", r.code, r.stderr, code)
+	if r.Code != code {
+		t.Fatalf("exit %d, stderr %q; want %d", r.Code, r.Stderr, code)
 	}
-	a := bundletest.Extract(t, strings.NewReader(r.stdout))
+	a := bundletest.Extract(t, strings.NewReader(r.Stdout))
 	b, ok := a.File("manifest.json")
 	if !ok {
 		t.Fatal("no manifest.json: archive not sealed")
@@ -60,7 +61,7 @@ func timedBundleExit(t *testing.T, env *testenv.Env, limit time.Duration, code i
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	return m, r.stderr
+	return m, r.Stderr
 }
 
 // itemStatus returns the status of the manifest item at path, "" if absent.
@@ -99,11 +100,11 @@ func TestBundleTimeoutCoversDetection(t *testing.T) {
 	}{
 		"default":                {hold: "*", timeout: "1s", items: everything},
 		"all-controllers":        {hold: "*", timeout: "1s", args: []string{"--all-controllers"}, items: everything},
-		"routes-held":            {hold: httpRoutes, timeout: "4s", items: routes},
-		"routes-all-controllers": {hold: httpRoutes, timeout: "4s", args: []string{"--all-controllers"}, items: routes},
+		"routes-held":            {hold: apptest.HTTPRoutes, timeout: "4s", items: routes},
+		"routes-all-controllers": {hold: apptest.HTTPRoutes, timeout: "4s", args: []string{"--all-controllers"}, items: routes},
 	} {
 		t.Run(name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{})
+			env := apptest.NewEnv(t, testenv.Options{})
 			held := releaseAfter(t, 20*time.Second)
 			env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: tc.hold}, testenv.Action{Until: held})
 
@@ -126,7 +127,7 @@ func TestBundleTimeoutCoversDetection(t *testing.T) {
 				t.Errorf("stderr %q claims no install", stderr)
 			}
 			// Held routes must leave ownership known, or the filter's branch goes untested.
-			if tc.hold == httpRoutes && strings.Contains(stderr, "ownership unknown") {
+			if tc.hold == apptest.HTTPRoutes && strings.Contains(stderr, "ownership unknown") {
 				t.Errorf("stderr %q: ownership inputs did not load; the variant tests nothing", stderr)
 			}
 		})
@@ -139,7 +140,7 @@ func TestBundleTimeoutCoversDetection(t *testing.T) {
 func TestBundleDetectionDenied(t *testing.T) {
 	for name, args := range map[string][]string{"default": nil, "all-controllers": {"--all-controllers"}} {
 		t.Run(name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{})
+			env := apptest.NewEnv(t, testenv.Options{})
 			hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "deployments.apps"}, testenv.Action{Status: http.StatusForbidden})
 			m, stderr := timedBundle(t, env, time.Minute, args...)
 			if hits.N() == 0 {
@@ -174,7 +175,7 @@ func TestBundleNoInstall(t *testing.T) {
 		"all-controllers": {args: []string{"--all-controllers"}, warn: "Warning: no kgateway install detected; controller metrics, logs and Deployment are skipped\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{})
+			env := apptest.NewEnv(t, testenv.Options{})
 			m, stderr := timedBundle(t, env, time.Minute, tc.args...)
 			if !strings.Contains(stderr, tc.warn) {
 				t.Errorf("stderr %q, want %q", stderr, tc.warn)
@@ -200,7 +201,7 @@ func TestBundleNoInstall(t *testing.T) {
 // TestBundleTimeoutCoversInventory: with --request-timeout=0, a blocked
 // inventory read still ends at --timeout. No collector runs: exit 2 (D-030).
 func TestBundleTimeoutCoversInventory(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	held := releaseAfter(t, 20*time.Second)
 	// Only the inventory lists proxy Pods by this selector; detection's adds a component label.
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "pods", LabelSelector: "kgateway=kube-gateway"}, testenv.Action{Until: held})
@@ -234,7 +235,7 @@ func TestBundleTimeoutDuringDetectionDiscovery(t *testing.T) {
 		{name: "lists-install-flag", hold: lists, args: install},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{})
+			env := apptest.NewEnv(t, testenv.Options{})
 			held := releaseAfter(t, 20*time.Second)
 			hits := env.Proxies[0].Rule(tc.hold, testenv.Action{Until: held})
 
@@ -265,7 +266,7 @@ func TestBundleTimeoutDuringDetectionDiscovery(t *testing.T) {
 // error says detection timed out, not that the collection deadline passed.
 // The archive has no cluster data: exit 2 (D-030).
 func TestBundleRequestTimeoutCutsDetection(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	held := releaseAfter(t, 30*time.Second)
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: heldGV}, testenv.Action{Until: held})
 
@@ -298,7 +299,7 @@ func TestBundleDeadlineBeforeFirstResponse(t *testing.T) {
 		"request-timeout": {"--request-timeout", "2s", "--timeout", "5m"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{})
+			env := apptest.NewEnv(t, testenv.Options{})
 			held := releaseAfter(t, 30*time.Second)
 			// Detection starts with discovery, so no request gets a response.
 			hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "*"}, testenv.Action{Until: held})
@@ -328,7 +329,7 @@ const heldGV = "gateway.kgateway.dev/v1alpha1"
 // TestBundleDiscoveryRequestTimeout: blocked discovery in the resources and
 // install collectors gives up after --request-timeout, not the run budget.
 func TestBundleDiscoveryRequestTimeout(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	held := releaseAfter(t, 60*time.Second)
 	// /api and /apis: only the collectors' group discovery; detection reads group versions.
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: ""}, testenv.Action{Until: held})

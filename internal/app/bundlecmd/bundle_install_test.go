@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bytes"
@@ -12,26 +12,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/kgwbundle"
-	"github.com/DuncanDoyle/snellius/pkg/extension"
-	"github.com/DuncanDoyle/snellius/pkg/install"
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/DuncanDoyle/kgwbundle"
+	"github.com/DuncanDoyle/snellius/pkg/extension"
+	"github.com/DuncanDoyle/snellius/pkg/install"
+
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
 
 // readBundle runs bundle to stdout with reg and reads the archive through kgwbundle.
-func readBundle(t *testing.T, env *testenv.Env, reg *extension.Registry, args ...string) (*kgwbundle.Bundle, result) {
+func readBundle(t *testing.T, env *testenv.Env, reg *extension.Registry, args ...string) (*kgwbundle.Bundle, apptest.Result) {
 	t.Helper()
-	r := runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, append([]string{"-o", "-"}, args...)...)
-	b, err := kgwbundle.Read(bytes.NewReader([]byte(r.stdout)), kgwbundle.ReadOptions{})
+	r := runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, append([]string{"-o", "-"}, args...)...)
+	b, err := kgwbundle.Read(bytes.NewReader([]byte(r.Stdout)), kgwbundle.ReadOptions{})
 	if err != nil {
-		t.Fatalf("exit %d, stderr %q: kgwbundle.Read: %v", r.code, r.stderr, err)
+		t.Fatalf("exit %d, stderr %q: kgwbundle.Read: %v", r.Code, r.Stderr, err)
 	}
 	return b, r
 }
@@ -61,10 +63,10 @@ func installDetected(t *testing.T, b *kgwbundle.Bundle) []kgwbundle.FoundInstall
 // detection still watches controller Deployments and Pods in every
 // namespace, so -n never makes it incomplete.
 func TestDetectionClusterWide(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
 	b, r := readBundle(t, env, nil, "-n", "team-a")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
 	var deps, pods bool
 	for _, req := range env.Proxies[0].Requests() {
@@ -91,7 +93,7 @@ func TestDetectionClusterWide(t *testing.T) {
 // TestDetectionTwoInstalls: with --install, the manifest records both
 // installs of the cluster with their scopes, and selects one (Review Focus 4).
 func TestDetectionTwoInstalls(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{twoInstalls}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.TwoInstalls}})
 	b, _ := readBundle(t, env, nil, "--install", "kgw-a.kgateway")
 	found := installDetected(t, b)
 	if len(found) != 2 {
@@ -112,7 +114,7 @@ func TestDetectionTwoInstalls(t *testing.T) {
 // TestDetectionDenied: a 403 on the controller Deployment list leaves
 // detection incomplete and Found empty, so no competitor is ruled out.
 func TestDetectionDenied(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "deployments.apps"}, testenv.Action{Status: http.StatusForbidden})
 	b, _ := readBundle(t, env, nil)
 	d, found, reason := b.InstallDetection()
@@ -123,7 +125,7 @@ func TestDetectionDenied(t *testing.T) {
 
 // competitor is a second controller install in ns, with one Ready Pod, that
 // watches the namespaces selectors (a KGW_DISCOVERY_NAMESPACE_SELECTORS value)
-// match. kind "kgateway" is detected by kgateway's detector, "acme" by acmeDetector.
+// match. kind "kgateway" is detected by kgateway's detector, "acme" by apptest.AcmeDetector.
 func competitor(kind, ns, selectors string) string {
 	return controllerYAML(kind, ns, selectors, podSpec{name: kind + "-0", hash: "abc12", ready: true, watch: kind})
 }
@@ -187,28 +189,9 @@ status:
 	return strings.Join(docs, "---\n")
 }
 
-// acmeDetector claims Deployments labelled acme=acme for a downstream pack
-// whose controller name is not kgateway's, so its installs never compete for
-// kgateway's Gateways.
-type acmeDetector struct{}
-
-func (acmeDetector) Name() string { return "acme" }
-func (acmeDetector) ControllerSelector() labels.Selector {
-	return labels.SelectorFromSet(labels.Set{"acme": "acme"})
-}
-func (acmeDetector) ControllerPodSelector() labels.Selector {
-	return labels.SelectorFromSet(labels.Set{"acme": "acme"})
-}
-func (acmeDetector) ProxySelector() labels.Selector {
-	return labels.SelectorFromSet(labels.Set{"acme": "proxy"})
-}
-func (acmeDetector) Detect(d *appsv1.Deployment) (install.Install, bool) {
-	return install.Install{Namespace: d.Namespace, Name: d.Name, Container: "acme", ControllerNames: []string{"example.com/acme"}}, true
-}
-
 // acmeRegistry adds the acme pack, which reads its scope like kgateway.
 func acmeRegistry() *extension.Registry {
-	return extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{acmeDetector{}},
+	return extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{apptest.AcmeDetector{}},
 		Impl: extension.Impl{Scope: install.NamespaceSelectorScope{}}}))
 }
 
@@ -271,7 +254,7 @@ func installCases() []conformanceCase {
 		}},
 		// Two installs each watching one namespace; --install selects kgw-a. The
 		// fixture's routes carry no status, which the recorded report flags.
-		{name: "install-disjoint", fixtures: []string{twoInstalls}, pods: []string{}, args: []string{"--install", "kgw-a.kgateway"},
+		{name: "install-disjoint", fixtures: []string{apptest.TwoInstalls}, pods: []string{}, args: []string{"--install", "kgw-a.kgateway"},
 			findings: []string{"KGWUI-004", "KGWUI-004", "KGWUI-003", "KGWUI-003", "KGWUI-003"},
 			check: func(t *testing.T, b *kgwbundle.Bundle) {
 				found := installDetected(t, b)
@@ -381,7 +364,7 @@ func installCases() []conformanceCase {
 		{name: "install-provider-scope", args: pin, yaml: controllerYAML("acme", "acme-prov", byName("none"),
 			podSpec{name: "acme-0", hash: "aaa", ready: true, watch: "acme"}),
 			prepare: func(_ *testing.T, _ *testenv.Env, _ *app.BundleTestHooks, cfg *app.Config) {
-				cfg.Registry = extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{acmeDetector{}},
+				cfg.Registry = extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{apptest.AcmeDetector{}},
 					Impl: extension.Impl{Scope: teamScope{}}}))
 			}, check: func(t *testing.T, b *kgwbundle.Bundle) {
 				f := foundInstall(t, installDetected(t, b), "acme-prov", "acme")
@@ -400,7 +383,7 @@ func byName(ns string) string {
 
 // rejectingDetector claims Deployments labelled reject=reject with an ID
 // Snellius refuses, so detection rejects the candidate.
-type rejectingDetector struct{ acmeDetector }
+type rejectingDetector struct{ apptest.AcmeDetector }
 
 func (rejectingDetector) Name() string { return "reject" }
 func (rejectingDetector) ControllerSelector() labels.Selector {
@@ -458,7 +441,7 @@ func TestInstallFixtures(t *testing.T) {
 // TestDetectionSlowEndpoints: a slow EndpointSlices list, well inside
 // --timeout, never makes detection late: no timeout item, warning or loading reason.
 func TestDetectionSlowEndpoints(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io"},
 		testenv.Action{Delay: 2 * time.Second})
 	b, r := readBundle(t, env, nil, "--timeout", "2m")
@@ -469,8 +452,8 @@ func TestDetectionSlowEndpoints(t *testing.T) {
 	if rs := b.Records("inventory/detection"); len(rs) != 0 {
 		t.Errorf("detection records %+v, want none", rs)
 	}
-	if strings.Contains(r.stderr, "install detection timed out") {
-		t.Errorf("stderr %q warns of a detection timeout", r.stderr)
+	if strings.Contains(r.Stderr, "install detection timed out") {
+		t.Errorf("stderr %q warns of a detection timeout", r.Stderr)
 	}
 }
 
@@ -479,7 +462,7 @@ func TestDetectionSlowEndpoints(t *testing.T) {
 // does not read endpoints, so it is complete; the check report, whose own load
 // meets the same slow list, records the endpoint input as not loaded.
 func TestDetectionEndpointsPastDeadline(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io",
 		Path: "/apis/discovery.k8s.io/v1/endpointslices"}, testenv.Action{Delay: time.Minute})
 	b, r := readBundle(t, env, nil, "--request-timeout", "3s", "--timeout", "2m")
@@ -490,8 +473,8 @@ func TestDetectionEndpointsPastDeadline(t *testing.T) {
 	if rs := b.Records("inventory/detection"); len(rs) != 0 {
 		t.Errorf("detection records %+v, want none", rs)
 	}
-	if strings.Contains(r.stderr, "install detection timed out") {
-		t.Errorf("stderr %q warns of a detection timeout", r.stderr)
+	if strings.Contains(r.Stderr, "install detection timed out") {
+		t.Errorf("stderr %q warns of a detection timeout", r.Stderr)
 	}
 	rep, _, creason := kgwbundle.DecodeCheck(b)
 	if creason != "" || rep.Incomplete == 0 || !bytes.Contains(rep.Item, []byte("endpointslices")) {
@@ -503,15 +486,15 @@ func TestDetectionEndpointsPastDeadline(t *testing.T) {
 // answers leaves a short --timeout to the collectors. They write cluster data and
 // detection is complete; check, which waits for endpoints, records its own timeout.
 func TestDetectionEndpointsHeld(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	hold := make(chan struct{})
 	t.Cleanup(func() { close(hold) })
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "endpointslices.discovery.k8s.io",
 		Path: "/apis/discovery.k8s.io/v1/endpointslices"}, testenv.Action{Until: hold})
 	// --request-timeout bounds detection too; at --timeout, an endpoint wait would use the whole budget.
 	b, r := readBundle(t, env, nil, "--timeout", "20s", "--request-timeout", "20s")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
 	d, _, reason := b.InstallDetection()
 	if reason != "" || d.Status != kgwbundle.DetectionComplete {
@@ -534,16 +517,6 @@ func TestDetectionEndpointsHeld(t *testing.T) {
 	}
 }
 
-// sharedIDDetector is acmeDetector whose installs take kgateway-system's
-// default ID, as a downstream detector's custom ID can.
-type sharedIDDetector struct{ acmeDetector }
-
-func (sharedIDDetector) Detect(d *appsv1.Deployment) (install.Install, bool) {
-	in, ok := acmeDetector{}.Detect(d)
-	in.CustomID = "kgateway-system.kgateway"
-	return in, ok
-}
-
 // TestInstallSharedIDUsageError: when two installs share the --install ID,
 // check and bundle both fail with the same usage error naming each Deployment.
 func TestInstallSharedIDUsageError(t *testing.T) {
@@ -551,15 +524,15 @@ func TestInstallSharedIDUsageError(t *testing.T) {
 	if err := os.WriteFile(path, []byte(competitor("acme", "acme-dup", "")), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, path}})
-	reg := extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{sharedIDDetector{}}}))
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, path}})
+	reg := extension.New(extension.WithPack(extension.Pack{Name: "acme", Detectors: []install.Detector{apptest.SharedIDDetector{}}}))
 	const want = `--install "kgateway-system.kgateway" matches more than one install: acme-dup/acme, kgateway-system/kgateway`
-	for name, r := range map[string]result{
-		"check":  runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "--install", "kgateway-system.kgateway"),
-		"bundle": runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-o", "-", "--install", "kgateway-system.kgateway"),
+	for name, r := range map[string]apptest.Result{
+		"check":  apptest.RunCheck(t, env, reg, apptest.FastHooks(apptest.MetricsScraper{}), "check", "--install", "kgateway-system.kgateway"),
+		"bundle": runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "-o", "-", "--install", "kgateway-system.kgateway"),
 	} {
-		if r.code != 2 || !strings.Contains(r.stderr, want) {
-			t.Errorf("%s: exit %d, stderr %q; want 2 and %q", name, r.code, r.stderr, want)
+		if r.Code != 2 || !strings.Contains(r.Stderr, want) {
+			t.Errorf("%s: exit %d, stderr %q; want 2 and %q", name, r.Code, r.Stderr, want)
 		}
 	}
 }

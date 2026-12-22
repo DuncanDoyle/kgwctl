@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"archive/tar"
@@ -17,10 +17,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/DuncanDoyle/snellius/pkg/offline"
 	"github.com/spf13/cobra"
 
+	"github.com/DuncanDoyle/snellius/pkg/offline"
+
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 )
 
@@ -248,7 +250,7 @@ type analyzeResult struct {
 func analyze(t *testing.T, archive []byte, stdin bool, args ...string) analyzeResult {
 	t.Helper()
 	var out, errb bytes.Buffer
-	root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+	root := app.NewRoot(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow})
 	src := "-"
 	if stdin {
 		root.SetIn(bytes.NewReader(archive))
@@ -258,7 +260,7 @@ func analyze(t *testing.T, archive []byte, stdin bool, args ...string) analyzeRe
 			t.Fatal(err)
 		}
 	}
-	code := run(root, append([]string{"bundle", "analyze", src}, args...)...)
+	code := apptest.Run(root, append([]string{"bundle", "analyze", src}, args...)...)
 	return analyzeResult{code: code, stdout: out.String(), stderr: errb.String()}
 }
 
@@ -607,8 +609,8 @@ func TestBundleAnalyzeUsage(t *testing.T) {
 		{"bundle", "analyze", filepath.Join(t.TempDir(), "missing.tar.gz")},
 	} {
 		var out, errb bytes.Buffer
-		root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
-		if code := run(root, args...); code != 2 || out.Len() != 0 || errb.Len() == 0 {
+		root := app.NewRoot(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow})
+		if code := apptest.Run(root, args...); code != 2 || out.Len() != 0 || errb.Len() == 0 {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out.String(), errb.String())
 		}
 	}
@@ -627,9 +629,9 @@ func TestBundleAnalyzeUsage(t *testing.T) {
 			append(slices.Clone(flag), "bundle", "analyze", ok),
 		} {
 			var out, errb bytes.Buffer
-			root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+			root := app.NewRoot(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow})
 			name := strings.TrimLeft(flag[0], "-")
-			if code := run(root, args...); code != 2 || out.Len() != 0 || !strings.Contains(errb.String(), "reads no cluster") {
+			if code := apptest.Run(root, args...); code != 2 || out.Len() != 0 || !strings.Contains(errb.String(), "reads no cluster") {
 				t.Errorf("%v (%s): exit %d, stdout %d bytes, stderr %q", args, name, code, out.Len(), errb.String())
 			}
 		}
@@ -640,8 +642,8 @@ func TestBundleAnalyzeUsage(t *testing.T) {
 // and other commands still show them.
 func TestBundleAnalyzeHelp(t *testing.T) {
 	var out, errb bytes.Buffer
-	root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
-	if code := run(root, "bundle", "analyze", "--help"); code != 0 {
+	root := app.NewRoot(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow})
+	if code := apptest.Run(root, "bundle", "analyze", "--help"); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
 	help := out.String()
@@ -657,7 +659,7 @@ func TestBundleAnalyzeHelp(t *testing.T) {
 	}
 	// Hiding them for analyze does not hide them elsewhere in the same process.
 	out.Reset()
-	if code := run(root, "get", "--help"); code != 0 || !strings.Contains(out.String(), "--kubeconfig") {
+	if code := apptest.Run(root, "get", "--help"); code != 0 || !strings.Contains(out.String(), "--kubeconfig") {
 		t.Errorf("get --help: exit %d, lacks --kubeconfig:\n%s", code, out.String())
 	}
 }
@@ -666,12 +668,12 @@ func TestBundleAnalyzeHelp(t *testing.T) {
 // root, with the refused cluster flags hidden while it runs.
 func TestBundleAnalyzeHelpEmbedder(t *testing.T) {
 	var out, errb bytes.Buffer
-	root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
+	root := app.NewRoot(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow})
 	root.SetHelpFunc(func(c *cobra.Command, _ []string) {
 		f := c.InheritedFlags().Lookup("kubeconfig")
 		fmt.Fprintf(c.OutOrStdout(), "custom help for %s, kubeconfig hidden=%t", c.Name(), f != nil && f.Hidden)
 	})
-	if code := run(root, "bundle", "analyze", "--help"); code != 0 {
+	if code := apptest.Run(root, "bundle", "analyze", "--help"); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
 	if got, want := out.String(), "custom help for analyze, kubeconfig hidden=true"; got != want {
@@ -683,8 +685,8 @@ func TestBundleAnalyzeHelpEmbedder(t *testing.T) {
 // the built-in ones bundle runs, so a format 1 bundle of this build has them all.
 func TestRequiredCollectorsAreBuiltIn(t *testing.T) {
 	var out, errb bytes.Buffer
-	root := app.NewRoot(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow})
-	if code := run(root, "bundle", "--list-collectors"); code != 0 {
+	root := app.NewRoot(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow})
+	if code := apptest.Run(root, "bundle", "--list-collectors"); code != 0 {
 		t.Fatalf("exit %d: %s", code, errb.String())
 	}
 	if got := strings.Fields(out.String()); !slices.Equal(got, bundleview.RequiredCollectors) {
@@ -715,7 +717,7 @@ func TestBundleAnalyzeNoKubeconfig(t *testing.T) {
 	t.Setenv("KUBECONFIG", kc)
 	// The same environment fails a command that loads the kubeconfig.
 	var out, errb bytes.Buffer
-	if code := run(app.NewRoot(app.Config{Out: &out, Err: &errb}), "get", "gateways"); code == 0 {
+	if code := apptest.Run(app.NewRoot(app.Config{Out: &out, Err: &errb}), "get", "gateways"); code == 0 {
 		t.Fatalf("get with an unreadable KUBECONFIG: exit 0, want an error")
 	}
 	r := analyze(t, conformance(t, "writer/clean"), true, "-o", "json")
@@ -779,21 +781,21 @@ func TestBundleAnalyzeGoldens(t *testing.T) {
 			}
 			for _, format := range formats {
 				r := analyze(t, archive, false, "-o", format)
-				golden(t, "bundle-analyze", name+"."+format, normalizeSnellius(t, format, r.stdout))
+				apptest.Golden(t, "bundle-analyze", name+"."+format, normalizeSnellius(t, format, r.stdout))
 			}
 		})
 	}
 	// A recorded report with findings: no fixture carries one.
 	recorded := repack(t, "writer/clean", withCheckReport(findingsReport(true)))
 	for _, format := range []string{"text", "json"} {
-		golden(t, "bundle-analyze", "recorded-findings."+format, normalizeSnellius(t, format, analyze(t, recorded, false, "-o", format).stdout))
+		apptest.Golden(t, "bundle-analyze", "recorded-findings."+format, normalizeSnellius(t, format, analyze(t, recorded, false, "-o", format).stdout))
 	}
 	// The writer-produced offline fixtures: cleared, replaced, downstream and older writers.
 	for _, name := range offlineFixtures {
 		archive := storedFixture(t, name)
 		t.Run("offline-"+name, func(t *testing.T) {
 			for _, format := range []string{"text", "json", "yaml"} {
-				golden(t, "bundle-analyze", "offline-"+name+"."+format, normalizeSnellius(t, format, analyze(t, archive, false, "-o", format).stdout))
+				apptest.Golden(t, "bundle-analyze", "offline-"+name+"."+format, normalizeSnellius(t, format, analyze(t, archive, false, "-o", format).stdout))
 			}
 		})
 	}
@@ -871,7 +873,7 @@ func builtSnelliusVersion(t *testing.T, archive []byte) {
 	want := strings.TrimSpace(string(mod))
 	bin := filepath.Join(t.TempDir(), "kgwctl")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/kgwctl")
-	build.Dir = filepath.Join("..", "..")
+	build.Dir = filepath.Join("..", "..", "..")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}

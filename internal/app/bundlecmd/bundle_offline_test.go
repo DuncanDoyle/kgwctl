@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bytes"
@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/apimachinery/pkg/labels"
+
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/snellius/pkg/cache"
 	"github.com/DuncanDoyle/snellius/pkg/extension"
@@ -20,10 +23,9 @@ import (
 	"github.com/DuncanDoyle/snellius/pkg/objects"
 	"github.com/DuncanDoyle/snellius/pkg/offline"
 	"github.com/DuncanDoyle/snellius/pkg/process"
-	appsv1 "k8s.io/api/apps/v1"
-	"k8s.io/apimachinery/pkg/labels"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 )
 
@@ -124,7 +126,7 @@ func analyzeWith(t *testing.T, archive []byte, cfg app.Config, h app.BundleTestH
 		t.Fatal(err)
 	}
 	var out, errb bytes.Buffer
-	cfg.Build, cfg.Out, cfg.Err, cfg.Now = testBuild, &out, &errb, testNow
+	cfg.Build, cfg.Out, cfg.Err, cfg.Now = apptest.TestBuild, &out, &errb, apptest.TestNow
 	var got bundleview.Analysis
 	seen := false
 	h.Analyzed = func(a bundleview.Analysis) { got, seen = a, true }
@@ -132,7 +134,7 @@ func analyzeWith(t *testing.T, archive []byte, cfg app.Config, h app.BundleTestH
 	if built != nil {
 		built()
 	}
-	code := run(root, "bundle", "analyze", src, "-o", "json")
+	code := apptest.Run(root, "bundle", "analyze", src, "-o", "json")
 	if !seen {
 		t.Fatalf("exit %d, no analysis; stderr %q", code, errb.String())
 	}
@@ -173,12 +175,12 @@ func TestOfflineStockRegistry(t *testing.T) {
 	t.Run("downstream registry", func(t *testing.T) {
 		// The capture: a bundle run whose registry finds the widget install.
 		var capture calls
-		env := checkEnv(t, writeFixture(t, "widget.yaml", widgetInstall))
+		env := apptest.CheckEnv(t, writeFixture(t, "widget.yaml", widgetInstall))
 		var out, errb bytes.Buffer
 		h := app.BundleTestHooks{Now: func() time.Time { return bundleNow }, Dialer: conformanceAdmin(cleanDump, nil),
-			Logs: readyLogs{}, Scraper: metricsScraper{}, Check: fastHooks(metricsScraper{})}
-		cfg := app.Config{Registry: widgetRegistry(&capture), CustomRegistry: true, Build: testBuild, Out: &out, Err: &errb, Now: testNow}
-		run(app.NewRootWithBundleHooks(cfg, h), "--kubeconfig", env.Kubeconfig, "bundle", "-o", "-")
+			Logs: readyLogs{}, Scraper: apptest.MetricsScraper{}, Check: apptest.FastHooks(apptest.MetricsScraper{})}
+		cfg := app.Config{Registry: widgetRegistry(&capture), CustomRegistry: true, Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}
+		apptest.Run(app.NewRootWithBundleHooks(cfg, h), "--kubeconfig", env.Kubeconfig, "bundle", "-o", "-")
 		b, err := kgwbundle.Read(bytes.NewReader(out.Bytes()), kgwbundle.ReadOptions{})
 		if err != nil {
 			t.Fatalf("read capture: %v; stderr %q", err, errb.String())

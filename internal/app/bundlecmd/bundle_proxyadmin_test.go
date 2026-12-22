@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bufio"
@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
@@ -85,7 +86,7 @@ func adminBody(pod, target string) string {
 // upgrade, not the admin request inside the stream, so the fake dialer
 // records the requests.
 func TestBundleNoEndpoints(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, proxyPods(t, "http-a")}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, proxyPods(t, "http-a")}})
 	d := &targetAdmin{serve: adminBody}
 	skip := []string{"--skip", "check,logs,controller-metrics,proxy-metrics"}
 
@@ -110,8 +111,8 @@ func TestBundleNoEndpoints(t *testing.T) {
 // UID in the source, and each extracted config_dump.json loads in
 // `proxy routes --file`.
 func TestBundleDivergentReplicas(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, proxyPods(t, "http-a", "http-b")}})
-	dumps := map[string]string{"http-a": "testdata/proxy/listener-updating.json", "http-b": dumpsDir + "demo.json"}
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, proxyPods(t, "http-a", "http-b")}})
+	dumps := map[string]string{"http-a": "../testdata/proxy/listener-updating.json", "http-b": "../../../testdata/dumps/demo.json"}
 	d := &targetAdmin{serve: func(pod, target string) string {
 		if strings.HasPrefix(target, "/config_dump") {
 			b, err := os.ReadFile(dumps[pod])
@@ -171,12 +172,12 @@ func TestBundleDivergentReplicas(t *testing.T) {
 		if err := os.WriteFile(path, b, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		r := runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, "proxy", "routes", "--file", path)
-		if r.code != 0 || !strings.Contains(r.stdout, want) {
-			t.Errorf("%s: proxy routes --file exit %d, stderr %q; want %q in:\n%s", pod, r.code, r.stderr, want, r.stdout)
+		r := apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, "proxy", "routes", "--file", path)
+		if r.Code != 0 || !strings.Contains(r.Stdout, want) {
+			t.Errorf("%s: proxy routes --file exit %d, stderr %q; want %q in:\n%s", pod, r.Code, r.Stderr, want, r.Stdout)
 		}
-		if pod == "http-b" && strings.Contains(r.stdout, "updating") {
-			t.Errorf("http-b shows http-a's listener state:\n%s", r.stdout)
+		if pod == "http-b" && strings.Contains(r.Stdout, "updating") {
+			t.Errorf("http-b shows http-a's listener state:\n%s", r.Stdout)
 		}
 	}
 	bundletest.AssertNoCanary(t, a, nil)

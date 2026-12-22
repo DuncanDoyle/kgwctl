@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	"github.com/DuncanDoyle/snellius/pkg/offline"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundleview"
 )
 
@@ -215,9 +216,9 @@ func TestBundleAnalyzeMemory(t *testing.T) {
 		},
 		Analyzed: func(got bundleview.Analysis) { a = got },
 	}
-	root := app.NewRootWithBundleHooks(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow}, hooks)
+	root := app.NewRootWithBundleHooks(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}, hooks)
 	var code int
-	peak := peakHeap(func() { code = run(root, "bundle", "analyze", src, "-o", "json") })
+	peak := peakHeap(func() { code = apptest.Run(root, "bundle", "analyze", src, "-o", "json") })
 	t.Logf("%d bytes compressed, %d bytes of JSON; peak heap %d MiB, budget %d MiB",
 		size, out.n, peak>>20, analyzeHeapBudget>>20)
 

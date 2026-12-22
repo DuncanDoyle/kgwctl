@@ -13,14 +13,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/xdsview/pkg/adapter/kgateway"
-	"github.com/DuncanDoyle/xdsview/pkg/envoy/model"
-	"github.com/DuncanDoyle/xdsview/pkg/envoy/provenance"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
+	"github.com/DuncanDoyle/xdsview/pkg/adapter/kgateway"
+	"github.com/DuncanDoyle/xdsview/pkg/envoy/model"
+	"github.com/DuncanDoyle/xdsview/pkg/envoy/provenance"
+
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/print"
 	"github.com/DuncanDoyle/kgwctl/internal/proxyview"
 	"github.com/DuncanDoyle/kgwctl/internal/proxyview/proxyviewtest"
@@ -31,26 +33,6 @@ const (
 	routesFixture = "testdata/proxy/routes.yaml"
 	dumpsDir      = "../../testdata/dumps/"
 )
-
-// captureTime is the fixed clock of the live proxy routes tests.
-var captureTime = time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC)
-
-// runRoutes runs the root command with h's dialer, a fixed clock and kubeconfig.
-func runRoutes(t *testing.T, kubeconfig string, h app.ProxyTestHooks, args ...string) result {
-	t.Helper()
-	return runRoutesModules(t, kubeconfig, h, nil, args...)
-}
-
-// runRoutesModules is runRoutes with provenance modules; nil is the default.
-func runRoutesModules(t *testing.T, kubeconfig string, h app.ProxyTestHooks, mods []provenance.Module, args ...string) result {
-	t.Helper()
-	var out, errb bytes.Buffer
-	cfg := app.Config{Build: testBuild, Out: &out, Err: &errb, Now: func() time.Time { return captureTime }, Modules: mods}
-	root := app.NewRootWithProxyHooks(cfg, h)
-	start := time.Now()
-	code := run(root, append([]string{"--kubeconfig", kubeconfig}, args...)...)
-	return result{code: code, stdout: out.String(), stderr: errb.String(), took: time.Since(start)}
-}
 
 // unreachableKubeconfig writes a kubeconfig whose server refuses connections,
 // with ns as the context namespace.
@@ -86,11 +68,11 @@ func TestProxyRoutesFileGolden(t *testing.T) {
 		{name: "levels", args: []string{"--file", "../proxyview/testdata/levels.json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := runRoutes(t, kc, app.ProxyTestHooks{}, append([]string{"proxy", "routes"}, tc.args...)...)
-			if r.code != 0 || r.stderr != "" {
-				t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+			r := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, append([]string{"proxy", "routes"}, tc.args...)...)
+			if r.Code != 0 || r.Stderr != "" {
+				t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 			}
-			golden(t, "proxy-routes", tc.name, r.stdout)
+			apptest.Golden(t, "proxy-routes", tc.name, r.Stdout)
 		})
 	}
 }
@@ -99,12 +81,12 @@ func TestProxyRoutesFileGolden(t *testing.T) {
 // reachable cluster gives the same output as an unreachable one, and a
 // --route without a namespace takes the context's.
 func TestProxyRoutesFileNoKubernetes(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	before := len(env.Proxies[0].Requests())
 	args := []string{"proxy", "routes", "--file", dumpsDir + "collide-meta.json", "--gateway", "kgwctl-proxy/proxy"}
-	want := runRoutes(t, unreachableKubeconfig(t, "default"), app.ProxyTestHooks{}, append(args, "--route", "kgwctl-proxy/orders")...)
-	if want.code != 0 || want.stderr != "" || !strings.Contains(want.stdout, "orders.kgwctl.example") {
-		t.Fatalf("unreachable: exit %d, stderr %q, stdout:\n%s", want.code, want.stderr, want.stdout)
+	want := apptest.RunRoutes(t, unreachableKubeconfig(t, "default"), app.ProxyTestHooks{}, append(args, "--route", "kgwctl-proxy/orders")...)
+	if want.Code != 0 || want.Stderr != "" || !strings.Contains(want.Stdout, "orders.kgwctl.example") {
+		t.Fatalf("unreachable: exit %d, stderr %q, stdout:\n%s", want.Code, want.Stderr, want.Stdout)
 	}
 	for _, tc := range []struct {
 		name       string
@@ -116,9 +98,9 @@ func TestProxyRoutesFileNoKubernetes(t *testing.T) {
 		{name: "context-namespace", kubeconfig: unreachableKubeconfig(t, "kgwctl-proxy"), args: []string{"--route", "orders"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := runRoutes(t, tc.kubeconfig, app.ProxyTestHooks{}, append(args, tc.args...)...)
-			if r.code != 0 || r.stderr != "" || r.stdout != want.stdout {
-				t.Fatalf("exit %d, stderr %q, stdout:\n%s\nwant 0, empty and:\n%s", r.code, r.stderr, r.stdout, want.stdout)
+			r := apptest.RunRoutes(t, tc.kubeconfig, app.ProxyTestHooks{}, append(args, tc.args...)...)
+			if r.Code != 0 || r.Stderr != "" || r.Stdout != want.Stdout {
+				t.Fatalf("exit %d, stderr %q, stdout:\n%s\nwant 0, empty and:\n%s", r.Code, r.Stderr, r.Stdout, want.Stdout)
 			}
 		})
 	}
@@ -144,7 +126,7 @@ func servePolicies(t *testing.T, paths chan<- string) fakeDialer {
 // and the cluster's HTTPRoutes narrow origins: kgwctl-proxy/orders exists and
 // proxy/orders-kgwctl doesn't, so the colliding routes carry the one-candidate note.
 func TestProxyRoutesLive(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -155,14 +137,14 @@ func TestProxyRoutesLive(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			paths := make(chan string, 4)
 			d := servePolicies(t, paths)
-			r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, append([]string{"proxy", "routes", "proxy", "-n", "kgwctl-proxy"}, tc.args...)...)
-			if r.code != 0 || r.stderr != "" {
-				t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+			r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, append([]string{"proxy", "routes", "proxy", "-n", "kgwctl-proxy"}, tc.args...)...)
+			if r.Code != 0 || r.Stderr != "" {
+				t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 			}
 			if len(paths) != 1 || <-paths != "/config_dump" {
 				t.Fatalf("admin requests: want one GET /config_dump")
 			}
-			golden(t, "proxy-routes", tc.name, r.stdout)
+			apptest.Golden(t, "proxy-routes", tc.name, r.Stdout)
 		})
 	}
 }
@@ -190,9 +172,9 @@ func TestProxyRoutesUsage(t *testing.T) {
 		{name: "output", args: []string{"--file", file, "-o", "xml"}, want: "--output"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := runRoutes(t, kc, app.ProxyTestHooks{}, append([]string{"proxy", "routes"}, tc.args...)...)
-			if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, tc.want) {
-				t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and %q", r.code, r.stdout, r.stderr, tc.want)
+			r := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, append([]string{"proxy", "routes"}, tc.args...)...)
+			if r.Code != 2 || r.Stdout != "" || !strings.Contains(r.Stderr, tc.want) {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and %q", r.Code, r.Stdout, r.Stderr, tc.want)
 			}
 		})
 	}
@@ -215,13 +197,13 @@ func TestProxyRoutesFileErrors(t *testing.T) {
 		{name: "too-large", args: []string{"--file", dumpsDir + "demo.json", "--max-size", "1Ki"}, want: []string{"raise --max-size"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, append([]string{"proxy", "routes"}, tc.args...)...)
-			if r.code != 2 || r.stdout != "" {
-				t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+			r := apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, append([]string{"proxy", "routes"}, tc.args...)...)
+			if r.Code != 2 || r.Stdout != "" {
+				t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 			}
 			for _, w := range tc.want {
-				if !strings.Contains(r.stderr, w) {
-					t.Errorf("stderr = %q, want %q", r.stderr, w)
+				if !strings.Contains(r.Stderr, w) {
+					t.Errorf("stderr = %q, want %q", r.Stderr, w)
 				}
 			}
 		})
@@ -268,15 +250,15 @@ func (lt *loopbackTunnel) Dial(context.Context, types.NamespacedName, int) (io.R
 }
 
 func TestProxyRoutesCapClosesTunnel(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 	lt := newLoopbackTunnel(t, bytes.Repeat([]byte("x"), 2<<10))
-	r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: lt}, "proxy", "routes", "http", "-n", "kgateway-system", "--max-size", "1Ki")
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+	r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: lt}, "proxy", "routes", "http", "-n", "kgateway-system", "--max-size", "1Ki")
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 	for _, want := range []string{"raise --max-size", "kgwctl proxy dump", "--file <path> --max-size <n>"} {
-		if !strings.Contains(r.stderr, want) {
-			t.Errorf("stderr = %q, want %q", r.stderr, want)
+		if !strings.Contains(r.Stderr, want) {
+			t.Errorf("stderr = %q, want %q", r.Stderr, want)
 		}
 	}
 	for name, ch := range map[string]chan struct{}{"client close": lt.clientGone, "tunnel stop": lt.stopped} {
@@ -294,10 +276,10 @@ func TestProxyRoutesCapClosesTunnel(t *testing.T) {
 
 // TestProxyRoutesNoReplica: capture errors map as for proxy dump.
 func TestProxyRoutesNoReplica(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{idleGateway}})
-	r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{}, "proxy", "routes", "idle", "-n", "kgateway-system")
-	if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "--pod") {
-		t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and --pod", r.code, r.stdout, r.stderr)
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{idleGateway}})
+	r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{}, "proxy", "routes", "idle", "-n", "kgateway-system")
+	if r.Code != 2 || r.Stdout != "" || !strings.Contains(r.Stderr, "--pod") {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and --pod", r.Code, r.Stdout, r.Stderr)
 	}
 }
 
@@ -317,11 +299,11 @@ func TestProxyRoutesJSONGolden(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	for _, tc := range jsonCases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := runRoutes(t, kc, app.ProxyTestHooks{}, append([]string{"proxy", "routes", "-o", "json"}, tc.args...)...)
-			if r.code != 0 || r.stderr != "" {
-				t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+			r := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, append([]string{"proxy", "routes", "-o", "json"}, tc.args...)...)
+			if r.Code != 0 || r.Stderr != "" {
+				t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 			}
-			golden(t, "proxy-routes", "json-"+tc.name, r.stdout)
+			apptest.Golden(t, "proxy-routes", "json-"+tc.name, r.Stdout)
 		})
 	}
 }
@@ -331,8 +313,8 @@ func TestProxyRoutesJSONOneDocument(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	for _, tc := range jsonCases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := runRoutes(t, kc, app.ProxyTestHooks{}, append([]string{"proxy", "routes", "-o", "json"}, tc.args...)...)
-			dec := json.NewDecoder(strings.NewReader(r.stdout))
+			r := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, append([]string{"proxy", "routes", "-o", "json"}, tc.args...)...)
+			dec := json.NewDecoder(strings.NewReader(r.Stdout))
 			var doc struct {
 				SchemaVersion string
 				Kind          string
@@ -342,7 +324,7 @@ func TestProxyRoutesJSONOneDocument(t *testing.T) {
 				}
 			}
 			if err := dec.Decode(&doc); err != nil {
-				t.Fatalf("decode: %v\n%s", err, r.stdout)
+				t.Fatalf("decode: %v\n%s", err, r.Stdout)
 			}
 			if _, err := dec.Token(); err != io.EOF {
 				t.Fatalf("stdout holds more than one document (next token err %v)", err)
@@ -353,11 +335,11 @@ func TestProxyRoutesJSONOneDocument(t *testing.T) {
 			if doc.Item.Source == nil || doc.Item.Listeners == nil {
 				t.Errorf("item lacks source or listeners: %+v", doc.Item)
 			}
-			if strings.Contains(r.stdout, `"listeners": null`) {
+			if strings.Contains(r.Stdout, `"listeners": null`) {
 				t.Errorf("stdout has null listeners")
 			}
-			if r.stderr != "" || strings.HasSuffix(r.stdout, "\n\n") {
-				t.Errorf("stderr %q, stdout %q: want no stderr and one trailing newline", r.stderr, r.stdout)
+			if r.Stderr != "" || strings.HasSuffix(r.Stdout, "\n\n") {
+				t.Errorf("stderr %q, stdout %q: want no stderr and one trailing newline", r.Stderr, r.Stdout)
 			}
 		})
 	}
@@ -365,22 +347,22 @@ func TestProxyRoutesJSONOneDocument(t *testing.T) {
 
 // TestProxyRoutesYAMLGolden: the same envelope as YAML.
 func TestProxyRoutesYAMLGolden(t *testing.T) {
-	r := runRoutes(t, unreachableKubeconfig(t, "default"), app.ProxyTestHooks{}, "proxy", "routes", "-o", "yaml",
+	r := apptest.RunRoutes(t, unreachableKubeconfig(t, "default"), app.ProxyTestHooks{}, "proxy", "routes", "-o", "yaml",
 		"--file", dumpsDir+"policies.json", "--route", "kgwctl-proxy/orders")
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
-	if !strings.Contains(r.stdout, "listeners: []") {
-		t.Errorf("stdout lacks an empty listeners list:\n%s", r.stdout)
+	if !strings.Contains(r.Stdout, "listeners: []") {
+		t.Errorf("stdout lacks an empty listeners list:\n%s", r.Stdout)
 	}
-	golden(t, "proxy-routes", "yaml-policies-orders", r.stdout)
+	apptest.Golden(t, "proxy-routes", "yaml-policies-orders", r.Stdout)
 }
 
 // TestProxyRoutesLiveJSON: a live source names the Gateway, Pod and capture
 // time, and a route only the cluster's HTTPRoutes narrowed keeps an ambiguous
 // origin marked narrowed, in listeners and under --route in selection.ambiguous.
 func TestProxyRoutesLiveJSON(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -392,16 +374,16 @@ func TestProxyRoutesLiveJSON(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := servePolicies(t, make(chan string, 4))
 			args := append([]string{"proxy", "routes", "proxy", "-n", "kgwctl-proxy", "-o", "json"}, tc.args...)
-			r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, args...)
-			if r.code != 0 || r.stderr != "" {
-				t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+			r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, args...)
+			if r.Code != 0 || r.Stderr != "" {
+				t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 			}
 			for _, w := range tc.want {
-				if !strings.Contains(r.stdout, w) {
+				if !strings.Contains(r.Stdout, w) {
 					t.Errorf("stdout lacks %s", w)
 				}
 			}
-			golden(t, "proxy-routes", "json-"+tc.name, r.stdout)
+			apptest.Golden(t, "proxy-routes", "json-"+tc.name, r.Stdout)
 		})
 	}
 }
@@ -409,17 +391,17 @@ func TestProxyRoutesLiveJSON(t *testing.T) {
 // TestProxyRoutesRouteLoadDeadline: a deadline hit while loading the
 // HTTPRoutes, after the dump was read, says so.
 func TestProxyRoutesRouteLoadDeadline(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	held := make(chan struct{})
 	t.Cleanup(func() { close(held) })
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "httproutes.gateway.networking.k8s.io"}, testenv.Action{Until: held})
 	d := servePolicies(t, make(chan string, 4))
-	r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy", "--request-timeout", "3s")
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+	r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy", "--request-timeout", "3s")
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
-	if !strings.Contains(r.stderr, "HTTPRoutes") || !strings.Contains(r.stderr, "--request-timeout") || strings.Contains(r.stderr, "could not read the config dump") {
-		t.Errorf("stderr = %q, want the HTTPRoutes load and --request-timeout named", r.stderr)
+	if !strings.Contains(r.Stderr, "HTTPRoutes") || !strings.Contains(r.Stderr, "--request-timeout") || strings.Contains(r.Stderr, "could not read the config dump") {
+		t.Errorf("stderr = %q, want the HTTPRoutes load and --request-timeout named", r.Stderr)
 	}
 }
 
@@ -440,21 +422,21 @@ func (s stallingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // TestProxyRoutesRouteLoadIgnoresContext: a live capture succeeds and the
 // HTTPRoute list blocks ignoring ctx; the command still exits 2 by --request-timeout.
 func TestProxyRoutesRouteLoadIgnoresContext(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	d := servePolicies(t, make(chan string, 4))
 	h := app.ProxyTestHooks{Dialer: d, WrapTransport: func(rt http.RoundTripper) http.RoundTripper {
 		return stallingTransport{next: rt, d: 10 * time.Second}
 	}}
-	r := runRoutes(t, env.Kubeconfig, h, "proxy", "routes", "proxy", "-n", "kgwctl-proxy", "--request-timeout", "2s")
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+	r := apptest.RunRoutes(t, env.Kubeconfig, h, "proxy", "routes", "proxy", "-n", "kgwctl-proxy", "--request-timeout", "2s")
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
-	if r.took > 6*time.Second {
-		t.Errorf("command took %v, want it back by --request-timeout (2s)", r.took)
+	if r.Took > 6*time.Second {
+		t.Errorf("command took %v, want it back by --request-timeout (2s)", r.Took)
 	}
 	for _, w := range []string{"could not finish loading the HTTPRoutes", "--request-timeout", "was read"} {
-		if !strings.Contains(r.stderr, w) {
-			t.Errorf("stderr = %q, want %q", r.stderr, w)
+		if !strings.Contains(r.Stderr, w) {
+			t.Errorf("stderr = %q, want %q", r.Stderr, w)
 		}
 	}
 }
@@ -480,9 +462,9 @@ func TestProxyRoutesFileWrongKind(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			r := runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, "proxy", "routes", "--file", path)
-			if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, notADump) || !strings.Contains(r.stderr, path) {
-				t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and %q", r.code, r.stdout, r.stderr, notADump)
+			r := apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, "proxy", "routes", "--file", path)
+			if r.Code != 2 || r.Stdout != "" || !strings.Contains(r.Stderr, notADump) || !strings.Contains(r.Stderr, path) {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and %q", r.Code, r.Stdout, r.Stderr, notADump)
 			}
 		})
 	}
@@ -491,36 +473,36 @@ func TestProxyRoutesFileWrongKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, output := range []string{"text", "json"} {
-		r := runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, "proxy", "routes", "--file", empty, "-o", output)
-		if r.code != 0 || r.stderr != "" || r.stdout == "" {
-			t.Errorf("-o %s: exit %d, stderr %q, stdout %q; want 0 and an empty view", output, r.code, r.stderr, r.stdout)
+		r := apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, "proxy", "routes", "--file", empty, "-o", output)
+		if r.Code != 0 || r.Stderr != "" || r.Stdout == "" {
+			t.Errorf("-o %s: exit %d, stderr %q, stdout %q; want 0 and an empty view", output, r.Code, r.Stderr, r.Stdout)
 		}
 	}
 }
 
 // TestProxyRoutesLiveWrongKind: the same check applies to a live dump.
 func TestProxyRoutesLiveWrongKind(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	d := newFakeDialer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(wrongKinds["kubernetes"])) })
-	r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy")
-	if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, notADump) {
-		t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and %q", r.code, r.stdout, r.stderr, notADump)
+	r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy")
+	if r.Code != 2 || r.Stdout != "" || !strings.Contains(r.Stderr, notADump) {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and %q", r.Code, r.Stdout, r.Stderr, notADump)
 	}
 }
 
 // TestProxyRoutesListsOnlyHTTPRoutes: live, the HTTPRoutes come from one
 // direct list; no other kind is listed or watched, so none can delay it.
 func TestProxyRoutesListsOnlyHTTPRoutes(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	before := len(env.Proxies[0].Requests())
 	d := servePolicies(t, make(chan string, 4))
-	r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy")
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy")
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
 	// The cluster's HTTPRoutes were used: they narrow the colliding routes.
-	if !strings.Contains(r.stdout, "one candidate exists in the cluster") {
-		t.Errorf("stdout lacks the one-candidate note:\n%s", r.stdout)
+	if !strings.Contains(r.Stdout, "one candidate exists in the cluster") {
+		t.Errorf("stdout lacks the one-candidate note:\n%s", r.Stdout)
 	}
 	var lists []string
 	for _, req := range env.Proxies[0].Requests()[before:] {
@@ -539,15 +521,15 @@ func TestProxyRoutesListsOnlyHTTPRoutes(t *testing.T) {
 // TestProxyRoutesHTTPRouteListDenied: a denied HTTPRoute list is a warning;
 // origins then come from the dump alone.
 func TestProxyRoutesHTTPRouteListDenied(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "httproutes.gateway.networking.k8s.io"}, testenv.Action{Status: http.StatusForbidden})
 	d := servePolicies(t, make(chan string, 4))
-	r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy")
-	if r.code != 0 || !strings.Contains(r.stderr, "Warning: could not list HTTPRoutes") {
-		t.Fatalf("exit %d, stderr %q; want 0 and the warning", r.code, r.stderr)
+	r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy")
+	if r.Code != 0 || !strings.Contains(r.Stderr, "Warning: could not list HTTPRoutes") {
+		t.Fatalf("exit %d, stderr %q; want 0 and the warning", r.Code, r.Stderr)
 	}
-	if !strings.Contains(r.stdout, "orders.kgwctl.example") || strings.Contains(r.stdout, "one candidate exists in the cluster") {
-		t.Errorf("stdout want the routes without the one-candidate note:\n%s", r.stdout)
+	if !strings.Contains(r.Stdout, "orders.kgwctl.example") || strings.Contains(r.Stdout, "one candidate exists in the cluster") {
+		t.Errorf("stdout want the routes without the one-candidate note:\n%s", r.Stdout)
 	}
 }
 
@@ -583,17 +565,17 @@ func TestProxyRoutesParserWarning(t *testing.T) {
 	}
 	args := []string{"proxy", "routes", "--file", path, "--gateway", "team-a/team-a"}
 
-	r := runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, args...)
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("text: exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	r := apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, args...)
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("text: exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
-	if !strings.HasPrefix(lastLine(r.stdout), "warning: skipped route config") || strings.Count(r.stdout, "warning:") != 1 || !strings.Contains(r.stdout, "shop.team-a.example") {
-		t.Errorf("text lacks the warning or the surviving routes:\n%s", r.stdout)
+	if !strings.HasPrefix(lastLine(r.Stdout), "warning: skipped route config") || strings.Count(r.Stdout, "warning:") != 1 || !strings.Contains(r.Stdout, "shop.team-a.example") {
+		t.Errorf("text lacks the warning or the surviving routes:\n%s", r.Stdout)
 	}
 
-	r = runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, append(args, "-o", "json")...)
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("json: exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	r = apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, append(args, "-o", "json")...)
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("json: exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
 	var doc struct {
 		Item struct {
@@ -601,13 +583,13 @@ func TestProxyRoutesParserWarning(t *testing.T) {
 			Warnings  []struct{ Subject, Code, Message string }
 		}
 	}
-	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
+	if err := json.Unmarshal([]byte(r.Stdout), &doc); err != nil {
 		t.Fatal(err)
 	}
 	if len(doc.Item.Warnings) != 1 || !strings.Contains(doc.Item.Warnings[0].Message, "skipped route config") || len(doc.Item.Listeners) != 3 {
 		t.Errorf("JSON warnings %+v, listeners %d; want one warning next to listener~80 and the two static listeners", doc.Item.Warnings, len(doc.Item.Listeners))
 	}
-	if !strings.Contains(r.stdout, "shop.team-a.example") {
+	if !strings.Contains(r.Stdout, "shop.team-a.example") {
 		t.Errorf("JSON lacks the surviving routes")
 	}
 }
@@ -615,15 +597,15 @@ func TestProxyRoutesParserWarning(t *testing.T) {
 // TestProxyRoutesPortForwardForbidden: a denied port-forward names the
 // permission and the Role that grants it.
 func TestProxyRoutesPortForwardForbidden(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}})
 	env.Proxies[0].Rule(testenv.Match{Resource: "pods", Subresource: "portforward"}, testenv.Action{Status: http.StatusForbidden})
-	r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy")
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+	r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{}, "proxy", "routes", "proxy", "-n", "kgwctl-proxy")
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 	for _, want := range []string{"create pods/portforward", "docs/rbac.yaml"} {
-		if !strings.Contains(r.stderr, want) {
-			t.Errorf("stderr = %q, want %q", r.stderr, want)
+		if !strings.Contains(r.Stderr, want) {
+			t.Errorf("stderr = %q, want %q", r.Stderr, want)
 		}
 	}
 }
@@ -634,13 +616,13 @@ func TestProxyRoutesUndecodableHCM(t *testing.T) {
 	args := []string{"proxy", "routes", "--file", "testdata/proxy/hcm-undecodable.json"}
 	const warning = `listener "listener~80" filter chain "listener~80": skipped HTTP connection manager`
 
-	txt := runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, args...)
-	if txt.code != 0 || txt.stderr != "" {
-		t.Fatalf("text: exit %d, stderr %q; want 0 and empty", txt.code, txt.stderr)
+	txt := apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, args...)
+	if txt.Code != 0 || txt.Stderr != "" {
+		t.Fatalf("text: exit %d, stderr %q; want 0 and empty", txt.Code, txt.Stderr)
 	}
-	r := runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, append(args, "-o", "json")...)
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("json: exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	r := apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, append(args, "-o", "json")...)
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("json: exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
 	var doc struct {
 		Item struct {
@@ -648,27 +630,27 @@ func TestProxyRoutesUndecodableHCM(t *testing.T) {
 			Warnings  []struct{ Subject, Code, Message string }
 		}
 	}
-	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
+	if err := json.Unmarshal([]byte(r.Stdout), &doc); err != nil {
 		t.Fatal(err)
 	}
 	if len(doc.Item.Warnings) != 1 || !strings.HasPrefix(doc.Item.Warnings[0].Message, warning) || len(doc.Item.Listeners) != 1 {
 		t.Fatalf("JSON warnings %+v, listeners %d; want one naming the listener and filter chain", doc.Item.Warnings, len(doc.Item.Listeners))
 	}
 	// The message names the listener and filter chain, so the line adds nothing.
-	if lastLine(txt.stdout) != "warning: "+doc.Item.Warnings[0].Message || strings.Count(txt.stdout, "warning:") != 1 {
-		t.Errorf("text lacks the warning line, once and as the message:\n%s", txt.stdout)
+	if lastLine(txt.Stdout) != "warning: "+doc.Item.Warnings[0].Message || strings.Count(txt.Stdout, "warning:") != 1 {
+		t.Errorf("text lacks the warning line, once and as the message:\n%s", txt.Stdout)
 	}
 }
 
 // TestProxyRoutesUpdatingListenerKept: an active listener with a newer version
 // warming stays in the output with its state when --route matches nothing there.
 func TestProxyRoutesUpdatingListenerKept(t *testing.T) {
-	r := runRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, "proxy", "routes", "--file", "testdata/proxy/listener-updating.json", "--route", "team-a/nomatch")
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	r := apptest.RunRoutes(t, "unused-kubeconfig", app.ProxyTestHooks{}, "proxy", "routes", "--file", "testdata/proxy/listener-updating.json", "--route", "team-a/nomatch")
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
-	if !strings.Contains(r.stdout, "listener~80") || !strings.Contains(r.stdout, "active · updating") {
-		t.Errorf("stdout lacks the updating listener:\n%s", r.stdout)
+	if !strings.Contains(r.Stdout, "listener~80") || !strings.Contains(r.Stdout, "active · updating") {
+		t.Errorf("stdout lacks the updating listener:\n%s", r.Stdout)
 	}
 }
 
@@ -707,17 +689,17 @@ func stderrLines(s string) []string {
 // TestProxyRoutesSelectFlag: --select at the command boundary (R19, R21 to R24a).
 func TestProxyRoutesSelectFlag(t *testing.T) {
 	// Context 1 is denied the HTTPRoute list; context 0 is allowed it.
-	env := newEnv(t, testenv.Options{Fixtures: []string{routesFixture}, Contexts: 2})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{routesFixture}, Contexts: 2})
 	env.Proxies[1].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "httproutes.gateway.networking.k8s.io"}, testenv.Action{Status: http.StatusForbidden})
 	allowed, denied := testenv.ContextName(0), testenv.ContextName(1)
 	live := []string{"proxy", "routes", "proxy", "-n", "kgwctl-proxy"}
 	route := []string{"--route", "kgwctl-proxy/orders"}
 	policies, collide := readDump(t, "policies.json"), readDump(t, "collide-meta.json")
 	// runLive runs live proxy routes in context ctx, serving body, with --select s and -o o.
-	runLive := func(t *testing.T, ctx string, body []byte, s, o string, extra ...string) result {
+	runLive := func(t *testing.T, ctx string, body []byte, s, o string, extra ...string) apptest.Result {
 		t.Helper()
 		args := append(append(append([]string{"--context", ctx}, live...), extra...), "--select", s, "-o", o)
-		return runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: serveBody(t, body)}, args...)
+		return apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: serveBody(t, body)}, args...)
 	}
 
 	t.Run("usage", func(t *testing.T) {
@@ -733,9 +715,9 @@ func TestProxyRoutesSelectFlag(t *testing.T) {
 			{args: []string{"--file", missing, "--select", "bogus"}, want: `invalid --select "bogus"`},
 			{args: []string{"proxy", "-n", "kgwctl-proxy", "--select", "bogus"}, want: `invalid --select "bogus"`},
 		} {
-			r := runRoutes(t, env.Kubeconfig, app.ProxyTestHooks{}, append([]string{"proxy", "routes"}, tc.args...)...)
-			if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, tc.want) || strings.Contains(r.stderr, "nope.json") {
-				t.Errorf("%v: exit %d, stdout %q, stderr %q; want 2, empty and %q without reading the file", tc.args, r.code, r.stdout, r.stderr, tc.want)
+			r := apptest.RunRoutes(t, env.Kubeconfig, app.ProxyTestHooks{}, append([]string{"proxy", "routes"}, tc.args...)...)
+			if r.Code != 2 || r.Stdout != "" || !strings.Contains(r.Stderr, tc.want) || strings.Contains(r.Stderr, "nope.json") {
+				t.Errorf("%v: exit %d, stdout %q, stderr %q; want 2, empty and %q without reading the file", tc.args, r.Code, r.Stdout, r.Stderr, tc.want)
 			}
 		}
 		if reqs := env.Proxies[0].Requests()[before:]; len(reqs) != 0 {
@@ -748,10 +730,10 @@ func TestProxyRoutesSelectFlag(t *testing.T) {
 		for _, s := range []string{"strict", "known"} {
 			for _, o := range []string{"text", "json"} {
 				r := runLive(t, allowed, collide, s, o, route...)
-				if r.code != 0 || r.stderr != "" {
-					t.Fatalf("%s %s: exit %d, stderr %q; want 0 and empty", s, o, r.code, r.stderr)
+				if r.Code != 0 || r.Stderr != "" {
+					t.Fatalf("%s %s: exit %d, stderr %q; want 0 and empty", s, o, r.Code, r.Stderr)
 				}
-				out[s+o] = r.stdout
+				out[s+o] = r.Stdout
 			}
 		}
 		if out["stricttext"] != out["knowntext"] {
@@ -775,10 +757,10 @@ func TestProxyRoutesSelectFlag(t *testing.T) {
 			for _, s := range []string{"exact", "strict", "known"} {
 				for _, o := range []string{"text", "json"} {
 					r := runLive(t, allowed, tc.body, s, o, route...)
-					if r.code != 0 || r.stderr != "" {
-						t.Fatalf("%s %s %s: exit %d, stderr %q; want 0 and empty", tc.name, s, o, r.code, r.stderr)
+					if r.Code != 0 || r.Stderr != "" {
+						t.Fatalf("%s %s %s: exit %d, stderr %q; want 0 and empty", tc.name, s, o, r.Code, r.Stderr)
 					}
-					out[s+o] = r.stdout
+					out[s+o] = r.Stdout
 				}
 			}
 			exactJSON := strings.Replace(out["exactjson"], `"strategy": "exact"`, `"strategy": "strict"`, 1)
@@ -797,19 +779,19 @@ func TestProxyRoutesSelectFlag(t *testing.T) {
 	t.Run("R19-known-chooses", func(t *testing.T) {
 		for _, o := range []string{"text", "json"} {
 			r := runLive(t, allowed, policies, "known", o, route...)
-			if r.code != 0 || r.stderr != "" {
-				t.Fatalf("%s: exit %d, stderr %q; want 0 and empty", o, r.code, r.stderr)
+			if r.Code != 0 || r.Stderr != "" {
+				t.Fatalf("%s: exit %d, stderr %q; want 0 and empty", o, r.Code, r.Stderr)
 			}
 			name := "live-policies-orders-known"
 			if o == "json" {
 				name = "json-" + name
-				if n := strings.Count(r.stdout, `"chosenBy": "known"`); n != 4 {
+				if n := strings.Count(r.Stdout, `"chosenBy": "known"`); n != 4 {
 					t.Errorf("JSON has %d chosenBy known, want 4 (selection and origin of both routes)", n)
 				}
-			} else if n := strings.Count(r.stdout, chosenRow+"\n"); n != 2 || strings.Contains(r.stdout, "ambiguous") {
-				t.Errorf("text has %d marked rows, want 2 and nothing ambiguous:\n%s", n, r.stdout)
+			} else if n := strings.Count(r.Stdout, chosenRow+"\n"); n != 2 || strings.Contains(r.Stdout, "ambiguous") {
+				t.Errorf("text has %d marked rows, want 2 and nothing ambiguous:\n%s", n, r.Stdout)
 			}
-			golden(t, "proxy-routes", name, r.stdout)
+			apptest.Golden(t, "proxy-routes", name, r.Stdout)
 		}
 	})
 
@@ -819,48 +801,48 @@ func TestProxyRoutesSelectFlag(t *testing.T) {
 		}{{"allowed", allowed}, {"denied", denied}} {
 			for _, o := range []string{"text", "json"} {
 				s, k, e := runLive(t, tc.ctx, policies, "strict", o), runLive(t, tc.ctx, policies, "known", o), runLive(t, tc.ctx, policies, "exact", o)
-				for _, x := range []result{k, e} {
-					if s.code != 0 || x.code != 0 || s.stdout != x.stdout || s.stderr != x.stderr {
-						t.Errorf("%s %s: exit %d and %d; stdout or stderr differ between strategies; stderr %q and %q", tc.name, o, s.code, x.code, s.stderr, x.stderr)
+				for _, x := range []apptest.Result{k, e} {
+					if s.Code != 0 || x.Code != 0 || s.Stdout != x.Stdout || s.Stderr != x.Stderr {
+						t.Errorf("%s %s: exit %d and %d; stdout or stderr differ between strategies; stderr %q and %q", tc.name, o, s.Code, x.Code, s.Stderr, x.Stderr)
 					}
 				}
-				lines := stderrLines(k.stderr)
+				lines := stderrLines(k.Stderr)
 				switch {
-				case tc.name == "allowed" && k.stderr != "":
-					t.Errorf("allowed %s: stderr %q, want empty", o, k.stderr)
+				case tc.name == "allowed" && k.Stderr != "":
+					t.Errorf("allowed %s: stderr %q, want empty", o, k.Stderr)
 				case tc.name == "denied" && (len(lines) != 1 || !strings.HasPrefix(lines[0], listWarning)):
-					t.Errorf("denied %s: stderr %q, want the list warning only", o, k.stderr)
+					t.Errorf("denied %s: stderr %q, want the list warning only", o, k.Stderr)
 				}
 			}
 		}
 	})
 
 	t.Run("R24-route-list-denied", func(t *testing.T) {
-		out := map[string]result{}
+		out := map[string]apptest.Result{}
 		for _, s := range []string{"strict", "known"} {
 			for _, o := range []string{"text", "json"} {
 				r := runLive(t, denied, policies, s, o, route...)
-				if r.code != 0 {
-					t.Fatalf("%s %s: exit %d, stderr %q; want 0", s, o, r.code, r.stderr)
+				if r.Code != 0 {
+					t.Fatalf("%s %s: exit %d, stderr %q; want 0", s, o, r.Code, r.Stderr)
 				}
 				want := 1
 				if s == "known" {
 					want = 2
 				}
-				lines := stderrLines(r.stderr)
+				lines := stderrLines(r.Stderr)
 				if len(lines) != want || !strings.HasPrefix(lines[0], listWarning) || (want == 2 && lines[1] != knownWarning) {
-					t.Errorf("%s %s: stderr %q, want the list warning and under known %q", s, o, r.stderr, knownWarning)
+					t.Errorf("%s %s: stderr %q, want the list warning and under known %q", s, o, r.Stderr, knownWarning)
 				}
 				out[s+o] = r
 			}
 		}
-		if out["stricttext"].stdout != out["knowntext"].stdout {
-			t.Errorf("text differs:\nstrict:\n%s\nknown:\n%s", out["stricttext"].stdout, out["knowntext"].stdout)
+		if out["stricttext"].Stdout != out["knowntext"].Stdout {
+			t.Errorf("text differs:\nstrict:\n%s\nknown:\n%s", out["stricttext"].Stdout, out["knowntext"].Stdout)
 		}
-		if asStrict(out["knownjson"].stdout) != out["strictjson"].stdout {
+		if asStrict(out["knownjson"].Stdout) != out["strictjson"].Stdout {
 			t.Errorf("JSON differs other than in selection.strategy")
 		}
-		golden(t, "proxy-routes", "json-live-policies-orders-known-denied", out["knownjson"].stdout)
+		apptest.Golden(t, "proxy-routes", "json-live-policies-orders-known-denied", out["knownjson"].Stdout)
 	})
 
 	// R24: selection.knownHTTPRoutes says whether the cluster's HTTPRoutes were listed.
@@ -868,18 +850,18 @@ func TestProxyRoutesSelectFlag(t *testing.T) {
 		kc := unreachableKubeconfig(t, "default")
 		for _, tc := range []struct {
 			name, want string
-			run        func() result
+			run        func() apptest.Result
 		}{
-			{"allowed-known", "listed", func() result { return runLive(t, allowed, policies, "known", "json", route...) }},
-			{"allowed-strict", "listed", func() result { return runLive(t, allowed, policies, "strict", "json", route...) }},
-			{"allowed-exact", "listed", func() result { return runLive(t, allowed, policies, "exact", "json", route...) }},
-			{"denied-known", "unavailable", func() result { return runLive(t, denied, policies, "known", "json", route...) }},
-			{"denied-strict", "unavailable", func() result { return runLive(t, denied, policies, "strict", "json", route...) }},
-			{"file-strict", "notRead", func() result {
-				return runRoutes(t, kc, app.ProxyTestHooks{}, "proxy", "routes", "--file", dumpsDir+"policies.json", "--route", "kgwctl-proxy/orders", "-o", "json")
+			{"allowed-known", "listed", func() apptest.Result { return runLive(t, allowed, policies, "known", "json", route...) }},
+			{"allowed-strict", "listed", func() apptest.Result { return runLive(t, allowed, policies, "strict", "json", route...) }},
+			{"allowed-exact", "listed", func() apptest.Result { return runLive(t, allowed, policies, "exact", "json", route...) }},
+			{"denied-known", "unavailable", func() apptest.Result { return runLive(t, denied, policies, "known", "json", route...) }},
+			{"denied-strict", "unavailable", func() apptest.Result { return runLive(t, denied, policies, "strict", "json", route...) }},
+			{"file-strict", "notRead", func() apptest.Result {
+				return apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, "proxy", "routes", "--file", dumpsDir+"policies.json", "--route", "kgwctl-proxy/orders", "-o", "json")
 			}},
-			{"file-exact", "notRead", func() result {
-				return runRoutes(t, kc, app.ProxyTestHooks{}, "proxy", "routes", "--file", dumpsDir+"policies.json", "--route", "kgwctl-proxy/orders", "-o", "json", "--select", "exact")
+			{"file-exact", "notRead", func() apptest.Result {
+				return apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, "proxy", "routes", "--file", dumpsDir+"policies.json", "--route", "kgwctl-proxy/orders", "-o", "json", "--select", "exact")
 			}},
 		} {
 			r := tc.run()
@@ -890,8 +872,8 @@ func TestProxyRoutesSelectFlag(t *testing.T) {
 					}
 				}
 			}
-			if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil || r.code != 0 {
-				t.Fatalf("%s: exit %d, err %v, stdout:\n%s", tc.name, r.code, err, r.stdout)
+			if err := json.Unmarshal([]byte(r.Stdout), &doc); err != nil || r.Code != 0 {
+				t.Fatalf("%s: exit %d, err %v, stdout:\n%s", tc.name, r.Code, err, r.Stdout)
 			}
 			if got := doc.Item.Selection.KnownHTTPRoutes; got != tc.want {
 				t.Errorf("%s: selection.knownHTTPRoutes %q, want %q", tc.name, got, tc.want)
@@ -901,19 +883,19 @@ func TestProxyRoutesSelectFlag(t *testing.T) {
 
 	t.Run("R24a-later-error", func(t *testing.T) {
 		r := runLive(t, denied, []byte("{"), "known", "text", route...)
-		lines := stderrLines(r.stderr)
-		if r.code != 2 || r.stdout != "" || len(lines) != 2 || !strings.HasPrefix(lines[0], listWarning) || !strings.Contains(lines[1], "parse config dump") {
-			t.Errorf("exit %d, stdout %q, stderr %q; want 2, empty, the list warning and the parse error", r.code, r.stdout, r.stderr)
+		lines := stderrLines(r.Stderr)
+		if r.Code != 2 || r.Stdout != "" || len(lines) != 2 || !strings.HasPrefix(lines[0], listWarning) || !strings.Contains(lines[1], "parse config dump") {
+			t.Errorf("exit %d, stdout %q, stderr %q; want 2, empty, the list warning and the parse error", r.Code, r.Stdout, r.Stderr)
 		}
 	})
 
 	t.Run("write-error", func(t *testing.T) {
 		for _, o := range []string{"text", "json"} {
 			var errb bytes.Buffer
-			cfg := app.Config{Build: testBuild, Out: failWriter{}, Err: &errb, Now: func() time.Time { return captureTime }}
+			cfg := app.Config{Build: apptest.TestBuild, Out: failWriter{}, Err: &errb, Now: func() time.Time { return apptest.CaptureTime }}
 			root := app.NewRootWithProxyHooks(cfg, app.ProxyTestHooks{Dialer: serveBody(t, policies)})
 			args := append(append([]string{"--kubeconfig", env.Kubeconfig, "--context", denied}, live...), "--route", "kgwctl-proxy/orders", "--select", "known", "-o", o)
-			code := run(root, args...)
+			code := apptest.Run(root, args...)
 			lines := stderrLines(errb.String())
 			if code != 2 || len(lines) != 2 || !strings.HasPrefix(lines[0], listWarning) || !strings.Contains(lines[1], "write routes") {
 				t.Errorf("%s: exit %d, stderr %q; want 2, the list warning and the write error", o, code, errb.String())
@@ -937,30 +919,30 @@ func TestProxyRoutesExactFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, o := range []string{"text", "json"} {
 				args := append(append([]string{"proxy", "routes", "-o", o}, tc.args...), "--select", "exact")
-				r := runRoutes(t, kc, app.ProxyTestHooks{}, args...)
-				if r.code != 0 || r.stderr != "" {
-					t.Fatalf("%s: exit %d, stderr %q; want 0 and empty", o, r.code, r.stderr)
+				r := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, args...)
+				if r.Code != 0 || r.Stderr != "" {
+					t.Fatalf("%s: exit %d, stderr %q; want 0 and empty", o, r.Code, r.Stderr)
 				}
 				name := tc.name
 				if o == "json" {
 					name = "json-" + name
 				}
-				golden(t, "proxy-routes", name, r.stdout)
+				apptest.Golden(t, "proxy-routes", name, r.Stdout)
 			}
 		})
 	}
 
 	// R29: a route strict matches on a name reading is inferred under exact.
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/levels.json", "--route", "shop/orders"}
-	strict := runRoutes(t, kc, app.ProxyTestHooks{}, args...)
-	exact := runRoutes(t, kc, app.ProxyTestHooks{}, append(args, "--select", "exact")...)
-	if strict.code != 0 || strings.Contains(strict.stdout, "not matched") || !strings.Contains(strict.stdout, "HTTPRoute shop/orders · rule 0") {
-		t.Errorf("strict: exit %d, stdout:\n%s\nwant the route matched", strict.code, strict.stdout)
+	strict := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, args...)
+	exact := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, append(args, "--select", "exact")...)
+	if strict.Code != 0 || strings.Contains(strict.Stdout, "not matched") || !strings.Contains(strict.Stdout, "HTTPRoute shop/orders · rule 0") {
+		t.Errorf("strict: exit %d, stdout:\n%s\nwant the route matched", strict.Code, strict.Stdout)
 	}
-	if exact.code != 0 || !strings.Contains(exact.stdout, "no route matches HTTPRoute shop/orders\ninferred routes, not matched:\n") {
-		t.Errorf("exact: exit %d, stdout:\n%s\nwant the route listed as inferred", exact.code, exact.stdout)
+	if exact.Code != 0 || !strings.Contains(exact.Stdout, "no route matches HTTPRoute shop/orders\ninferred routes, not matched:\n") {
+		t.Errorf("exact: exit %d, stdout:\n%s\nwant the route listed as inferred", exact.Code, exact.Stdout)
 	}
-	j := runRoutes(t, kc, app.ProxyTestHooks{}, append(args, "--select", "exact", "-o", "json")...)
+	j := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, append(args, "--select", "exact", "-o", "json")...)
 	var doc struct {
 		Item struct {
 			Selection struct {
@@ -970,7 +952,7 @@ func TestProxyRoutesExactFile(t *testing.T) {
 			}
 		}
 	}
-	if err := json.Unmarshal([]byte(j.stdout), &doc); err != nil {
+	if err := json.Unmarshal([]byte(j.Stdout), &doc); err != nil {
 		t.Fatal(err)
 	}
 	if s := doc.Item.Selection; s.Strategy != "exact" || len(s.Routes) != 0 || len(s.Inferred) != 1 {
@@ -999,18 +981,18 @@ func inferredIndexCopies(_ *model.Snapshot, inner []provenance.Claim) []provenan
 func TestProxyRoutesExactAgreeingClaim(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	args := []string{"proxy", "routes", "--file", dumpsDir + "collide-meta.json", "--route", "kgwctl-proxy/orders", "--rule", "0", "--select", "exact"}
-	plain := runRoutes(t, kc, app.ProxyTestHooks{}, args...)
-	if plain.code != 0 || plain.stderr != "" || strings.Contains(plain.stdout, "not matched") || !strings.Contains(plain.stdout, "HTTPRoute kgwctl-proxy/orders · rule 0") {
-		t.Fatalf("default module: exit %d, stderr %q, stdout:\n%s\nwant the route matched", plain.code, plain.stderr, plain.stdout)
+	plain := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, args...)
+	if plain.Code != 0 || plain.Stderr != "" || strings.Contains(plain.Stdout, "not matched") || !strings.Contains(plain.Stdout, "HTTPRoute kgwctl-proxy/orders · rule 0") {
+		t.Fatalf("default module: exit %d, stderr %q, stdout:\n%s\nwant the route matched", plain.Code, plain.Stderr, plain.Stdout)
 	}
 	// The row shows the exact indices the selection used, with no suffix.
 	mods := []provenance.Module{proxyviewtest.Wrap("example", kgateway.New(), inferredIndexCopies)}
-	text := runRoutesModules(t, kc, app.ProxyTestHooks{}, mods, args...)
-	if text.code != 0 || text.stderr != "" || strings.Contains(text.stdout, "not matched") || strings.Contains(text.stdout, "partly from name") ||
-		!strings.Contains(text.stdout, " · HTTPRoute kgwctl-proxy/orders · rule 0 · match 0\n") {
-		t.Errorf("text with the agreeing claim: exit %d, stderr %q, stdout:\n%s\nwant the route matched with exact indices", text.code, text.stderr, text.stdout)
+	text := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, mods, args...)
+	if text.Code != 0 || text.Stderr != "" || strings.Contains(text.Stdout, "not matched") || strings.Contains(text.Stdout, "partly from name") ||
+		!strings.Contains(text.Stdout, " · HTTPRoute kgwctl-proxy/orders · rule 0 · match 0\n") {
+		t.Errorf("text with the agreeing claim: exit %d, stderr %q, stdout:\n%s\nwant the route matched with exact indices", text.Code, text.Stderr, text.Stdout)
 	}
-	j := runRoutesModules(t, kc, app.ProxyTestHooks{}, mods, append(args, "-o", "json")...)
+	j := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, mods, append(args, "-o", "json")...)
 	var doc struct {
 		Item struct {
 			Listeners []struct {
@@ -1029,7 +1011,7 @@ func TestProxyRoutesExactAgreeingClaim(t *testing.T) {
 			}
 		}
 	}
-	if err := json.Unmarshal([]byte(j.stdout), &doc); err != nil {
+	if err := json.Unmarshal([]byte(j.Stdout), &doc); err != nil {
 		t.Fatal(err)
 	}
 	if s := doc.Item.Selection; len(s.Routes) != 1 || len(s.Inferred) != 0 {
@@ -1056,16 +1038,16 @@ func TestProxyRoutesExactAgreeingClaim(t *testing.T) {
 func TestProxyRoutesExactUnknownMatch(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/rule-no-match.json", "--route", "shop/orders", "--rule", "0"}
-	strict := runRoutes(t, kc, app.ProxyTestHooks{}, args...)
-	if strict.code != 0 || strict.stderr != "" || strings.Contains(strict.stdout, "not matched") || !strings.Contains(strict.stdout, " · HTTPRoute shop/orders · rule 0\n") {
-		t.Errorf("strict: exit %d, stderr %q, stdout:\n%s\nwant the route matched", strict.code, strict.stderr, strict.stdout)
+	strict := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, args...)
+	if strict.Code != 0 || strict.Stderr != "" || strings.Contains(strict.Stdout, "not matched") || !strings.Contains(strict.Stdout, " · HTTPRoute shop/orders · rule 0\n") {
+		t.Errorf("strict: exit %d, stderr %q, stdout:\n%s\nwant the route matched", strict.Code, strict.Stderr, strict.Stdout)
 	}
-	exact := runRoutes(t, kc, app.ProxyTestHooks{}, append(args, "--select", "exact")...)
+	exact := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, append(args, "--select", "exact")...)
 	want := "no route matches HTTPRoute shop/orders rule 0\ninferred routes, not matched:\n  custom-orders-route · HTTPRoute shop/orders · rule 0\n"
-	if exact.code != 0 || exact.stderr != "" || !strings.HasSuffix(exact.stdout, want) {
-		t.Errorf("exact: exit %d, stderr %q, stdout:\n%s\nwant it to end with:\n%s", exact.code, exact.stderr, exact.stdout, want)
+	if exact.Code != 0 || exact.Stderr != "" || !strings.HasSuffix(exact.Stdout, want) {
+		t.Errorf("exact: exit %d, stderr %q, stdout:\n%s\nwant it to end with:\n%s", exact.Code, exact.Stderr, exact.Stdout, want)
 	}
-	j := runRoutes(t, kc, app.ProxyTestHooks{}, append(args, "--select", "exact", "-o", "json")...)
+	j := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, append(args, "--select", "exact", "-o", "json")...)
 	var doc struct {
 		Item struct {
 			Selection struct {
@@ -1076,7 +1058,7 @@ func TestProxyRoutesExactUnknownMatch(t *testing.T) {
 			}
 		}
 	}
-	if err := json.Unmarshal([]byte(j.stdout), &doc); err != nil {
+	if err := json.Unmarshal([]byte(j.Stdout), &doc); err != nil {
 		t.Fatal(err)
 	}
 	s := doc.Item.Selection
@@ -1108,15 +1090,15 @@ func TestProxyRoutesSharedSourceSameOutcome(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/shared-source.json", "--route", "kgwctl-proxy/orders", "--rule", "0"}
 	mods := []provenance.Module{proxyviewtest.Wrap("example", kgateway.New(), otherRuleOnSecondUse)}
-	r := runRoutesModules(t, kc, app.ProxyTestHooks{}, mods, args...)
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	r := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, mods, args...)
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
 	const name = "orders_example-route-0-httproute-orders-kgwctl-proxy-0-0-matcher-0"
-	if n := strings.Count(r.stdout, name); n != 2 || !strings.Contains(r.stdout, "HTTPRoute proxy/orders-kgwctl · rule 1") {
-		t.Errorf("text lists the route %d times:\n%s\nwant two lines that show the rule indices", n, r.stdout)
+	if n := strings.Count(r.Stdout, name); n != 2 || !strings.Contains(r.Stdout, "HTTPRoute proxy/orders-kgwctl · rule 1") {
+		t.Errorf("text lists the route %d times:\n%s\nwant two lines that show the rule indices", n, r.Stdout)
 	}
-	golden(t, "proxy-routes", "shared-source-same-outcome", r.stdout)
+	apptest.Golden(t, "proxy-routes", "shared-source-same-outcome", r.Stdout)
 }
 
 // reversedOnSecondUse wraps a module and reverses the order of its
@@ -1145,10 +1127,10 @@ func (m reversedOnSecondUse) Claims(snap *model.Snapshot) []provenance.Claim {
 func TestProxyRoutesSharedSourceClaimOrder(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/shared-source.json", "--route", "kgwctl-proxy/orders", "--rule", "0"}
-	r := runRoutesModules(t, kc, app.ProxyTestHooks{}, []provenance.Module{reversedOnSecondUse{kgateway.New()}}, args...)
+	r := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, []provenance.Module{reversedOnSecondUse{kgateway.New()}}, args...)
 	const name = "orders_example-route-0-httproute-orders-kgwctl-proxy-0-0-matcher-0"
-	if n := strings.Count(r.stdout, name); r.code != 0 || n != 1 {
-		t.Errorf("exit %d, text lists the route %d times:\n%s\nwant once", r.code, n, r.stdout)
+	if n := strings.Count(r.Stdout, name); r.Code != 0 || n != 1 {
+		t.Errorf("exit %d, text lists the route %d times:\n%s\nwant once", r.Code, n, r.Stdout)
 	}
 }
 
@@ -1187,10 +1169,10 @@ func TestProxyRoutesSharedSourceMergedMarker(t *testing.T) {
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/shared-source.json", "--route", "kgwctl-proxy/orders", "--rule", "0", "--select", "exact"}
 	const name = "orders_example-route-0-httproute-orders-kgwctl-proxy-0-0-matcher-0"
 	for _, use := range []int{0, 1} {
-		r := runRoutesModules(t, kc, app.ProxyTestHooks{}, []provenance.Module{markedOnOneUse{kgateway.New(), use}}, args...)
-		_, section, ok := strings.Cut(r.stdout, "inferred routes, not matched:\n")
-		if r.code != 0 || r.stderr != "" || !ok {
-			t.Fatalf("marker on use %d: exit %d, stderr %q, stdout:\n%s\nwant an inferred section", use, r.code, r.stderr, r.stdout)
+		r := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, []provenance.Module{markedOnOneUse{kgateway.New(), use}}, args...)
+		_, section, ok := strings.Cut(r.Stdout, "inferred routes, not matched:\n")
+		if r.Code != 0 || r.Stderr != "" || !ok {
+			t.Fatalf("marker on use %d: exit %d, stderr %q, stdout:\n%s\nwant an inferred section", use, r.Code, r.Stderr, r.Stdout)
 		}
 		var lines, marked int
 		for _, l := range strings.Split(section, "\n") {
@@ -1202,7 +1184,7 @@ func TestProxyRoutesSharedSourceMergedMarker(t *testing.T) {
 			}
 		}
 		if lines != 1 || marked != 1 {
-			t.Errorf("marker on use %d: %d lines, %d marked:\n%s\nwant one marked line", use, lines, marked, r.stdout)
+			t.Errorf("marker on use %d: %d lines, %d marked:\n%s\nwant one marked line", use, lines, marked, r.Stdout)
 		}
 	}
 }
@@ -1230,19 +1212,19 @@ func TestProxyRoutesSharedSourceIncomplete(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/shared-source.json", "--route", "kgwctl-proxy/orders", "--rule", "0"}
 	extra := copiesOnSecondUse(func(i int, r *provenance.RouteSource, _ provenance.Claim) { r.Incomplete = i == 0 })
-	r := runRoutesModules(t, kc, app.ProxyTestHooks{}, []provenance.Module{proxyviewtest.Wrap("example", kgateway.New(), extra)}, args...)
+	r := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, []provenance.Module{proxyviewtest.Wrap("example", kgateway.New(), extra)}, args...)
 	const name = "orders_example-route-0-httproute-orders-kgwctl-proxy-0-0-matcher-0"
-	if n := strings.Count(r.stdout, name); r.code != 0 || r.stderr != "" || n != 2 {
-		t.Errorf("exit %d, stderr %q, text lists the route %d times:\n%s\nwant twice", r.code, r.stderr, n, r.stdout)
+	if n := strings.Count(r.Stdout, name); r.Code != 0 || r.Stderr != "" || n != 2 {
+		t.Errorf("exit %d, stderr %q, text lists the route %d times:\n%s\nwant twice", r.Code, r.Stderr, n, r.Stdout)
 	}
 	marked := 0
-	for _, l := range strings.Split(r.stdout, "\n") {
+	for _, l := range strings.Split(r.Stdout, "\n") {
 		if strings.Contains(l, name) && strings.Contains(l, "(incomplete)") {
 			marked++
 		}
 	}
 	if marked != 1 {
-		t.Errorf("%d lines carry (incomplete):\n%s\nwant exactly one", marked, r.stdout)
+		t.Errorf("%d lines carry (incomplete):\n%s\nwant exactly one", marked, r.Stdout)
 	}
 }
 
@@ -1252,10 +1234,10 @@ func TestProxyRoutesSharedSourceExplicitIndex(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/shared-source.json", "--route", "kgwctl-proxy/orders", "--rule", "0"}
 	extra := copiesOnSecondUse(func(_ int, r *provenance.RouteSource, c provenance.Claim) { r.IndexCertainty = c.Certainty })
-	r := runRoutesModules(t, kc, app.ProxyTestHooks{}, []provenance.Module{proxyviewtest.Wrap("example", kgateway.New(), extra)}, args...)
+	r := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, []provenance.Module{proxyviewtest.Wrap("example", kgateway.New(), extra)}, args...)
 	const name = "orders_example-route-0-httproute-orders-kgwctl-proxy-0-0-matcher-0"
-	if n := strings.Count(r.stdout, name); r.code != 0 || r.stderr != "" || n != 1 {
-		t.Errorf("exit %d, stderr %q, text lists the route %d times:\n%s\nwant once", r.code, r.stderr, n, r.stdout)
+	if n := strings.Count(r.Stdout, name); r.Code != 0 || r.Stderr != "" || n != 1 {
+		t.Errorf("exit %d, stderr %q, text lists the route %d times:\n%s\nwant once", r.Code, r.Stderr, n, r.Stdout)
 	}
 }
 
@@ -1279,12 +1261,12 @@ func TestProxyRoutesSharedSourceCertainty(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/shared-source.json", "--route", "kgwctl-proxy/orders", "--rule", "0"}
 	mods := []provenance.Module{proxyviewtest.Wrap("example", kgateway.New(), exactCopiesOnSecondUse)}
-	r := runRoutesModules(t, kc, app.ProxyTestHooks{}, mods, args...)
+	r := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, mods, args...)
 	const name = "orders_example-route-0-httproute-orders-kgwctl-proxy-0-0-matcher-0"
-	if n := strings.Count(r.stdout, name); r.code != 0 || r.stderr != "" || n != 2 || !strings.Contains(r.stdout, "(inferred)") {
-		t.Errorf("exit %d, stderr %q, text lists the route %d times:\n%s\nwant two lines, the inferred one marked", r.code, r.stderr, n, r.stdout)
+	if n := strings.Count(r.Stdout, name); r.Code != 0 || r.Stderr != "" || n != 2 || !strings.Contains(r.Stdout, "(inferred)") {
+		t.Errorf("exit %d, stderr %q, text lists the route %d times:\n%s\nwant two lines, the inferred one marked", r.Code, r.Stderr, n, r.Stdout)
 	}
-	golden(t, "proxy-routes", "shared-source-certainty", r.stdout)
+	apptest.Golden(t, "proxy-routes", "shared-source-certainty", r.Stdout)
 }
 
 // exactOnSecondUse is a wrapper's extra: on the second use of the shared route
@@ -1310,22 +1292,22 @@ func TestProxyRoutesSharedSourceOutcomes(t *testing.T) {
 	kc := unreachableKubeconfig(t, "default")
 	args := []string{"proxy", "routes", "--file", "../proxyview/testdata/shared-source.json", "--route", "kgwctl-proxy/orders", "--rule", "0", "--select", "exact"}
 	const name = "orders_example-route-0-httproute-orders-kgwctl-proxy-0-0-matcher-0"
-	same := runRoutes(t, kc, app.ProxyTestHooks{}, args...)
-	if same.code != 0 || strings.Count(same.stdout, name) != 1 {
-		t.Errorf("equal outcomes: exit %d, stdout:\n%s\nwant the route listed once", same.code, same.stdout)
+	same := apptest.RunRoutes(t, kc, app.ProxyTestHooks{}, args...)
+	if same.Code != 0 || strings.Count(same.Stdout, name) != 1 {
+		t.Errorf("equal outcomes: exit %d, stdout:\n%s\nwant the route listed once", same.Code, same.Stdout)
 	}
 	mods := []provenance.Module{proxyviewtest.Wrap("example", kgateway.New(), exactOnSecondUse)}
-	r := runRoutesModules(t, kc, app.ProxyTestHooks{}, mods, args...)
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	r := apptest.RunRoutesModules(t, kc, app.ProxyTestHooks{}, mods, args...)
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
 	for _, want := range []string{"inferred routes, not matched:\n", "ambiguous routes, not matched:\n"} {
-		if !strings.Contains(r.stdout, want) {
+		if !strings.Contains(r.Stdout, want) {
 			t.Errorf("text lacks %q", want)
 		}
 	}
-	if n := strings.Count(r.stdout, name); n != 2 {
+	if n := strings.Count(r.Stdout, name); n != 2 {
 		t.Errorf("text lists the route %d times, want once per outcome", n)
 	}
-	golden(t, "proxy-routes", "exact-shared-source-two-outcomes", r.stdout)
+	apptest.Golden(t, "proxy-routes", "exact-shared-source-two-outcomes", r.Stdout)
 }

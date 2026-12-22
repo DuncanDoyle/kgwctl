@@ -16,53 +16,25 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/snellius/pkg/cache"
-	"github.com/DuncanDoyle/snellius/pkg/ctrlmetrics"
-	"github.com/DuncanDoyle/snellius/pkg/engine"
-	"github.com/DuncanDoyle/snellius/pkg/extension"
-	"github.com/DuncanDoyle/snellius/pkg/install"
-	"github.com/DuncanDoyle/snellius/pkg/objects"
-	"github.com/DuncanDoyle/snellius/pkg/proxystats"
 	"github.com/spf13/cobra"
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/dynamic"
 	clocktesting "k8s.io/utils/clock/testing"
 	"sigs.k8s.io/yaml"
 
+	"github.com/DuncanDoyle/snellius/pkg/ctrlmetrics"
+	"github.com/DuncanDoyle/snellius/pkg/engine"
+	"github.com/DuncanDoyle/snellius/pkg/extension"
+
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/print"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
 
-const (
-	checkInstall        = "testdata/check/install.yaml"
-	checkController     = "testdata/check/controller.yaml"
-	checkControllerDown = "testdata/check/controller-down.yaml"
-	checkRouteBroken    = "testdata/check/route-broken.yaml"
-	checkPolicyRejected = "testdata/check/policy-rejected.yaml"
-)
-
-// managed is the resources_managed series every owned Gateway needs, else the xDS check cannot judge.
-const managed = `# TYPE kgateway_resources_managed gauge
-kgateway_resources_managed{namespace="kgateway-system",parent="http",resource="Gateway"} 1
-`
-
-// metricsScraper serves a controller's /metrics: body, or managed alone.
-type metricsScraper struct{ body string }
-
-func (s metricsScraper) Scrape(ctx context.Context, _ *corev1.Pod, _ int32) (io.ReadCloser, error) {
-	answer(ctx)
-	if s.body == "" {
-		s.body = managed
-	}
-	return io.NopCloser(strings.NewReader(s.body)), nil
-}
+const checkRouteBroken = "testdata/check/route-broken.yaml"
 
 // rejecting reports active xDS rejects on kgateway-system/http.
-var rejecting = metricsScraper{body: managed + `# TYPE kgateway_envoy_xds_rejects_active gauge
+var rejecting = apptest.MetricsScraper{Body: apptest.Managed + `# TYPE kgateway_envoy_xds_rejects_active gauge
 kgateway_envoy_xds_rejects_active{gateway_name="http",gateway_namespace="kgateway-system",type_url="envoy.config.listener.v3.Listener"} 1
 `}
 
@@ -72,78 +44,6 @@ type hangScraper struct{}
 func (hangScraper) Scrape(ctx context.Context, _ *corev1.Pod, _ int32) (io.ReadCloser, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
-}
-
-// fakeStats is a proxy stats source with one live proxy per Gateway.
-type fakeStats struct{ disconnected bool }
-
-func (fakeStats) Targets(_ install.Resolved, gw objects.Ref, _ *cache.Snapshot) ([]proxystats.Target, bool) {
-	return []proxystats.Target{{ID: "uid-" + gw.Name, Name: gw.Name + "-6f7c9d8b4-ax0", Gateway: gw, Addr: "fake"}}, true
-}
-
-func (fakeStats) Fetch(context.Context, proxystats.Target) ([]byte, error) {
-	return []byte("fake"), nil
-}
-
-func (s fakeStats) Interpret(t proxystats.Target, _ []byte) (proxystats.PodStats, error) {
-	connected, zero := !s.disconnected, int64(0)
-	return proxystats.PodStats{UID: t.ID, Name: t.Name, Gateway: t.Gateway, Connected: &connected,
-		WarmingListeners: &zero, WarmingClusters: &zero, ServerState: "live"}, nil
-}
-
-var crdsGVR = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
-
-// checkEnv is newEnv with one Gateway API bundle: the shared envtest mixes the
-// standard and experimental channels (testenv README), which is KGWUI-022 in
-// every report. It labels the experimental CRDs as the standard bundle and restores them at cleanup.
-func checkEnv(t *testing.T, fixtures ...string) *testenv.Env {
-	t.Helper()
-	env := newEnv(t, testenv.Options{Fixtures: fixtures})
-	dc, err := dynamic.NewForConfig(env.Admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	crds := dc.Resource(crdsGVR)
-	list, err := crds.List(t.Context(), metav1.ListOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const version, channel = "gateway.networking.k8s.io/bundle-version", "gateway.networking.k8s.io/channel"
-	for _, crd := range list.Items {
-		a := crd.GetAnnotations()
-		if !strings.HasSuffix(crd.GetName(), ".gateway.networking.x-k8s.io") || a[channel] == "standard" && a[version] == "v1.7.0" {
-			continue
-		}
-		patch := func(v, c string) {
-			body, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{version: v, channel: c}}})
-			if _, err := crds.Patch(context.Background(), crd.GetName(), types.MergePatchType, body, metav1.PatchOptions{}); err != nil {
-				t.Errorf("label CRD %s: %v", crd.GetName(), err)
-			}
-		}
-		patch("v1.7.0", "standard")
-		t.Cleanup(func() { patch(a[version], a[channel]) })
-	}
-	return env
-}
-
-// fastHooks keep each run short: a quiet period of 200ms and a first-publish wait of 1s.
-func fastHooks(s ctrlmetrics.Scraper) app.CheckTestHooks {
-	return app.CheckTestHooks{Scraper: s, Quiet: 200 * time.Millisecond, FirstPublishWait: time.Second}
-}
-
-// statsRegistry is the default registry with src as its proxy stats source.
-func statsRegistry(src proxystats.Source) *extension.Registry {
-	return extension.New(extension.WithProxyStatsSource(src))
-}
-
-// runCheck runs the root command built with reg and h against env's kubeconfig.
-func runCheck(t *testing.T, env *testenv.Env, reg *extension.Registry, h app.CheckTestHooks, args ...string) result {
-	t.Helper()
-	var out, errb bytes.Buffer
-	root := app.NewRootWithCheckHooks(app.Config{Registry: reg, Build: testBuild, Out: &out, Err: &errb, Now: testNow}, h)
-	start := time.Now()
-	code := run(root, append([]string{"--kubeconfig", env.Kubeconfig}, args...)...)
-	return result{code: code, stdout: out.String(), stderr: errb.String(), took: time.Since(start)}
 }
 
 // Times vary per run; the golden files hold placeholders.
@@ -184,57 +84,57 @@ func TestCheckThemes(t *testing.T) {
 		// contains are lines the text output must have, beyond the golden file.
 		contains []string
 	}{
-		{name: "healthy", fixtures: []string{checkInstall, checkController}, want: 0, contains: []string{"CHECKS RUN: "}},
-		{name: "controller-down", fixtures: []string{checkInstall, checkControllerDown}, want: 1, contains: []string{"KGWUI-005"}},
-		{name: "route-broken", fixtures: []string{checkInstall, checkController, checkRouteBroken}, want: 1,
+		{name: "healthy", fixtures: []string{apptest.CheckInstall, apptest.CheckController}, want: 0, contains: []string{"CHECKS RUN: "}},
+		{name: "controller-down", fixtures: []string{apptest.CheckInstall, apptest.CheckControllerDown}, want: 1, contains: []string{"KGWUI-005"}},
+		{name: "route-broken", fixtures: []string{apptest.CheckInstall, apptest.CheckController, checkRouteBroken}, want: 1,
 			contains: []string{"Likely cause: Service shop/cart-v2", "KGWUI-013  HTTPRoute shop/cart"}},
-		{name: "xds-rejected", fixtures: []string{checkInstall, checkController}, want: 1, contains: []string{"KGWUI-001  Gateway kgateway-system/http"},
-			hooks: func(*testing.T) app.CheckTestHooks { return fastHooks(rejecting) }},
+		{name: "xds-rejected", fixtures: []string{apptest.CheckInstall, apptest.CheckController}, want: 1, contains: []string{"KGWUI-001  Gateway kgateway-system/http"},
+			hooks: func(*testing.T) app.CheckTestHooks { return apptest.FastHooks(rejecting) }},
 		// 026 needs the proxy disconnected for 60s: a stepped fake clock and a quiet period past that age.
-		{name: "proxy-disconnected", fixtures: []string{checkInstall, checkController}, want: 1, contains: []string{"KGWUI-026  Gateway kgateway-system/http"},
-			reg: statsRegistry(fakeStats{disconnected: true}),
+		{name: "proxy-disconnected", fixtures: []string{apptest.CheckInstall, apptest.CheckController}, want: 1, contains: []string{"KGWUI-026  Gateway kgateway-system/http"},
+			reg: apptest.StatsRegistry(apptest.FakeStats{Disconnected: true}),
 			hooks: func(t *testing.T) app.CheckTestHooks {
 				fc := clocktesting.NewFakeClock(time.Now())
 				stepClock(t, fc, time.Second)
-				h := fastHooks(metricsScraper{})
+				h := apptest.FastHooks(apptest.MetricsScraper{})
 				h.Clock, h.Quiet, h.MetricsInterval = fc, 70*time.Second, 5*time.Minute
 				return h
 			}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			env := checkEnv(t, tc.fixtures...)
+			env := apptest.CheckEnv(t, tc.fixtures...)
 			reg := tc.reg
 			if reg == nil {
-				reg = statsRegistry(fakeStats{})
+				reg = apptest.StatsRegistry(apptest.FakeStats{})
 			}
-			h := fastHooks(metricsScraper{})
+			h := apptest.FastHooks(apptest.MetricsScraper{})
 			if tc.hooks != nil {
 				h = tc.hooks(t)
 			}
-			r := runCheck(t, env, reg, h, "check")
-			if r.code != tc.want {
-				t.Errorf("exit %d, want %d; stderr: %s\nstdout:\n%s", r.code, tc.want, r.stderr, r.stdout)
+			r := apptest.RunCheck(t, env, reg, h, "check")
+			if r.Code != tc.want {
+				t.Errorf("exit %d, want %d; stderr: %s\nstdout:\n%s", r.Code, tc.want, r.Stderr, r.Stdout)
 			}
-			if r.stderr != "" {
-				t.Errorf("stderr = %q, want empty", r.stderr)
+			if r.Stderr != "" {
+				t.Errorf("stderr = %q, want empty", r.Stderr)
 			}
-			if strings.Contains(r.stdout, "\x1b") {
+			if strings.Contains(r.Stdout, "\x1b") {
 				t.Error("stdout is not a terminal but has ANSI escapes")
 			}
 			for _, c := range tc.contains {
-				if !strings.Contains(r.stdout, c) {
-					t.Errorf("stdout lacks %q:\n%s", c, r.stdout)
+				if !strings.Contains(r.Stdout, c) {
+					t.Errorf("stdout lacks %q:\n%s", c, r.Stdout)
 				}
 			}
-			golden(t, "check", tc.name, normalizeTimes(r.stdout))
+			apptest.Golden(t, "check", tc.name, normalizeTimes(r.Stdout))
 		})
 	}
 }
 
 func TestCheckRouteBrokenGroup(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController, checkRouteBroken)
-	r := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check", "-o", "json")
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController, checkRouteBroken)
+	r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check", "-o", "json")
 	var doc struct {
 		Item struct {
 			Installs []struct {
@@ -247,8 +147,8 @@ func TestCheckRouteBrokenGroup(t *testing.T) {
 			}
 		}
 	}
-	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil || len(doc.Item.Installs) != 1 {
-		t.Fatalf("decode: %v (installs %d)\n%s", err, len(doc.Item.Installs), r.stdout)
+	if err := json.Unmarshal([]byte(r.Stdout), &doc); err != nil || len(doc.Item.Installs) != 1 {
+		t.Fatalf("decode: %v (installs %d)\n%s", err, len(doc.Item.Installs), r.Stdout)
 	}
 	in := doc.Item.Installs[0]
 	var group string
@@ -265,7 +165,7 @@ func TestCheckRouteBrokenGroup(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("013 in no diagnosis group (group %q)\n%s", group, r.stdout)
+	t.Fatalf("013 in no diagnosis group (group %q)\n%s", group, r.Stdout)
 }
 
 // assertReport fails unless stdout is the report in format: text with its header,
@@ -306,84 +206,60 @@ func TestCheckExit2WithReport(t *testing.T) {
 		contains []string
 	}{
 		{name: "no-install", installs: 0, stderr: noInstall},
-		{name: "install-not-matched", fixtures: []string{checkInstall, checkController}, args: []string{"--install", "nope/nope"}, installs: 0, stderr: noInstall},
+		{name: "install-not-matched", fixtures: []string{apptest.CheckInstall, apptest.CheckController}, args: []string{"--install", "nope/nope"}, installs: 0, stderr: noInstall},
 		// 005 alone would exit 1; unreadable HTTPRoutes make it 2.
-		{name: "error-and-core-denied", fixtures: []string{checkInstall, checkControllerDown}, deny: true, installs: 1,
+		{name: "error-and-core-denied", fixtures: []string{apptest.CheckInstall, apptest.CheckControllerDown}, deny: true, installs: 1,
 			contains: []string{"KGWUI-005", "httproutes.gateway.networking.k8s.io"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			env := checkEnv(t, tc.fixtures...)
+			env := apptest.CheckEnv(t, tc.fixtures...)
 			if tc.deny {
-				env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, testenv.Action{Status: http.StatusForbidden})
+				env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, testenv.Action{Status: http.StatusForbidden})
 			}
 			for _, format := range []string{"text", "json", "yaml"} {
 				args := append([]string{"check", "-o", format}, tc.args...)
-				r := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), args...)
-				if r.code != 2 {
-					t.Errorf("%s: exit %d, want 2; stderr: %s", format, r.code, r.stderr)
+				r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), args...)
+				if r.Code != 2 {
+					t.Errorf("%s: exit %d, want 2; stderr: %s", format, r.Code, r.Stderr)
 				}
-				if tc.stderr != "" && r.stderr != tc.stderr {
-					t.Errorf("%s: stderr = %q, want %q", format, r.stderr, tc.stderr)
+				if tc.stderr != "" && r.Stderr != tc.stderr {
+					t.Errorf("%s: stderr = %q, want %q", format, r.Stderr, tc.stderr)
 				}
-				if !strings.HasPrefix(r.stderr, "Error: ") {
-					t.Errorf("%s: stderr = %q, want an Error line", format, r.stderr)
+				if !strings.HasPrefix(r.Stderr, "Error: ") {
+					t.Errorf("%s: stderr = %q, want an Error line", format, r.Stderr)
 				}
-				assertReport(t, format, r.stdout, tc.installs, tc.contains...)
+				assertReport(t, format, r.Stdout, tc.installs, tc.contains...)
 			}
 		})
 	}
 }
 
-// findingCodes returns the codes of the error and warning findings in a JSON check document.
-func findingCodes(t *testing.T, stdout string) []string {
-	t.Helper()
-	var doc struct {
-		Item struct {
-			Installs []struct {
-				Findings []struct{ Code, Severity string }
-			}
-		}
-	}
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil {
-		t.Fatalf("decode: %v\n%s", err, stdout)
-	}
-	var out []string
-	for _, in := range doc.Item.Installs {
-		for _, f := range in.Findings {
-			if f.Severity != "info" {
-				out = append(out, f.Code)
-			}
-		}
-	}
-	return out
-}
-
 func TestCheckPodsProxyDenied(t *testing.T) {
-	fixtures := []string{checkInstall, checkController, checkRouteBroken}
-	env := checkEnv(t, fixtures...)
-	base := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check", "-o", "json")
+	fixtures := []string{apptest.CheckInstall, apptest.CheckController, checkRouteBroken}
+	env := apptest.CheckEnv(t, fixtures...)
+	base := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check", "-o", "json")
 
 	env.Proxies[0].Rule(testenv.Match{Resource: "pods", Subresource: "proxy"}, testenv.Action{Status: http.StatusForbidden})
 	// The production scraper reads the controller metrics through pods/proxy.
-	h := fastHooks(nil)
-	denied := runCheck(t, env, statsRegistry(fakeStats{}), h, "check", "-o", "json")
-	if denied.code != base.code {
-		t.Errorf("exit %d, want the findings' exit %d; stderr: %s", denied.code, base.code, denied.stderr)
+	h := apptest.FastHooks(nil)
+	denied := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), h, "check", "-o", "json")
+	if denied.Code != base.Code {
+		t.Errorf("exit %d, want the findings' exit %d; stderr: %s", denied.Code, base.Code, denied.Stderr)
 	}
-	if got, want := strings.Join(findingCodes(t, denied.stdout), ","), strings.Join(findingCodes(t, base.stdout), ","); got != want {
+	if got, want := strings.Join(apptest.FindingCodes(t, denied.Stdout), ","), strings.Join(apptest.FindingCodes(t, base.Stdout), ","); got != want {
 		t.Errorf("findings = %s, want %s as with metrics", got, want)
 	}
-	text := runCheck(t, env, statsRegistry(fakeStats{}), h, "check")
-	_, notChecked, _ := strings.Cut(text.stdout, "NOT CHECKED")
+	text := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), h, "check")
+	_, notChecked, _ := strings.Cut(text.Stdout, "NOT CHECKED")
 	notChecked, _, _ = strings.Cut(notChecked, "CHECKS RUN")
-	for _, name := range checksReadingMetrics(statsRegistry(fakeStats{})) {
+	for _, name := range checksReadingMetrics(apptest.StatsRegistry(apptest.FakeStats{})) {
 		if !strings.Contains(notChecked, name) {
-			t.Errorf("check %q not under NOT CHECKED:\n%s", name, text.stdout)
+			t.Errorf("check %q not under NOT CHECKED:\n%s", name, text.Stdout)
 		}
 	}
 	if !strings.Contains(notChecked, "docs/rbac.yaml") {
-		t.Errorf("NOT CHECKED gives no RBAC pointer:\n%s", text.stdout)
+		t.Errorf("NOT CHECKED gives no RBAC pointer:\n%s", text.Stdout)
 	}
 }
 
@@ -402,19 +278,19 @@ func checksReadingMetrics(reg *extension.Registry) []string {
 }
 
 func TestCheckCoreDenied(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
-	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, testenv.Action{Status: http.StatusForbidden})
-	r := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check")
-	if r.code != 2 {
-		t.Errorf("exit %d, want 2; stderr: %s", r.code, r.stderr)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, testenv.Action{Status: http.StatusForbidden})
+	r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check")
+	if r.Code != 2 {
+		t.Errorf("exit %d, want 2; stderr: %s", r.Code, r.Stderr)
 	}
 	for _, s := range []string{"Install kgateway-system/kgateway", "No access to httproutes.gateway.networking.k8s.io"} {
-		if !strings.Contains(r.stdout, s) {
-			t.Errorf("report lacks %q:\n%s", s, r.stdout)
+		if !strings.Contains(r.Stdout, s) {
+			t.Errorf("report lacks %q:\n%s", s, r.Stdout)
 		}
 	}
-	if !strings.HasPrefix(r.stderr, "Error: ") {
-		t.Errorf("stderr = %q, want an Error line", r.stderr)
+	if !strings.HasPrefix(r.Stderr, "Error: ") {
+		t.Errorf("stderr = %q, want an Error line", r.Stderr)
 	}
 }
 
@@ -438,24 +314,24 @@ func oneEnvelope(t *testing.T, s []byte, installs int) {
 }
 
 func TestCheckJSONOneDocument(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController, checkRouteBroken)
-	r := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check", "-o", "json")
-	if r.code != 1 {
-		t.Errorf("exit %d, want 1; stderr: %s", r.code, r.stderr)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController, checkRouteBroken)
+	r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check", "-o", "json")
+	if r.Code != 1 {
+		t.Errorf("exit %d, want 1; stderr: %s", r.Code, r.Stderr)
 	}
-	oneEnvelope(t, []byte(r.stdout), 1)
+	oneEnvelope(t, []byte(r.Stdout), 1)
 }
 
 func TestCheckYAMLOneDocument(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController, checkRouteBroken)
-	r := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check", "-o", "yaml")
-	if r.code != 1 {
-		t.Errorf("exit %d, want 1; stderr: %s", r.code, r.stderr)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController, checkRouteBroken)
+	r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check", "-o", "yaml")
+	if r.Code != 1 {
+		t.Errorf("exit %d, want 1; stderr: %s", r.Code, r.Stderr)
 	}
-	if strings.Contains(r.stdout, "\n---") || strings.HasPrefix(r.stdout, "---") {
-		t.Errorf("YAML output has a document separator:\n%s", r.stdout)
+	if strings.Contains(r.Stdout, "\n---") || strings.HasPrefix(r.Stdout, "---") {
+		t.Errorf("YAML output has a document separator:\n%s", r.Stdout)
 	}
-	j, err := yaml.YAMLToJSON([]byte(r.stdout))
+	j, err := yaml.YAMLToJSON([]byte(r.Stdout))
 	if err != nil {
 		t.Fatalf("yaml: %v", err)
 	}
@@ -463,60 +339,60 @@ func TestCheckYAMLOneDocument(t *testing.T) {
 }
 
 func TestCheckNamespaceFilter(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController, checkRouteBroken)
-	reg := statsRegistry(fakeStats{})
-	other := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-n", "default")
-	if other.code != 0 || strings.Contains(other.stdout, "KGWUI-013") {
-		t.Errorf("-n default: exit %d, want 0 without shop's 013:\n%s", other.code, other.stdout)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController, checkRouteBroken)
+	reg := apptest.StatsRegistry(apptest.FakeStats{})
+	other := apptest.RunCheck(t, env, reg, apptest.FastHooks(apptest.MetricsScraper{}), "check", "-n", "default")
+	if other.Code != 0 || strings.Contains(other.Stdout, "KGWUI-013") {
+		t.Errorf("-n default: exit %d, want 0 without shop's 013:\n%s", other.Code, other.Stdout)
 	}
-	shop := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-n", "shop")
-	if shop.code != 1 || !strings.Contains(shop.stdout, "KGWUI-013  HTTPRoute shop/cart") {
-		t.Errorf("-n shop: exit %d, want 1 with 013:\n%s", shop.code, shop.stdout)
+	shop := apptest.RunCheck(t, env, reg, apptest.FastHooks(apptest.MetricsScraper{}), "check", "-n", "shop")
+	if shop.Code != 1 || !strings.Contains(shop.Stdout, "KGWUI-013  HTTPRoute shop/cart") {
+		t.Errorf("-n shop: exit %d, want 1 with 013:\n%s", shop.Code, shop.Stdout)
 	}
 }
 
 func TestCheckDeadline(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
-	h := fastHooks(hangScraper{})
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
+	h := apptest.FastHooks(hangScraper{})
 	h.FirstPublishWait = time.Hour // only the deadline ends this run
-	r := runCheck(t, env, statsRegistry(fakeStats{}), h, "check", "--request-timeout", "2s")
-	if r.took < 2*time.Second || r.took >= 4*time.Second {
-		t.Errorf("returned after %v, want between 2s and 4s", r.took)
+	r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), h, "check", "--request-timeout", "2s")
+	if r.Took < 2*time.Second || r.Took >= 4*time.Second {
+		t.Errorf("returned after %v, want between 2s and 4s", r.Took)
 	}
-	_, notChecked, _ := strings.Cut(r.stdout, "NOT CHECKED")
+	_, notChecked, _ := strings.Cut(r.Stdout, "NOT CHECKED")
 	if !strings.Contains(notChecked, "not collected yet") {
-		t.Errorf("the metrics checks are not under NOT CHECKED as not collected:\n%s", r.stdout)
+		t.Errorf("the metrics checks are not under NOT CHECKED as not collected:\n%s", r.Stdout)
 	}
-	if !strings.Contains(r.stdout, ctrlmetrics.CollectorName+": loading") {
-		t.Errorf("the hanging collector is not an incomplete input:\n%s", r.stdout)
+	if !strings.Contains(r.Stdout, ctrlmetrics.CollectorName+": loading") {
+		t.Errorf("the hanging collector is not an incomplete input:\n%s", r.Stdout)
 	}
-	if r.code != 0 {
-		t.Errorf("exit %d, want the findings' exit 0; stderr: %s", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Errorf("exit %d, want the findings' exit 0; stderr: %s", r.Code, r.Stderr)
 	}
 }
 
 func TestCheckDiscoveryTimeout(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "*"}, testenv.Action{Delay: time.Hour})
-	r := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check", "--request-timeout", "1s")
-	if r.code != 2 {
-		t.Errorf("exit %d, want 2; stderr: %s", r.code, r.stderr)
+	r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check", "--request-timeout", "1s")
+	if r.Code != 2 {
+		t.Errorf("exit %d, want 2; stderr: %s", r.Code, r.Stderr)
 	}
-	if r.stdout != "" {
-		t.Errorf("stdout = %q, want empty", r.stdout)
+	if r.Stdout != "" {
+		t.Errorf("stdout = %q, want empty", r.Stdout)
 	}
-	if r.took > 2*time.Second {
-		t.Errorf("returned after %v, want within 2s", r.took)
+	if r.Took > 2*time.Second {
+		t.Errorf("returned after %v, want within 2s", r.Took)
 	}
 }
 
 func TestCheckNoAccumulation(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
-	reg := statsRegistry(fakeStats{})
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
+	reg := apptest.StatsRegistry(apptest.FakeStats{})
 	first, firstConns := 0, 0
 	for i := range 10 {
-		if r := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check"); r.code != 0 {
-			t.Fatalf("run %d: exit %d, stderr: %s", i, r.code, r.stderr)
+		if r := apptest.RunCheck(t, env, reg, apptest.FastHooks(apptest.MetricsScraper{}), "check"); r.Code != 0 {
+			t.Fatalf("run %d: exit %d, stderr: %s", i, r.Code, r.Stderr)
 		}
 		if i == 0 {
 			first = runtime.NumGoroutine()
@@ -550,7 +426,7 @@ func TestExecuteExitError(t *testing.T) {
 		var out, errb bytes.Buffer
 		cmd := &cobra.Command{Use: "probe", RunE: func(*cobra.Command, []string) error { return tc.err }}
 		root := app.NewRoot(app.Config{Commands: []*cobra.Command{cmd}, Out: &out, Err: &errb})
-		if code := run(root, "probe"); code != tc.code || errb.String() != tc.wantStderr {
+		if code := apptest.Run(root, "probe"); code != tc.code || errb.String() != tc.wantStderr {
 			t.Errorf("%v: exit %d stderr %q, want %d %q", tc.err, code, errb.String(), tc.code, tc.wantStderr)
 		}
 	}
@@ -559,10 +435,10 @@ func TestExecuteExitError(t *testing.T) {
 // TestCheckInterrupted cancels the command context, as Ctrl-C does, once a
 // model with the install exists: exit 2 with the report so far.
 func TestCheckInterrupted(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	h := fastHooks(hangScraper{})
+	h := apptest.FastHooks(hangScraper{})
 	h.FirstPublishWait = time.Hour // only the cancel ends this run
 	h.Waiting = func(p *engine.Published) {
 		if p != nil && p.Model.Snapshot != nil && p.Model.Snapshot.Synced && len(p.Model.Installs) > 0 {
@@ -583,7 +459,7 @@ func TestCheckInterrupted(t *testing.T) {
 
 // TestCheckInterruptedInDiscovery cancels while discovery hangs: exit 2, nothing on stdout.
 func TestCheckInterruptedInDiscovery(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "*"}, testenv.Action{Delay: time.Hour})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -594,7 +470,7 @@ func TestCheckInterruptedInDiscovery(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	out, code := executeCheck(t, ctx, env, fastHooks(metricsScraper{}))
+	out, code := executeCheck(t, ctx, env, apptest.FastHooks(apptest.MetricsScraper{}))
 	if code != 2 || out != "" {
 		t.Errorf("exit %d stdout %q, want 2 and empty", code, out)
 	}
@@ -607,7 +483,7 @@ func TestCheckInterruptedInDiscovery(t *testing.T) {
 func executeCheck(t *testing.T, ctx context.Context, env *testenv.Env, h app.CheckTestHooks) (string, int) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	root := app.NewRootWithCheckHooks(app.Config{Registry: statsRegistry(fakeStats{}), Build: testBuild, Out: &out, Err: &errb, Now: testNow}, h)
+	root := app.NewRootWithCheckHooks(app.Config{Registry: apptest.StatsRegistry(apptest.FakeStats{}), Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}, h)
 	root.SetArgs([]string{"--kubeconfig", env.Kubeconfig, "check", "--request-timeout", "0"})
 	err := root.ExecuteContext(ctx)
 	var ee *app.ExitError
@@ -630,7 +506,7 @@ func (s errScraper) Scrape(context.Context, *corev1.Pod, int32) (io.ReadCloser, 
 
 // TestCheckRedactsURLs: a scrape's transport error reaches the report without the server's address (design §3.3 rule 1).
 func TestCheckRedactsURLs(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
 	u, err := url.Parse(env.Proxies[0].URL())
 	if err != nil {
 		t.Fatal(err)
@@ -646,14 +522,14 @@ func TestCheckRedactsURLs(t *testing.T) {
 		{`tls: failed to verify certificate: x509: certificate is valid for other, not ` + host, host, `not <apiserver>`},
 	} {
 		for _, out := range []string{"text", "json", "yaml"} {
-			r := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(errScraper{tc.err}), "check", "-o", out)
+			r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(errScraper{tc.err}), "check", "-o", out)
 			// JSON escapes < and >.
-			r.stdout = strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(r.stdout)
-			if strings.Contains(r.stdout, tc.gone) || strings.Contains(r.stdout, "/api/v1/namespaces/x") || strings.Contains(r.stdout, "10.96.0.10") {
-				t.Errorf("%s: server address in the report:\n%s", out, r.stdout)
+			r.Stdout = strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(r.Stdout)
+			if strings.Contains(r.Stdout, tc.gone) || strings.Contains(r.Stdout, "/api/v1/namespaces/x") || strings.Contains(r.Stdout, "10.96.0.10") {
+				t.Errorf("%s: server address in the report:\n%s", out, r.Stdout)
 			}
-			if !strings.Contains(r.stdout, tc.want) {
-				t.Errorf("%s: report lacks %q:\n%s", out, tc.want, r.stdout)
+			if !strings.Contains(r.Stdout, tc.want) {
+				t.Errorf("%s: report lacks %q:\n%s", out, tc.want, r.Stdout)
 			}
 		}
 	}
@@ -662,10 +538,10 @@ func TestCheckRedactsURLs(t *testing.T) {
 // TestCheckRejectedPolicyIsKGWUI002: a rejected policy raises KGWUI-002, not
 // the "not yet processed" KGWUI-003 (Snellius D-135).
 func TestCheckRejectedPolicyIsKGWUI002(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController, checkPolicyRejected)
-	r := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check", "-o", "json")
-	codes := findingCodes(t, r.stdout)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController, apptest.CheckPolicyRejected)
+	r := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check", "-o", "json")
+	codes := apptest.FindingCodes(t, r.Stdout)
 	if !slices.Contains(codes, "KGWUI-002") || slices.Contains(codes, "KGWUI-003") {
-		t.Errorf("codes %v, want KGWUI-002 and no KGWUI-003\n%s", codes, r.stdout)
+		t.Errorf("codes %v, want KGWUI-002 and no KGWUI-003\n%s", codes, r.Stdout)
 	}
 }

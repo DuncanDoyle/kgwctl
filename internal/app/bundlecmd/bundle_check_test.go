@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bufio"
@@ -21,8 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/snellius/pkg/extension"
-	"github.com/DuncanDoyle/snellius/pkg/kinds"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,8 +30,12 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"sigs.k8s.io/yaml"
 
+	"github.com/DuncanDoyle/snellius/pkg/extension"
+	"github.com/DuncanDoyle/snellius/pkg/kinds"
+
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/print"
 	"github.com/DuncanDoyle/kgwctl/internal/proxydump"
@@ -41,25 +43,25 @@ import (
 )
 
 // runBundleWith runs `bundle args` with reg (nil for the default) and hooks; hooks.Now defaults to bundleNow.
-func runBundleWith(t *testing.T, kubeconfig string, reg *extension.Registry, hooks app.BundleTestHooks, args ...string) result {
+func runBundleWith(t *testing.T, kubeconfig string, reg *extension.Registry, hooks app.BundleTestHooks, args ...string) apptest.Result {
 	t.Helper()
 	var out, errb bytes.Buffer
 	if hooks.Now == nil {
 		hooks.Now = func() time.Time { return bundleNow }
 	}
-	cfg := app.Config{Registry: reg, Build: testBuild, Out: &out, Err: &errb, Now: testNow}
-	code := run(app.NewRootWithBundleHooks(cfg, hooks), append([]string{"--kubeconfig", kubeconfig, "bundle"}, args...)...)
-	return result{code: code, stdout: out.String(), stderr: errb.String()}
+	cfg := app.Config{Registry: reg, Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}
+	code := apptest.Run(app.NewRootWithBundleHooks(cfg, hooks), append([]string{"--kubeconfig", kubeconfig, "bundle"}, args...)...)
+	return apptest.Result{Code: code, Stdout: out.String(), Stderr: errb.String()}
 }
 
 // archiveWith is runBundleWith to stdout, extracted; a non-zero exit fails the test.
 func archiveWith(t *testing.T, kubeconfig string, reg *extension.Registry, hooks app.BundleTestHooks, args ...string) bundletest.Archive {
 	t.Helper()
 	r := runBundleWith(t, kubeconfig, reg, hooks, append([]string{"-o", "-"}, args...)...)
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	return bundletest.Extract(t, strings.NewReader(r.stdout))
+	return bundletest.Extract(t, strings.NewReader(r.Stdout))
 }
 
 // proxyPods writes Running proxy Pods of Gateway kgateway-system/http, one per name.
@@ -198,7 +200,7 @@ func TestVersionFile(t *testing.T) {
 	if err := os.WriteFile(extra, []byte(unverified+"---\n"+terminating+"---\n"+deployment), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, proxyPods(t, "http-a", "http-b", "http-denied", "http-err", "http-replaced"), extra}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, proxyPods(t, "http-a", "http-b", "http-denied", "http-err", "http-replaced"), extra}})
 	kube, err := kubernetes.NewForConfig(env.Admin)
 	if err != nil {
 		t.Fatal(err)
@@ -250,8 +252,8 @@ func TestVersionFile(t *testing.T) {
 	if v.Server == nil || v.Server.GitVersion == "" {
 		t.Errorf("server version missing: %+v", v.Server)
 	}
-	if v.Client.Version != testBuild.Version {
-		t.Errorf("client %q, want %q", v.Client.Version, testBuild.Version)
+	if v.Client.Version != apptest.TestBuild.Version {
+		t.Errorf("client %q, want %q", v.Client.Version, apptest.TestBuild.Version)
 	}
 	if len(v.Installs) != 1 || v.Installs[0].Controller != "2.5.0" {
 		t.Fatalf("installs %+v, want the controller image tag 2.5.0", v.Installs)
@@ -345,18 +347,18 @@ func normalizeJSON(t *testing.T, b []byte) any {
 // TestCheckCollectorMatchesCheck: check/check.json is `check -o json` with the
 // same -n, apart from times, the producer and each install's controller uid.
 func TestCheckCollectorMatchesCheck(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
-	reg := statsRegistry(fakeStats{})
-	r := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
-	if r.stdout == "" {
-		t.Fatalf("check printed nothing; exit %d, stderr %q", r.code, r.stderr)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
+	reg := apptest.StatsRegistry(apptest.FakeStats{})
+	r := apptest.RunCheck(t, env, reg, apptest.FastHooks(apptest.MetricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
+	if r.Stdout == "" {
+		t.Fatalf("check printed nothing; exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	a := archiveWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-n", "kgateway-system", "--skip", "version")
+	a := archiveWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "-n", "kgateway-system", "--skip", "version")
 	got, ok := a.File("check/check.json")
 	if !ok {
 		t.Fatal("archive lacks check/check.json")
 	}
-	g, w := normalizeJSON(t, got), normalizeJSON(t, []byte(r.stdout))
+	g, w := normalizeJSON(t, got), normalizeJSON(t, []byte(r.Stdout))
 	// The producer and the install uids are the fields the bundle adds.
 	item := g.(map[string]any)["item"].(map[string]any)
 	delete(item, "producer")
@@ -368,15 +370,15 @@ func TestCheckCollectorMatchesCheck(t *testing.T) {
 		delete(ref, "uid")
 	}
 	if !reflect.DeepEqual(g, w) {
-		t.Errorf("check.json differs from check -o json:\n got %s\nwant %s", got, r.stdout)
+		t.Errorf("check.json differs from check -o json:\n got %s\nwant %s", got, r.Stdout)
 	}
 }
 
 // TestBundleManifestSchemaVersion: the bundle's enveloped members carry the
 // current schema version. version.json is not enveloped, so it has none.
 func TestBundleManifestSchemaVersion(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
-	a := archiveWith(t, env.Kubeconfig, statsRegistry(fakeStats{}), app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-n", "kgateway-system")
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
+	a := archiveWith(t, env.Kubeconfig, apptest.StatsRegistry(apptest.FakeStats{}), app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "-n", "kgateway-system")
 	for path, want := range map[string]string{"manifest.json": print.SchemaVersion, "check/check.json": print.SchemaVersion, "cluster/version.json": ""} {
 		b, ok := a.File(path)
 		if !ok {
@@ -396,10 +398,10 @@ func TestBundleManifestSchemaVersion(t *testing.T) {
 // recorded as 403 Forbidden; the body never reaches the archive.
 func TestCheckCollectorDenialBody(t *testing.T) {
 	const canary = "kgwctl-canary-denial-body"
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	body := []byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","code":403,"reason":"Forbidden","message":"` + canary + `"}`)
-	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, testenv.Action{Status: http.StatusForbidden, Body: body})
-	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "--skip", "version")
+	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, testenv.Action{Status: http.StatusForbidden, Body: body})
+	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "--skip", "version")
 	if hits.N() == 0 {
 		t.Fatal("the rule never applied")
 	}
@@ -428,9 +430,9 @@ func TestCheckCollectorDenialBody(t *testing.T) {
 // (--skip resources). check.json is kept, the manifest records the denial
 // and errors.txt gets the cluster-wide reader grant line.
 func TestCheckCollectorOnlyDenial(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
-	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, testenv.Action{Status: http.StatusForbidden})
-	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "--skip", "version,resources")
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
+	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, testenv.Action{Status: http.StatusForbidden})
+	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "--skip", "version,resources")
 	if hits.N() == 0 {
 		t.Fatal("the rule never applied")
 	}
@@ -455,10 +457,10 @@ func TestCheckCollectorOnlyDenial(t *testing.T) {
 // TestCheckCollectorProxyPodsDenial: check's denied proxy-Pod watch, a
 // pseudo-resource, is recorded at a valid path.
 func TestCheckCollectorProxyPodsDenial(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	sel := testenv.ProxyPodSelector(extension.New())
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "pods", LabelSelector: sel}, testenv.Action{Status: http.StatusForbidden})
-	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "--skip", "version,resources")
+	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "--skip", "version,resources")
 	if hits.N() == 0 {
 		t.Fatal("the rule never applied")
 	}
@@ -479,10 +481,10 @@ func TestCheckCollectorProxyPodsDenial(t *testing.T) {
 // pattern-free value is recorded by code only; the body reaches no member.
 func TestCheckCollectorRedirectBody(t *testing.T) {
 	const canary = "kgwctl-canary-redirect-body"
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	body := []byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","code":300,"message":"` + canary + `"}`)
-	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, testenv.Action{Status: http.StatusMultipleChoices, Body: body})
-	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "--skip", "version")
+	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, testenv.Action{Status: http.StatusMultipleChoices, Body: body})
+	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "--skip", "version")
 	if hits.N() == 0 {
 		t.Fatal("the rule never applied")
 	}
@@ -515,13 +517,13 @@ func TestBundleRedirectLocation(t *testing.T) {
 		"same-origin loop": "?" + canary,
 	} {
 		t.Run(name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
-			hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, testenv.Action{
+			env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
+			hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, testenv.Action{
 				Status: http.StatusFound,
 				Body:   []byte(`{}`),
 				Header: http.Header{"Location": {loc}},
 			})
-			a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "--skip", "version")
+			a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "--skip", "version")
 			if hits.N() == 0 {
 				t.Fatal("the rule never applied")
 			}
@@ -534,8 +536,8 @@ func TestBundleRedirectLocation(t *testing.T) {
 // TestCheckCollectorUnwatchedRoute: check names team-b's route, which the
 // install's discovery selector leaves out, with KGWUI-004.
 func TestCheckCollectorUnwatchedRoute(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
-	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "--skip", "version")
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
+	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "--skip", "version")
 	b, _ := a.File("check/check.json")
 	var doc struct {
 		Item struct {
@@ -573,7 +575,7 @@ func TestBundleMetadataCanaries(t *testing.T) {
 	if err := os.WriteFile(fixture, []byte(route), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, fixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, fixture}})
 
 	cfg, err := clientcmd.LoadFromFile(env.Kubeconfig)
 	if err != nil {
@@ -588,9 +590,9 @@ func TestBundleMetadataCanaries(t *testing.T) {
 	}
 
 	out := filepath.Join(t.TempDir(), "kgwctl-canary-out.tar.gz")
-	r := runBundleWith(t, kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-o", out, "--redact-header", header)
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	r := runBundleWith(t, kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "-o", out, "--redact-header", header)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
 	f, err := os.Open(out)
 	if err != nil {
@@ -614,9 +616,9 @@ func TestBundleMetadataCanaries(t *testing.T) {
 // TestBundleRegistryAlias: a registry kind resolving to core secrets is never
 // requested, even with an admin kubeconfig; it is an error line and the run exits 0.
 func TestBundleRegistryAlias(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	reg := extension.New(extension.WithKinds(kinds.Descriptor{Kind: "Secret", Resource: "secrets", Versions: []string{"v1"}, Namespaced: true}))
-	a := archiveWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "--skip", "version")
+	a := archiveWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "--skip", "version")
 	if slices.ContainsFunc(env.Proxies[0].Requests(), func(r string) bool { return strings.Contains(r, "/secrets") }) {
 		t.Error("a secrets request reached the API server")
 	}
@@ -631,13 +633,13 @@ var _ proxydump.Dialer = fakeAdmin{}
 // TestBundleCheckRejectedPolicy: the bundle's check.json carries KGWUI-002 for
 // a rejected policy and no KGWUI-003.
 func TestBundleCheckRejectedPolicy(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController, checkPolicyRejected)
-	a := archiveWith(t, env.Kubeconfig, statsRegistry(fakeStats{}), app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "--skip", "version")
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController, apptest.CheckPolicyRejected)
+	a := archiveWith(t, env.Kubeconfig, apptest.StatsRegistry(apptest.FakeStats{}), app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "--skip", "version")
 	b, ok := a.File("check/check.json")
 	if !ok {
 		t.Fatal("archive lacks check/check.json")
 	}
-	codes := findingCodes(t, string(b))
+	codes := apptest.FindingCodes(t, string(b))
 	if !slices.Contains(codes, "KGWUI-002") || slices.Contains(codes, "KGWUI-003") {
 		t.Errorf("codes %v, want KGWUI-002 and no KGWUI-003\n%s", codes, b)
 	}
@@ -648,8 +650,8 @@ func TestBundleCheckRejectedPolicy(t *testing.T) {
 // wrote it, and each install's controller Deployment UID, the archived
 // controller copy's; kgwbundle reads them back. `check -o json` carries none.
 func TestBundleCheckRecordsProducer(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController)
-	reg := statsRegistry(fakeStats{})
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
+	reg := apptest.StatsRegistry(apptest.FakeStats{})
 	// Test binaries before Go 1.27 carry no module deps, so the build info is injected.
 	const snellius = "v0.0.0-producer-test"
 	for _, tc := range []struct {
@@ -663,15 +665,15 @@ func TestBundleCheckRecordsProducer(t *testing.T) {
 		{"no main module", "", false, kgwbundle.Unknown, kgwbundle.RegistryStock},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := fastHooks(metricsScraper{})
+			h := apptest.FastHooks(apptest.MetricsScraper{})
 			h.BuildInfo = func() (*debug.BuildInfo, bool) {
 				return &debug.BuildInfo{Main: debug.Module{Path: tc.module}, Deps: []*debug.Module{{Path: "github.com/DuncanDoyle/snellius", Version: snellius}}}, true
 			}
 			var out, errb bytes.Buffer
-			cfg := app.Config{Registry: reg, CustomRegistry: tc.custom, Build: testBuild, Out: &out, Err: &errb, Now: testNow}
+			cfg := app.Config{Registry: reg, CustomRegistry: tc.custom, Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}
 			hooks := app.BundleTestHooks{Now: func() time.Time { return bundleNow }, Check: h}
 			args := []string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", "-", "-n", "kgateway-system", "--skip", "version"}
-			if code := run(app.NewRootWithBundleHooks(cfg, hooks), args...); code != 0 {
+			if code := apptest.Run(app.NewRootWithBundleHooks(cfg, hooks), args...); code != 0 {
 				t.Fatalf("exit %d, stderr %q", code, errb.String())
 			}
 			bdl, err := kgwbundle.Read(bytes.NewReader(out.Bytes()), kgwbundle.ReadOptions{})
@@ -682,7 +684,7 @@ func TestBundleCheckRecordsProducer(t *testing.T) {
 			if reason != "" || rep.Producer == nil || len(rep.Installs) != 1 {
 				t.Fatalf("DecodeCheck: %+v, %q", rep, reason)
 			}
-			want := kgwbundle.Producer{Kgwctl: testBuild.Version, Snellius: snellius, Module: tc.wantModule, Registry: tc.wantRegistry}
+			want := kgwbundle.Producer{Kgwctl: apptest.TestBuild.Version, Snellius: snellius, Module: tc.wantModule, Registry: tc.wantRegistry}
 			if *rep.Producer != want {
 				t.Errorf("producer %+v, want %+v", *rep.Producer, want)
 			}
@@ -693,7 +695,7 @@ func TestBundleCheckRecordsProducer(t *testing.T) {
 			}
 		})
 	}
-	r := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
+	r := apptest.RunCheck(t, env, reg, apptest.FastHooks(apptest.MetricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
 	var live struct {
 		Item struct {
 			Installs []struct {
@@ -702,11 +704,11 @@ func TestBundleCheckRecordsProducer(t *testing.T) {
 			Producer any `json:"producer"`
 		} `json:"item"`
 	}
-	if err := json.Unmarshal([]byte(r.stdout), &live); err != nil {
+	if err := json.Unmarshal([]byte(r.Stdout), &live); err != nil {
 		t.Fatal(err)
 	}
 	if live.Item.Producer != nil || len(live.Item.Installs) != 1 || live.Item.Installs[0].Install["uid"] != nil {
-		t.Errorf("check -o json has a producer or an install uid:\n%s", r.stdout)
+		t.Errorf("check -o json has a producer or an install uid:\n%s", r.Stdout)
 	}
 }
 
@@ -733,9 +735,9 @@ func archivedUID(t *testing.T, a bundletest.Archive, path string) string {
 // and kgwbundle reads it as present. With KGWBUNDLE_CONFORMANCE_DIR set, the
 // archive is also written there as a conformance fixture.
 func TestBundleCheckRecordsCompare(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkControllerDown)
-	reg := statsRegistry(fakeStats{})
-	live := runCheck(t, env, reg, fastHooks(metricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckControllerDown)
+	reg := apptest.StatsRegistry(apptest.FakeStats{})
+	live := apptest.RunCheck(t, env, reg, apptest.FastHooks(apptest.MetricsScraper{}), "check", "-o", "json", "-n", "kgateway-system")
 	var doc struct {
 		Item struct {
 			Installs []struct {
@@ -746,7 +748,7 @@ func TestBundleCheckRecordsCompare(t *testing.T) {
 			}
 		}
 	}
-	if err := json.Unmarshal([]byte(live.stdout), &doc); err != nil {
+	if err := json.Unmarshal([]byte(live.Stdout), &doc); err != nil {
 		t.Fatal(err)
 	}
 	var wantKey, wantReason string
@@ -758,13 +760,13 @@ func TestBundleCheckRecordsCompare(t *testing.T) {
 		}
 	}
 	if wantKey == "" || wantReason == "" {
-		t.Fatalf("check -o json has no KGWUI-005 with compare key and reason:\n%s", live.stdout)
+		t.Fatalf("check -o json has no KGWUI-005 with compare key and reason:\n%s", live.Stdout)
 	}
-	r := runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: fastHooks(metricsScraper{})}, "-o", "-", "--skip", "version")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	r := runBundleWith(t, env.Kubeconfig, reg, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}, "-o", "-", "--skip", "version")
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	b, err := kgwbundle.Read(strings.NewReader(r.stdout), kgwbundle.ReadOptions{})
+	b, err := kgwbundle.Read(strings.NewReader(r.Stdout), kgwbundle.ReadOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -786,7 +788,7 @@ func TestBundleCheckRecordsCompare(t *testing.T) {
 		t.Fatalf("no recorded KGWUI-005 in %+v", fs)
 	}
 	if dir := os.Getenv(conformanceDirEnv); dir != "" {
-		if err := os.WriteFile(filepath.Join(dir, "check-compare.tar.gz"), []byte(r.stdout), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "check-compare.tar.gz"), []byte(r.Stdout), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

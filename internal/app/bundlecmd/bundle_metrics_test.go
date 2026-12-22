@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"encoding/json"
@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
@@ -56,7 +57,7 @@ func TestBundleMetrics(t *testing.T) {
 		"ok":      {http.StatusOK, exposition, "ok", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, proxyPods(t, "http-a")}})
+			env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, proxyPods(t, "http-a")}})
 			act := testenv.Action{Status: tc.status}
 			if tc.body != "" {
 				act.Body = []byte(tc.body)
@@ -88,7 +89,7 @@ func TestBundleMetrics(t *testing.T) {
 // TestBundleSkipMetrics: --skip controller-metrics,proxy-metrics records
 // both collectors skipped with reason flag and sends no metrics request.
 func TestBundleSkipMetrics(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, proxyPods(t, "http-a")}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, proxyPods(t, "http-a")}})
 
 	bundleArchive(t, env)
 	if !slices.ContainsFunc(env.Proxies[0].Requests(), isMetricsReq) {

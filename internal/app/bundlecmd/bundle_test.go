@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bytes"
@@ -29,6 +29,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
@@ -100,13 +101,13 @@ var bundleNow = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 // runBundle runs `bundle args` against kubeconfig with extra as downstream
 // collectors. The version and check collectors are skipped; their tests use runBundleWith.
-func runBundle(t *testing.T, kubeconfig string, extra []pb.Collector, args ...string) result {
+func runBundle(t *testing.T, kubeconfig string, extra []pb.Collector, args ...string) apptest.Result {
 	t.Helper()
 	var out, errb bytes.Buffer
-	cfg := app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow, Collectors: extra}
+	cfg := app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow, Collectors: extra}
 	root := app.NewRootWithBundleHooks(cfg, app.BundleTestHooks{Now: func() time.Time { return bundleNow }})
-	code := run(root, append([]string{"--kubeconfig", kubeconfig, "bundle", "--skip", "version,check"}, args...)...)
-	return result{code: code, stdout: out.String(), stderr: errb.String()}
+	code := apptest.Run(root, append([]string{"--kubeconfig", kubeconfig, "bundle", "--skip", "version,check"}, args...)...)
+	return apptest.Result{Code: code, Stdout: out.String(), Stderr: errb.String()}
 }
 
 func noRequests(t *testing.T, env *testenv.Env) {
@@ -117,15 +118,15 @@ func noRequests(t *testing.T, env *testenv.Env) {
 }
 
 func TestBundleOutputExists(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	path := filepath.Join(t.TempDir(), "out.tar.gz")
 	if err := os.WriteFile(path, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p := &probe{}
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{p}, "-o", path)
-	if r.code != 2 {
-		t.Fatalf("exit %d, stderr %q; want 2", r.code, r.stderr)
+	if r.Code != 2 {
+		t.Fatalf("exit %d, stderr %q; want 2", r.Code, r.Stderr)
 	}
 	if b, _ := os.ReadFile(path); string(b) != "keep" {
 		t.Errorf("existing file changed to %q", b)
@@ -136,13 +137,13 @@ func TestBundleOutputExists(t *testing.T) {
 // TestBundleSetupFailure: a spool that cannot be created fails setup before
 // the output exists: exit 2, no file and no cluster request (D-030).
 func TestBundleSetupFailure(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	out := filepath.Join(t.TempDir(), "out.tar.gz")
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
 	p := &probe{}
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{p}, "-o", out)
-	if r.code != 2 || !strings.Contains(r.stderr, "create spool") {
-		t.Fatalf("exit %d, stderr %q; want 2 naming the spool", r.code, r.stderr)
+	if r.Code != 2 || !strings.Contains(r.Stderr, "create spool") {
+		t.Fatalf("exit %d, stderr %q; want 2 naming the spool", r.Code, r.Stderr)
 	}
 	if _, err := os.Stat(out); !os.IsNotExist(err) {
 		t.Errorf("output left behind: %v", err)
@@ -151,21 +152,21 @@ func TestBundleSetupFailure(t *testing.T) {
 }
 
 func TestBundleUnwritableDir(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	p := &probe{}
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{p}, "-o", filepath.Join(t.TempDir(), "missing", "out.tar.gz"))
-	if r.code != 2 {
-		t.Fatalf("exit %d, stderr %q; want 2", r.code, r.stderr)
+	if r.Code != 2 {
+		t.Fatalf("exit %d, stderr %q; want 2", r.Code, r.Stderr)
 	}
 	assertNoRun(t, env, p)
 }
 
 func TestBundleDefaultName(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	t.Chdir(t.TempDir())
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{writeText("alpha")})
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q; want 0", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q; want 0", r.Code, r.Stderr)
 	}
 	const root = "kgwctl-bundle-20260102T030405Z"
 	fi, err := os.Stat(root + ".tar.gz")
@@ -198,13 +199,13 @@ func TestBundleDefaultName(t *testing.T) {
 }
 
 func TestBundleStdout(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	p := &probe{}
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{writeText("alpha"), p}, "-o", "-")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q; want 0", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q; want 0", r.Code, r.Stderr)
 	}
-	a := bundletest.Extract(t, strings.NewReader(r.stdout))
+	a := bundletest.Extract(t, strings.NewReader(r.Stdout))
 	if _, ok := a.File("x/alpha.txt"); !ok {
 		t.Errorf("archive lacks x/alpha.txt: %v", a.Members)
 	}
@@ -212,18 +213,18 @@ func TestBundleStdout(t *testing.T) {
 	if !p.ran.Load() || len(env.Proxies[0].Requests()) == 0 {
 		t.Error("the probe collector made no recorded request")
 	}
-	if !strings.Contains(r.stderr, "alpha") || !strings.Contains(r.stderr, "files") {
-		t.Errorf("stderr lacks the summary: %q", r.stderr)
+	if !strings.Contains(r.Stderr, "alpha") || !strings.Contains(r.Stderr, "files") {
+		t.Errorf("stderr lacks the summary: %q", r.Stderr)
 	}
 }
 
 func TestBundleSkip(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{writeText("alpha"), writeText("beta")}, "-o", "-", "--skip", "alpha")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q; want 0", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q; want 0", r.Code, r.Stderr)
 	}
-	a := bundletest.Extract(t, strings.NewReader(r.stdout))
+	a := bundletest.Extract(t, strings.NewReader(r.Stdout))
 	m := readManifest(t, a)
 	status := map[string]string{}
 	for _, c := range m.Item.Collectors {
@@ -241,27 +242,27 @@ func TestBundleSkip(t *testing.T) {
 }
 
 func TestBundleListCollectors(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	p := &probe{}
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{writeText("alpha"), p}, "--list-collectors")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q; want 0", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q; want 0", r.Code, r.Stderr)
 	}
 	for _, n := range []string{"alpha", "probe"} {
-		if !strings.Contains(r.stdout, n+"\n") {
-			t.Errorf("stdout %q lacks %q", r.stdout, n)
+		if !strings.Contains(r.Stdout, n+"\n") {
+			t.Errorf("stdout %q lacks %q", r.Stdout, n)
 		}
 	}
 	assertNoRun(t, env, p)
 }
 
 func TestBundleUnknownSkip(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	t.Chdir(t.TempDir())
 	p := &probe{}
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{p}, "--skip", "nope")
-	if r.code != 2 || !strings.Contains(r.stderr, "nope") {
-		t.Fatalf("exit %d, stderr %q; want 2 naming nope", r.code, r.stderr)
+	if r.Code != 2 || !strings.Contains(r.Stderr, "nope") {
+		t.Fatalf("exit %d, stderr %q; want 2 naming nope", r.Code, r.Stderr)
 	}
 	if ents, _ := os.ReadDir("."); len(ents) != 0 {
 		t.Errorf("an output file was created: %v", ents)
@@ -270,13 +271,13 @@ func TestBundleUnknownSkip(t *testing.T) {
 }
 
 func TestBundleMinMaxSize(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	t.Chdir(t.TempDir())
 	p := &probe{}
 	for _, v := range []string{"16Mi", "lots"} {
 		r := runBundle(t, env.Kubeconfig, []pb.Collector{p}, "--max-size", v)
-		if r.code != 2 {
-			t.Errorf("--max-size %s: exit %d, stderr %q; want 2", v, r.code, r.stderr)
+		if r.Code != 2 {
+			t.Errorf("--max-size %s: exit %d, stderr %q; want 2", v, r.Code, r.Stderr)
 		}
 	}
 	assertNoRun(t, env, p)
@@ -303,11 +304,11 @@ func noDataBundle(t *testing.T, kubeconfig string, extra []pb.Collector, args ..
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "out.tar.gz")
 	r := runBundle(t, kubeconfig, extra, append([]string{"-o", out}, args...)...)
-	if r.code != 2 {
-		t.Fatalf("exit %d, stderr %q; want 2", r.code, r.stderr)
+	if r.Code != 2 {
+		t.Fatalf("exit %d, stderr %q; want 2", r.Code, r.Stderr)
 	}
-	if !strings.Contains(r.stderr, "no cluster data") {
-		t.Errorf("stderr %q does not say the bundle holds no cluster data", r.stderr)
+	if !strings.Contains(r.Stderr, "no cluster data") {
+		t.Errorf("stderr %q does not say the bundle holds no cluster data", r.Stderr)
 	}
 	f, err := os.Open(out)
 	if err != nil {
@@ -327,7 +328,7 @@ func noDataBundle(t *testing.T, kubeconfig string, extra []pb.Collector, args ..
 			t.Errorf("collector %s: status %q, want timeout (never ran)", c.Name, c.Status)
 		}
 	}
-	return m, r.stderr
+	return m, r.Stderr
 }
 
 // TestBundleUnreachable: a refused connection seals an archive with
@@ -355,7 +356,7 @@ func TestBundleUnreachable(t *testing.T) {
 	out := filepath.Join(t.TempDir(), "out.tar.gz")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	cfgApp := app.Config{Build: testBuild, Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Now: testNow}
+	cfgApp := app.Config{Build: apptest.TestBuild, Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Now: apptest.TestNow}
 	root := app.NewRootWithBundleHooks(cfgApp, app.BundleTestHooks{Now: func() time.Time { return bundleNow }})
 	root.SetArgs([]string{"--kubeconfig", kubeconfig, "bundle", "-o", out})
 	err := root.ExecuteContext(ctx)
@@ -413,7 +414,7 @@ func TestBundleTransportTimeoutSeals(t *testing.T) {
 // TestBundleDetectionGatewayTimeout: an HTTP 504 on detection's discovery
 // seals an archive with detection timeout, exit 2 (D-030).
 func TestBundleDetectionGatewayTimeout(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "*"}, testenv.Action{Status: http.StatusGatewayTimeout})
 	m, _ := noDataBundle(t, env.Kubeconfig, nil)
 	if hits.N() == 0 {
@@ -436,7 +437,7 @@ func TestBundleInstallNotDetected(t *testing.T) {
 		"deployments-timeout": {pin: "kgateway-system/kgateway", rule: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+			env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 			if tc.rule {
 				env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: "deployments.apps"},
 					testenv.Action{Status: http.StatusGatewayTimeout})
@@ -455,13 +456,13 @@ func TestBundleInstallNotDetected(t *testing.T) {
 // TestBundleCallerDeadline: a caller context deadline during detection is an
 // interrupt: exit 2 and no output.
 func TestBundleCallerDeadline(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	held := releaseAfter(t, 30*time.Second)
 	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "*"}, testenv.Action{Until: held})
 	out := filepath.Join(t.TempDir(), "out.tar.gz")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	cfgApp := app.Config{Build: testBuild, Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Now: testNow}
+	cfgApp := app.Config{Build: apptest.TestBuild, Out: &bytes.Buffer{}, Err: &bytes.Buffer{}, Now: apptest.TestNow}
 	root := app.NewRootWithBundleHooks(cfgApp, app.BundleTestHooks{Now: func() time.Time { return bundleNow }})
 	root.SetArgs([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", out})
 	err := root.ExecuteContext(ctx)
@@ -476,11 +477,11 @@ func TestBundleCallerDeadline(t *testing.T) {
 
 // TestBundleGuardsClients: Env's clients refuse Secrets and ConfigMaps unsent.
 func TestBundleGuardsClients(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	g := &guardProbe{}
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{g}, "-o", filepath.Join(t.TempDir(), "out.tar.gz"))
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
 	if len(g.errs) != 4 {
 		t.Fatalf("got %d results, want 4", len(g.errs))
@@ -514,7 +515,7 @@ func (g *guardProbe) Collect(ctx context.Context, env pb.Env, _ pb.Sink) error {
 // is still written, the collector is timeout and no spool directory remains.
 // Only the blocker runs, so the archive holds no cluster data: exit 2 (D-030).
 func TestBundleInterrupt(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
 	out := filepath.Join(t.TempDir(), "out.tar.gz")
@@ -526,7 +527,7 @@ func TestBundleInterrupt(t *testing.T) {
 		return ctx.Err()
 	}}
 	var errb bytes.Buffer
-	cfg := app.Config{Build: testBuild, Out: &bytes.Buffer{}, Err: &errb, Now: testNow, Collectors: []pb.Collector{blocker}}
+	cfg := app.Config{Build: apptest.TestBuild, Out: &bytes.Buffer{}, Err: &errb, Now: apptest.TestNow, Collectors: []pb.Collector{blocker}}
 	root := app.NewRootWithBundleHooks(cfg, app.BundleTestHooks{Now: func() time.Time { return bundleNow }})
 	root.SetArgs([]string{"--kubeconfig", env.Kubeconfig, "bundle", "-o", out,
 		"--skip", "resources,workloads,install,version,api,check,logs,controller-metrics,proxy-metrics,proxy-admin"})
@@ -557,7 +558,7 @@ const allBuiltins = "resources,workloads,install,version,api,check,logs,controll
 func runBundleCtx(t *testing.T, ctx context.Context, kubeconfig string, extra []pb.Collector, args ...string) (error, string) {
 	t.Helper()
 	var errb bytes.Buffer
-	cfg := app.Config{Build: testBuild, Out: &bytes.Buffer{}, Err: &errb, Now: testNow, Collectors: extra}
+	cfg := app.Config{Build: apptest.TestBuild, Out: &bytes.Buffer{}, Err: &errb, Now: apptest.TestNow, Collectors: extra}
 	root := app.NewRootWithBundleHooks(cfg, app.BundleTestHooks{Now: func() time.Time { return bundleNow }})
 	root.SetArgs(append([]string{"--kubeconfig", kubeconfig, "bundle"}, args...))
 	return root.ExecuteContext(ctx), errb.String()
@@ -566,7 +567,7 @@ func runBundleCtx(t *testing.T, ctx context.Context, kubeconfig string, extra []
 // TestBundleInterruptKeepsStagedItem: an item staged before the interrupt
 // survives the seal, so the run exits 0 although its collector is timeout.
 func TestBundleInterruptKeepsStagedItem(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	out := filepath.Join(t.TempDir(), "out.tar.gz")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -601,7 +602,7 @@ func TestBundleInterruptKeepsStagedItem(t *testing.T) {
 // TestBundleOmittedFailuresNoData: failures past the manifest bound are only
 // counted; they are not cluster data, so the run exits 2 (D-030).
 func TestBundleOmittedFailuresNoData(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	noisy := stubCollector{name: "noisy", fn: func(_ context.Context, s pb.Sink) error {
 		for i := range 4100 {
 			s.Error(pb.Path{"x", fmt.Sprintf("e-%d", i)}, pb.Source{}, errors.New("failed"))
@@ -609,15 +610,15 @@ func TestBundleOmittedFailuresNoData(t *testing.T) {
 		return errors.New("noisy failed")
 	}}
 	r := runBundle(t, env.Kubeconfig, []pb.Collector{noisy}, "-o", "-", "--skip", allBuiltins)
-	if r.code != 2 || !strings.Contains(r.stderr, "no cluster data") {
-		t.Fatalf("exit %d, stderr %q; want 2, no cluster data", r.code, r.stderr)
+	if r.Code != 2 || !strings.Contains(r.Stderr, "no cluster data") {
+		t.Fatalf("exit %d, stderr %q; want 2, no cluster data", r.Code, r.Stderr)
 	}
 	var doc struct {
 		Item struct {
 			ItemsOmitted int `json:"itemsOmitted"`
 		} `json:"item"`
 	}
-	b, _ := bundletest.Extract(t, strings.NewReader(r.stdout)).File("manifest.json")
+	b, _ := bundletest.Extract(t, strings.NewReader(r.Stdout)).File("manifest.json")
 	if err := json.Unmarshal(b, &doc); err != nil || doc.Item.ItemsOmitted == 0 {
 		t.Errorf("itemsOmitted %d (%v), want failures past the bound", doc.Item.ItemsOmitted, err)
 	}
@@ -641,14 +642,14 @@ func extractManifest(t *testing.T, stdout string) deadlineManifest {
 // --request-timeout start after the output is created, so a slow
 // destination does not use up the collection budget.
 func TestBundleSlowOutputKeepsBudget(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	hooks := app.BundleTestHooks{BeforeOutput: func() { time.Sleep(3 * time.Second) }}
 	r := runBundleWith(t, env.Kubeconfig, nil, hooks, "-o", "-", "--timeout", "2s", "--request-timeout", "2s",
 		"--skip", "install,version,api,check,logs,controller-metrics,proxy-metrics,proxy-admin")
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q; want 0", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q; want 0", r.Code, r.Stderr)
 	}
-	for _, c := range extractManifest(t, r.stdout).Item.Collectors {
+	for _, c := range extractManifest(t, r.Stdout).Item.Collectors {
 		if c.Status == "timeout" {
 			t.Errorf("collector %s: timeout (%s), want a full budget", c.Name, c.Error)
 		}
@@ -659,20 +660,20 @@ func TestBundleSlowOutputKeepsBudget(t *testing.T) {
 // --request-timeout, check writes no report and finishes failed. In a
 // check-only run that leaves no cluster data: exit 2.
 func TestBundleCheckWithoutReport(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	held := releaseAfter(t, 30*time.Second)
 	// Detection reads heldGV once and passes; check's own read is held.
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: heldGV}, testenv.Action{Until: held, Skip: 1})
-	hooks := app.BundleTestHooks{Check: fastHooks(metricsScraper{})}
+	hooks := app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}
 	r := runBundleWith(t, env.Kubeconfig, nil, hooks, "-o", "-", "--request-timeout", "3s", "--timeout", "1m",
 		"--skip", "resources,workloads,install,version,api,logs,controller-metrics,proxy-metrics,proxy-admin")
 	if hits.N() == 0 {
 		t.Fatal("check's discovery was not held")
 	}
-	if r.code != 2 || !strings.Contains(r.stderr, "no cluster data") {
-		t.Fatalf("exit %d, stderr %q; want 2, no cluster data", r.code, r.stderr)
+	if r.Code != 2 || !strings.Contains(r.Stderr, "no cluster data") {
+		t.Fatalf("exit %d, stderr %q; want 2, no cluster data", r.Code, r.Stderr)
 	}
-	m := extractManifest(t, r.stdout)
+	m := extractManifest(t, r.Stdout)
 	if got := collectorStatus(m, "check"); got != "failed" {
 		t.Errorf("collector check: %q, want failed", got)
 	}
@@ -703,10 +704,10 @@ func grantLines(t *testing.T, a bundletest.Archive) (all, grants []string) {
 // namespace, though version and proxy-admin both hit pods/portforward.
 // Metrics need a kubelet, so the scraper is a seam: the reader may use pods/proxy.
 func TestBundleReaderOnly(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, proxyPods(t, "http-a")}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, proxyPods(t, "http-a")}})
 	logHits := env.Proxies[0].Rule(testenv.Match{Resource: "pods", Subresource: "log"}, testenv.Action{Status: http.StatusForbidden})
 	pfHits := env.Proxies[0].Rule(testenv.Match{Resource: "pods", Subresource: "portforward"}, testenv.Action{Status: http.StatusForbidden})
-	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{}), Scraper: metricsScraper{}})
+	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{}), Scraper: apptest.MetricsScraper{}})
 	if logHits.N() == 0 || pfHits.N() == 0 {
 		t.Fatalf("rule hits: pods/log %d, pods/portforward %d; want both", logHits.N(), pfHits.N())
 	}
@@ -755,8 +756,8 @@ func TestBundleReaderOnly(t *testing.T) {
 // TestBundleDeniedListGrant: a 403 on HTTPRoute lists gives the item a
 // denied status and a reader grant line per namespace of the -n bound.
 func TestBundleDeniedListGrant(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
-	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, testenv.Action{Status: http.StatusForbidden})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
+	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, testenv.Action{Status: http.StatusForbidden})
 	a := bundleArchive(t, env, "-n", "default")
 	if hits.N() == 0 {
 		t.Fatal("the rule never applied")
@@ -788,7 +789,7 @@ func (mixedLogs) Stream(ctx context.Context, pod types.NamespacedName, _ *corev1
 // (log source seam); its admin capture is denied through the real
 // port-forwarder. The run exits 0 with each status on its item.
 func TestBundleMixedOutcomes(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, proxyPods(t, "http-a", "http-b")}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, proxyPods(t, "http-a", "http-b")}})
 	pfHits := env.Proxies[0].Rule(testenv.Match{Resource: "pods", Subresource: "portforward"}, testenv.Action{Status: http.StatusForbidden})
 	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Logs: mixedLogs{}},
 		"--skip", "check,controller-metrics,proxy-metrics", "--request-timeout", "1s")
@@ -855,24 +856,24 @@ func TestNamespacedRequestSet(t *testing.T) {
 	if err := os.WriteFile(extra, []byte(ctrl+"---\n"+proxy), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t), extra}})
-	hooks := app.BundleTestHooks{Check: fastHooks(metricsScraper{})}
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t), extra}})
+	hooks := app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})}
 	p := env.Proxies[0]
 
 	// Install detection and the inventory alone, then check alone, then the full run.
 	all := "resources,workloads,install,version,api,check,logs,controller-metrics,proxy-metrics,proxy-admin"
 	// With every collector skipped the archive is sealed but holds no cluster data: exit 2 (D-030).
 	r := runBundleWith(t, env.Kubeconfig, nil, hooks, "-o", "-", "-n", "team-a", "--skip", all)
-	if r.code != 2 {
-		t.Fatalf("all skipped: exit %d, stderr %q; want 2", r.code, r.stderr)
+	if r.Code != 2 {
+		t.Fatalf("all skipped: exit %d, stderr %q; want 2", r.Code, r.Stderr)
 	}
-	if _, ok := bundletest.Extract(t, strings.NewReader(r.stdout)).File("manifest.json"); !ok {
+	if _, ok := bundletest.Extract(t, strings.NewReader(r.Stdout)).File("manifest.json"); !ok {
 		t.Fatal("all skipped: archive not sealed")
 	}
 	boot := requestKeys(p.Requests())
 	n := len(p.Requests())
-	if r := runCheck(t, env, nil, hooks.Check, "check", "-n", "team-a"); r.stdout == "" {
-		t.Fatalf("check: exit %d, stderr %q", r.code, r.stderr)
+	if r := apptest.RunCheck(t, env, nil, hooks.Check, "check", "-n", "team-a"); r.Stdout == "" {
+		t.Fatalf("check: exit %d, stderr %q", r.Code, r.Stderr)
 	}
 	chk := requestKeys(p.Requests()[n:])
 	n = len(p.Requests())
@@ -941,8 +942,8 @@ func TestNamespacedRequestSet(t *testing.T) {
 // adapter, sends no secrets or configmaps request, and no collector tries one
 // that the guard refused.
 func TestBundleNoForbiddenRequests(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, bundleCanaries, proxyPods(t, "http-a")}})
-	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: fastHooks(metricsScraper{})})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, bundleCanaries, proxyPods(t, "http-a")}})
+	a := archiveWith(t, env.Kubeconfig, nil, app.BundleTestHooks{Check: apptest.FastHooks(apptest.MetricsScraper{})})
 	for _, f := range []string{"errors.txt", "manifest.json"} {
 		if b, _ := a.File(f); strings.Contains(string(b), "forbidden kind") {
 			t.Errorf("%s records a refused Secret or ConfigMap request:\n%s", f, b)

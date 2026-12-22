@@ -2,6 +2,8 @@ package app
 
 import "github.com/spf13/cobra"
 
+// The declarations below are test seams; production code does not use them.
+
 // CheckTestHooks exposes checkTestHooks to the external tests.
 type CheckTestHooks = checkTestHooks
 

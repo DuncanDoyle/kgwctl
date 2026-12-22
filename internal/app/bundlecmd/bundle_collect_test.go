@@ -1,4 +1,4 @@
-package app_test
+package bundlecmd_test
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/DuncanDoyle/kgwbundle"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/bundle/bundletest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
@@ -111,10 +112,10 @@ spec: {parentRefs: [{name: edge}]}
 func bundleArchive(t *testing.T, env *testenv.Env, args ...string) bundletest.Archive {
 	t.Helper()
 	r := runBundle(t, env.Kubeconfig, nil, append([]string{"-o", "-"}, args...)...)
-	if r.code != 0 {
-		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	if r.Code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.Code, r.Stderr)
 	}
-	return bundletest.Extract(t, strings.NewReader(r.stdout))
+	return bundletest.Extract(t, strings.NewReader(r.Stdout))
 }
 
 // assertMembers fails for each of present that a lacks and each of absent it has.
@@ -161,7 +162,7 @@ func fileHas(t *testing.T, a bundletest.Archive, path string, subs ...string) {
 // TestClusterStateArchive: the resources, workloads and install collectors
 // write design §4 paths, and canaries in the cluster never reach the archive.
 func TestClusterStateArchive(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, bundleCanaries}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, bundleCanaries}})
 	a := bundleArchive(t, env)
 	assertMembers(t, a, []string{
 		gwDir + "GatewayClass/_cluster/kgateway.yaml",
@@ -198,7 +199,7 @@ func TestClusterStateArchive(t *testing.T) {
 // member outside team-a and the install namespace, though team-c's route is
 // kept by ownership and scope; GatewayClasses stay under _cluster.
 func TestClusterStateScope(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
 	outside := func(t *testing.T, a bundletest.Archive) {
 		t.Helper()
 		for _, m := range membersUnder(a, "") {
@@ -270,7 +271,7 @@ type bundleScopeDoc struct {
 // Deployment; a selector excluding team-b leaves out team-b and records it;
 // --all-controllers keeps everything.
 func TestClusterStateOwnership(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
 	foreign := []string{
 		gwDir + "GatewayClass/_cluster/other.yaml",
 		gwDir + "Gateway/other-only/edge.yaml",
@@ -350,7 +351,7 @@ spec:
 	if err := os.WriteFile(path, []byte(udp), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t), path}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t), path}})
 	a := bundleArchive(t, env)
 	assertMembers(t, a, []string{gwDir + "UDPRoute/team-a/udp-a.yaml", "workloads/udp-backend/deployments.yaml"},
 		[]string{gwDir + "UDPRoute/other-only/udp-edge.yaml"})
@@ -395,7 +396,7 @@ ports: [{name: http, port: 8080, protocol: TCP}]
 	if err := os.WriteFile(path, []byte(backend), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t), path}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t), path}})
 	// backendItems are the manifest's records under the backend namespace.
 	backendItems := func(a bundletest.Archive) map[string]string {
 		out := map[string]string{}
@@ -455,7 +456,7 @@ ports: [{name: http, port: 8080, protocol: TCP}]
 // kinds and the Gateway API CRDs' metadata, cluster-scoped. A denied CRD list
 // is a denied item, never an empty crds.json (design §5.1).
 func TestBundleAPIState(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{ownershipFixture(t)}})
 	collector := func(a bundletest.Archive) string {
 		for _, c := range readManifest(t, a).Item.Collectors {
 			if c.Name == "api" {
@@ -501,7 +502,7 @@ func TestBundleAPIState(t *testing.T) {
 		t.Errorf("api collector %q, want ok", s)
 	}
 
-	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: crdsResource}, testenv.Action{Status: http.StatusForbidden})
+	env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.CRDsResource}, testenv.Action{Status: http.StatusForbidden})
 	a = bundleArchive(t, env, "-n", "team-a")
 	assertMembers(t, a, []string{"cluster/served.json"}, []string{"cluster/crds.json"})
 	var status string
@@ -522,7 +523,7 @@ func TestBundleAPIState(t *testing.T) {
 // collector skipped with reason flag, with no errors.txt line and no
 // pods/log request; without it, the same cluster gets log requests.
 func TestBundleSkipLogs(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture, proxyPods(t, "http-a")}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture, proxyPods(t, "http-a")}})
 	isLog := func(req string) bool { p, _, _ := strings.Cut(req, "?"); return strings.HasSuffix(p, "/log") }
 
 	bundleArchive(t, env)
