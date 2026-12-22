@@ -6,14 +6,17 @@ Base: 7e0ef6f99a783a426e66adcbcf2a044d8f90affc
 Author: claude (Opus 5.5)
 Advisory: none
 Docs: docs/phases/phase-4c/
-Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); O1–O5 decided. 4c.1 and 4c.2 closed 2026-12-01, 4c.3 closed 2026-12-02 (kgwctl `v0.2.0`). 4c.4 design (D-043) approved 2026-12-14; Snellius v0.10.0 is out.
+Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); O1–O5 decided. 4c.1 and 4c.2 closed 2026-12-01, 4c.3 closed 2026-12-02 (kgwctl `v0.2.0`). 4c.4 and 4c.5 closed 2026-12-22. Next: the phase Codex review, then the kgwctl `v0.3.0` release gate, which waits on the xdsview `v0.10.0` tag (D-046).
 
 ### Queue
 - [x] 4c.1 format module and reader (Tasks 1–4) — phase-4c.1-complete.md; kgwbundle `v0.1.0`
 - [x] 4c.2 bundle additions (Tasks 5–7, 9) — phase-4c.2-complete.md; kgwbundle `v0.2.0`
 - [x] 4c.3 `bundle analyze` (Tasks 10–13) — phase-4c.3-complete.md; kgwctl `v0.2.0`, kgwbundle `v0.2.1`
-- [ ] 4c.4 offline recompute (Tasks 21–25, D-043 approved 2026-12-14) — after the 4c.5 release step
-- [ ] 4c.5 bundle writer fields (Tasks 14–20, D-042 accepted 2026-12-10; field 5 waits on Snellius `v0.10.0`) ← NEXT
+- [x] 4c.4 offline recompute (Tasks 21–25, D-043) — phase-4c.4-complete.md
+- [x] 4c.5 bundle writer fields (Tasks 14–20, 19a, D-042) — phase-4c.5-complete.md; kgwbundle `v0.3.0`
+- [x] Phase-level: bundle command tests in their own package (D-045, fd55fe5); xdsview lost-listener field (D-046, 6f4dcd0, on the xdsview `main` commit until the `v0.10.0` tag)
+- [ ] Phase Codex review of 7e0ef6f..HEAD, with triage ← CURRENT
+- [ ] go.mod on the xdsview `v0.10.0` tag; release gate for kgwctl `v0.3.0` (PR #26)
 
 ### Exit gates
 - [ ] tests/vet pass (observed)
@@ -24,12 +27,7 @@ Status: design and plan r5 approved by the owner 2026-11-30 ("approve and go"); 
 - [ ] phase-4c-complete.md written, roadmap updated, tracked items closed
 
 ## Sub-phase
-Sub-phase: 4c.5 bundle writer fields (planned, D-042; plan Tasks 14–20; design §14)
-Base: d80c9ba
-Started: 2026-12-10 (owner: "Approve. Let's go")
-Program check (kgateway-tooling 5b0a14f): E16 in progress; Snellius `v0.10.0` released 2026-12-10 (tag 3d376b5, kgwctl#25), so Task 19 can run in this sub-phase. Open cross-repo: kgwctl #24 (this work), #25, #13, #8, #2. Snellius D-161: a finding about bundle input counts only when a supported kgwctl writes it.
-Queue: Tasks 14–20 and 19a done; O7a (typed fields keep their value) done. Codex implementation review: nine rounds, reviews/4c.5-codex*.md; round 9 releasable (kgwctl ee9e21c, kgwbundle 61d7b1d). Next: kgwbundle v0.3.0 release gate (owner approval of the exact SHA), pin, E16, cross-repo notice ← CURRENT
-Module repo: github.com/DuncanDoyle/kgwbundle (local clone `../kgwbundle-claude`)
+none (4c.5 closed 2026-12-22)
 
 ## Program
 - Program file: https://github.com/DuncanDoyle/kgateway-tooling/blob/main/program.md (local: `../kgateway-tooling-claude/program.md`)
@@ -57,6 +55,7 @@ Module repo: github.com/DuncanDoyle/kgwbundle (local clone `../kgwbundle-claude`
 - 2026-11-27 Phase 4 closed: docs/phases/phase-4/phase-4-complete.md.
 - 2026-11-28 Phase 4b closed: docs/phases/phase-4b/phase-4b-complete.md. Gates at d5ffd66: `make test` (race, envtest) exit 0 on 18 packages; `make lint`, `go mod tidy -diff` and `goldens-check` clean; `routes` live check passed. Released as `v0.1.0`.
 - 2026-11-28 `v0.1.1`: xdsview v0.7.2 keeps an explicit index certainty on a tie, so kgwctl dropped its own normalisation (D-036, kgwctl#18). Review: docs/phases/phase-4b/reviews/v0.1.1-codex.md (release; P2 and P3 fixed, P4 deferred to xdsview).
+- 2026-12-22 4c.4 and 4c.5 closed: phase-4c.4-complete.md, phase-4c.5-complete.md. Program (kgateway-tooling session): kgwctl `v0.3.0` needs xdsview `v0.10.0` (E16).
 - 2026-12-02 Release kgwctl `v0.2.0`: tag at 117d76f (`main` fast-forwarded), review files `reviews/release-v0.2.0-codex*.md` over `v0.1.1..117d76f`, owner approved the exact SHA 2026-12-02; CI green on the pull request and on the push to `main`. kgwbundle `v0.2.1` at 779c8dc (tagged before the release gate existed; pre-release check run afterwards: consumer path ok).
 - 2026-12-02 4c.3 closed: docs/phases/phase-4c/phase-4c.3-complete.md. Program file kgateway-tooling cf88d11.
 - 2026-12-01 4c.2 closed: docs/phases/phase-4c/phase-4c.2-complete.md. kgwbundle `v0.2.0` tagged on green CI; kgwctl requires it; program file kgateway-tooling 4855296.
