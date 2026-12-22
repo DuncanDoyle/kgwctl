@@ -539,6 +539,49 @@ func TestBundleAnalyzeExit(t *testing.T) {
 	}
 }
 
+// TestBundleAnalyzeListenerListLost: a listener list that is not a list beside
+// a skipped entry leaves the evidence incomplete with an unknown skipped count.
+func TestBundleAnalyzeListenerListLost(t *testing.T) {
+	const dump = `{"configs":[{"@type":"type.googleapis.com/envoy.admin.v3.ListenersConfigDump",` +
+		`"dynamic_listeners":{"name":"listener~8080"},"static_listeners":[` +
+		`{"listener":{"name":"admin"},"last_updated":"2026-01-02T03:00:00Z"},{"listener":"x"}]}]}`
+	archive := repack(t, "writer/clean", func(_ map[string]any, members map[string][]byte) {
+		members[analyzeDump] = []byte(dump)
+	})
+	r := analyze(t, archive, false, "-o", "json")
+	if r.code != 2 {
+		t.Errorf("exit %d, want 2\nstderr: %s", r.code, r.stderr)
+	}
+	want := gap{Kind: "replica", Subject: analyzeReplica, Reason: "listener entries skipped"}
+	if e := decodeAnalysis(t, r.stdout); !slices.Contains(e.Item.Coverage.Gaps, want) || e.Item.Coverage.Verdict != "incomplete" {
+		t.Errorf("coverage = %+v, want incomplete with %+v", e.Item.Coverage, want)
+	}
+	var env struct {
+		Item struct {
+			Proxies []struct {
+				Usable    bool            `json:"usable"`
+				Listeners []any           `json:"listeners"`
+				Sections  json.RawMessage `json:"sections"`
+			} `json:"proxies"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &env); err != nil {
+		t.Fatal(err)
+	}
+	ps := env.Item.Proxies
+	if len(ps) != 1 || !ps[0].Usable || len(ps[0].Listeners) != 1 {
+		t.Fatalf("proxies = %+v, want one usable proxy with one listener", ps)
+	}
+	var s map[string]any
+	if err := json.Unmarshal(ps[0].Sections, &s); err != nil {
+		t.Fatal(err)
+	}
+	// The skipped count is unknown, so it is null rather than the one skipped entry.
+	if v, ok := s["skipped"]; !ok || v != nil || s["eligible"] != true || s["complete"] != false {
+		t.Errorf("sections = %v, want skipped null, eligible and not complete", s)
+	}
+}
+
 // TestBundleAnalyzeUnreadable pins R2 and R3: exit 2, empty stdout, the
 // reason on stderr, for every hostile fixture and output format.
 func TestBundleAnalyzeUnreadable(t *testing.T) {

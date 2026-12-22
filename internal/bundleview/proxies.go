@@ -2,7 +2,6 @@ package bundleview
 
 import (
 	"bytes"
-	"strings"
 
 	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/xdsview/pkg/envoy/model"
@@ -177,15 +176,11 @@ func newProxy(b *kgwbundle.Bundle, r kgwbundle.Replica) Proxy {
 	return p
 }
 
-// listLostPrefix starts xdsview's warning for a listeners section or list
-// that did not decode; xdsview v0.9.0 has no field for it (xdsview#35).
-const listLostPrefix = "skipped ListenersConfigDump"
-
 // listenerFacts derives the listener section facts from a listener-only
 // parse. Only the used section is decoded, so every listener warning is
-// from it. listLost means the section or a whole list was lost, so the
-// skipped count is unknown; Skipped is then at least 1 only so that
-// ListenerEvidence calls it incomplete.
+// from it. listLost is xdsview's SkippedListenersUnknown: a list of the used
+// section was lost, so the skipped count is unknown; Skipped is then at
+// least 1 only so that ListenerEvidence calls it incomplete.
 func listenerFacts(s *model.Snapshot) (f kgwbundle.ListenerSections, listLost bool) {
 	f = kgwbundle.ListenerSections{Used: s.Coverage.Listeners, Last: -1}
 	for i, sec := range s.Coverage.Sections {
@@ -199,15 +194,12 @@ func listenerFacts(s *model.Snapshot) (f kgwbundle.ListenerSections, listLost bo
 		return f, false
 	}
 	for _, w := range s.Warnings {
-		switch {
-		case w.Code == model.WarnListenerSkipped:
+		if w.Code == model.WarnListenerSkipped {
 			f.Skipped++
-		case w.Code == model.WarnSectionSkipped && strings.HasPrefix(w.Message, listLostPrefix):
-			listLost = true
 		}
 	}
-	// A partial section with no warning we know of is treated as a lost list.
-	listLost = listLost || s.Coverage.Sections[f.Used].Status == model.CoveragePartial && f.Skipped == 0
+	// xdsview sets it for a list that is not a list, and for a section that does not decode.
+	listLost = s.Coverage.SkippedListenersUnknown
 	if listLost && len(s.Listeners) == 0 {
 		// Nothing of the section decoded.
 		f.Used, f.Skipped = -1, 0
