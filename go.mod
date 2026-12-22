@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/DuncanDoyle/kgwbundle v0.3.0
 	github.com/DuncanDoyle/snellius v0.10.0
-	github.com/DuncanDoyle/xdsview v0.9.1-0.20261222115558-55603480cce9
+	github.com/DuncanDoyle/xdsview v0.10.0
 	github.com/go-logr/logr v1.4.3
 	github.com/prometheus/common v0.72.1
 	github.com/spf13/cobra v1.10.2
