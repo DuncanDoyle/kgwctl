@@ -393,3 +393,15 @@ Downstream collectors are trusted in-process code. The Sink and the guard protec
 **Decision:** the guard is 448 MiB, still under the 512 MiB budget of the whole command. It stays a regression guard, not a target.
 **Alternatives:** cut the memory first in kgwbundle (one decode of the member, sized slices; a trial saved little on Go 1.26.0) before releasing (rejected for this release: follow-up work); build CI with Go 1.27 (rejected: hides the cost for builds with Go 1.26).
 **Consequences:** reducing the decode's memory in kgwbundle is a tracked follow-up; the local trial is on kgwbundle branch `duncandoyle/checkOnce`.
+
+## D-045 — The bundle command tests run in their own test package (2026-12-22, Phase 4c) — decided by the owner 2026-12-22
+**Context:** CI stopped the `internal/app` tests at Go's 10-minute limit per test binary. Nothing hung: the tests run one at a time, and Phase 4c grew the package from 329 s to 469 s under `-race` locally (about 600 s on CI). New tests add 114 s, and the `bundle analyze` tests are 27 s slower because they now run the offline recompute.
+**Decision:** the bundle command tests move to `internal/app/bundlecmd` (package `bundlecmd_test`), with their own `TestMain` and envtest. Helpers both packages use live in `internal/app/apptest`. The test hooks move from `export_test.go` to `internal/app/testhooks.go`, so the second package can use them. After the split: `internal/app` 201 s, `internal/app/bundlecmd` 277 s, locally under `-race`.
+**Alternatives:** raise `-timeout` (rejected: hides the growth); move only the `bundle analyze` tests that need no cluster and shorten one 20 s wait (rejected: about 70 s of headroom on CI).
+**Consequences:** the test hooks are built into the binary as exported names in `internal/app`; Go's `internal/` rule keeps them out of other modules, and `pkg/cli` does not change. New bundle command tests go in `internal/app/bundlecmd`.
+
+## D-046 — `bundle analyze` reads xdsview's lost-listener-list field; v0.3.0 needs xdsview v0.10.0 (2026-12-22, Phase 4c) — decided by the owner 2026-12-22
+**Context:** `listenerFacts` (`internal/bundleview/proxies.go`) decides that a listener list was lost from the text of an xdsview warning and, as a fallback, from a partial section with no skipped listener. xdsview v0.10.0 adds `Coverage.SkippedListenersUnknown` for this case (xdsview#35). The fallback misses a list that could not be read in a section where single listeners were also skipped.
+**Decision:** `listenerFacts` reads `Coverage.SkippedListenersUnknown` instead of the warning text and the fallback. kgwctl v0.3.0 is released only on the xdsview v0.10.0 tag; before it, the work builds against the xdsview `main` commit.
+**Alternatives:** keep the workaround and read the field in a later version (rejected by the owner).
+**Consequences:** the kgwctl v0.3.0 release follows the xdsview v0.10.0 release. The program's E16 (offline bundle analysis) records the dependency.
