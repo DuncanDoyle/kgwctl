@@ -25,9 +25,9 @@ func TestExitCode(t *testing.T) {
 			}
 		})
 	}
-	// An info finding does not count.
+	// An info finding does not count; handMade has the capture end the offline run needs.
 	info := report(install(`{"error":0,"warning":0,"info":1}`, finding("info")))
-	if got := New(withCheck(t, info)).ExitCode(); got != 0 {
+	if got := New(handMade(t, info)).ExitCode(); got != 0 {
 		t.Errorf("info only: exit = %d, want 0", got)
 	}
 }

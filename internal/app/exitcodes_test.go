@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
 
@@ -14,7 +15,7 @@ func TestExitCodeMatrix(t *testing.T) {
 	// version needs discovery, so its error cases fault discovery; get and describe fault the httproutes input.
 	getFault := func(a testenv.Action) func(p *testenv.Proxy) {
 		return func(p *testenv.Proxy) {
-			p.Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: httpRoutes}, a)
+			p.Rule(testenv.Match{Kind: testenv.KindAcquire, Resource: apptest.HTTPRoutes}, a)
 		}
 	}
 	versionFault := func(a testenv.Action) func(p *testenv.Proxy) {
@@ -83,9 +84,9 @@ func TestExitCodeMatrix(t *testing.T) {
 				var env *testenv.Env
 				if cmd.check {
 					want, report = tc.checkWant, tc.checkReport
-					env = checkEnv(t, checkInstall, checkController)
+					env = apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
 				} else {
-					env = newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+					env = apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 				}
 				if tc.action != nil {
 					cmd.fault(*tc.action)(env.Proxies[0])
@@ -95,19 +96,19 @@ func TestExitCodeMatrix(t *testing.T) {
 				}
 				for _, format := range cmd.formats {
 					fargs := append(append([]string{}, args...), "-o", format)
-					var r result
+					var r apptest.Result
 					if cmd.check {
-						r = runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), fargs...)
+						r = apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), fargs...)
 					} else {
 						r = runCmd(t, env, fargs...)
 					}
-					if r.code != want {
-						t.Errorf("%s: exit %d, want %d; stderr %q", format, r.code, want, r.stderr)
+					if r.Code != want {
+						t.Errorf("%s: exit %d, want %d; stderr %q", format, r.Code, want, r.Stderr)
 					}
-					if !report && r.stdout != "" {
-						t.Errorf("%s: stdout = %q, want empty", format, r.stdout)
+					if !report && r.Stdout != "" {
+						t.Errorf("%s: stdout = %q, want empty", format, r.Stdout)
 					}
-					if report && r.stdout == "" {
+					if report && r.Stdout == "" {
 						t.Errorf("%s: stdout is empty, want the output", format)
 					}
 				}

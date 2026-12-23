@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 
+	ib "github.com/DuncanDoyle/kgwctl/internal/bundle"
 	"github.com/DuncanDoyle/kgwctl/internal/proxydump"
 	pb "github.com/DuncanDoyle/kgwctl/pkg/bundle"
 )
@@ -225,17 +226,27 @@ func collectKind(ctx context.Context, env pb.Env, s pb.Sink, k kind) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		items, err := list(ctx, env, k.gvr, ns)
+		l := beginList(s, listSpec(k, ns, keepFilter(env)))
+		items, last, err := list(ctx, env, l.run, k.gvr, ns, pageSize)
 		if err != nil {
 			p := base
 			if ns != "" {
 				p = append(slices.Clone(base), ns)
 			}
-			s.Error(p, pb.Source{Namespace: ns, Operation: pb.OpList}, err)
+			l.sink(0).Error(p, pb.Source{Namespace: ns, Operation: pb.OpList}, err)
 			continue
 		}
-		for i := range items {
-			if err := writeResource(ctx, env, s, k, base, &items[i]); err != nil {
+		ex := exclusions{}
+		kept, reasons := keepObjects(env, k, items, ex)
+		// The members are fixed before the first write, so a write lost to the seal shows.
+		l.run.Done(last, len(kept), ex.list())
+		for _, r := range reasons {
+			if err := sealed(s.Exclude(k.gk(), r)); err != nil {
+				return err
+			}
+		}
+		for _, u := range kept {
+			if err := writeResource(ctx, l.sink(1), k, base, u); err != nil {
 				return err
 			}
 		}
@@ -243,14 +254,29 @@ func collectKind(ctx context.Context, env pb.Env, s pb.Sink, k kind) error {
 	return nil
 }
 
-// writeResource writes u unless Env.Keep leaves it out, which is counted.
-func writeResource(ctx context.Context, env pb.Env, s pb.Sink, k kind, base pb.Path, u *unstructured.Unstructured) error {
-	u.SetGroupVersionKind(k.gvr.GroupVersion().WithKind(k.kind))
-	if env.Keep != nil {
-		if r := env.Keep(u); r != pb.ExcludeNone {
-			return sealed(s.Exclude(k.gk(), r))
+// keepObjects sets k's group, version and kind on each listed object and
+// applies Env.Keep. It returns the objects to write and the reason of each
+// left-out one, counted per namespace in ex.
+func keepObjects(env pb.Env, k kind, items []unstructured.Unstructured, ex exclusions) ([]*unstructured.Unstructured, []pb.ExcludeReason) {
+	var kept []*unstructured.Unstructured
+	var reasons []pb.ExcludeReason
+	for i := range items {
+		u := &items[i]
+		u.SetGroupVersionKind(k.gvr.GroupVersion().WithKind(k.kind))
+		if env.Keep != nil {
+			if r := env.Keep(u); r != pb.ExcludeNone {
+				reasons = append(reasons, r)
+				ex.add(u.GetNamespace(), string(r))
+				continue
+			}
 		}
+		kept = append(kept, u)
 	}
+	return kept, reasons
+}
+
+// writeResource writes u, which keepObjects kept.
+func writeResource(ctx context.Context, s pb.Sink, k kind, base pb.Path, u *unstructured.Unstructured) error {
 	ns := pb.Cluster
 	if k.namespaced {
 		ns = u.GetNamespace()
@@ -274,27 +300,42 @@ func sealed(err error) error {
 }
 
 // list returns every object of gvr in ns ("" for all namespaces or a
-// cluster-scoped kind), page by page, each request bounded by RequestTimeout.
-func list(ctx context.Context, env pb.Env, gvr schema.GroupVersionResource, ns string) ([]unstructured.Unstructured, error) {
+// cluster-scoped kind), as listPages reads them.
+func list(ctx context.Context, env pb.Env, run *ib.ListRun, gvr schema.GroupVersionResource, ns string, limit int64) ([]unstructured.Unstructured, *ib.Page, error) {
+	var out []unstructured.Unstructured
+	last, err := listPages(ctx, env, run, gvr, ns, limit, func(items []unstructured.Unstructured) { out = append(out, items...) })
+	if err != nil {
+		return nil, nil, err
+	}
+	return out, last, nil
+}
+
+// listPages hands each page of gvr in ns to each, each request bounded by
+// RequestTimeout. run checks every page and accounts all but the last, which
+// listPages returns for the caller's Done once the members are known.
+func listPages(ctx context.Context, env pb.Env, run *ib.ListRun, gvr schema.GroupVersionResource, ns string, limit int64,
+	each func([]unstructured.Unstructured)) (*ib.Page, error) {
 	var ri dynamic.ResourceInterface = env.Dynamic.Resource(gvr)
 	if ns != "" {
 		ri = env.Dynamic.Resource(gvr).Namespace(ns)
 	}
-	var out []unstructured.Unstructured
-	opts := metav1.ListOptions{Limit: pageSize}
+	opts := metav1.ListOptions{Limit: limit}
 	for {
-		l, err := func() (*unstructured.UnstructuredList, error) {
+		l, page, err := func() (*unstructured.UnstructuredList, *ib.Page, error) {
 			rctx, cancel := requestContext(ctx, env.RequestTimeout)
 			defer cancel()
-			return ri.List(rctx, opts)
+			rctx, page := run.Send(rctx)
+			l, err := ri.List(rctx, opts)
+			return l, page, run.Check(page, l, err)
 		}()
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, l.Items...)
+		each(l.Items)
 		if l.GetContinue() == "" {
-			return out, nil
+			return page, nil
 		}
+		run.Page(page)
 		opts.Continue = l.GetContinue()
 	}
 }

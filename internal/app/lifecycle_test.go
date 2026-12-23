@@ -16,10 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/snellius/pkg/install"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
+	"github.com/DuncanDoyle/snellius/pkg/install"
+
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
 
@@ -70,7 +72,7 @@ func TestCancelOnEveryExit(t *testing.T) {
 			if tc.classic {
 				testenv.ClassicWatch(t)
 			}
-			env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+			env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 			if tc.rule != nil {
 				env.Proxies[0].Rule(*tc.rule, tc.action)
 			}
@@ -78,14 +80,14 @@ func TestCancelOnEveryExit(t *testing.T) {
 				tc.setup(t, env.Proxies[0])
 			}
 			r := runCmd(t, env, append([]string{"version"}, tc.args...)...)
-			if r.code != tc.wantCode {
-				t.Fatalf("exit %d, want %d; stderr: %s", r.code, tc.wantCode, r.stderr)
+			if r.Code != tc.wantCode {
+				t.Fatalf("exit %d, want %d; stderr: %s", r.Code, tc.wantCode, r.Stderr)
 			}
-			if tc.warn != "" && !strings.Contains(r.stderr, tc.warn) {
-				t.Fatalf("stderr = %q, want it to contain %q", r.stderr, tc.warn)
+			if tc.warn != "" && !strings.Contains(r.Stderr, tc.warn) {
+				t.Fatalf("stderr = %q, want it to contain %q", r.Stderr, tc.warn)
 			}
-			if tc.bounded && r.took > 2*time.Second {
-				t.Errorf("returned after %v, want within 2s of start", r.took)
+			if tc.bounded && r.Took > 2*time.Second {
+				t.Errorf("returned after %v, want within 2s of start", r.Took)
 			}
 			if tc.noWatches {
 				if n := env.Proxies[0].WatchesSeen(); n != 0 {
@@ -123,14 +125,14 @@ func failControllerPodWatch(t *testing.T, p *testenv.Proxy) {
 // within 1s of the 1s deadline. Discovery is held, so version fails; a held
 // core input only warns (see TestCancelOnEveryExit).
 func TestReturnAtDeadline(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	hits := env.Proxies[0].Rule(testenv.Match{Kind: testenv.KindDiscovery, Resource: "*"}, testenv.Action{Delay: time.Hour})
 	r := runCmd(t, env, "version", "--request-timeout", "1s")
-	if r.code != 1 {
-		t.Errorf("exit %d, want 1; stderr: %s", r.code, r.stderr)
+	if r.Code != 1 {
+		t.Errorf("exit %d, want 1; stderr: %s", r.Code, r.Stderr)
 	}
-	if r.took > 2*time.Second {
-		t.Errorf("returned after %v, want within 2s of start", r.took)
+	if r.Took > 2*time.Second {
+		t.Errorf("returned after %v, want within 2s of start", r.Took)
 	}
 	if hits.N() == 0 {
 		t.Error("the delayed request was never made")
@@ -151,11 +153,11 @@ func settledConns(p *testenv.Proxy) int {
 }
 
 func TestNoAccumulation(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{healthyFixture}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.HealthyFixture}})
 	first, firstConns := 0, 0
 	for i := range 20 {
-		if r := runCmd(t, env, "version"); r.code != 0 {
-			t.Fatalf("run %d: exit %d, stderr: %s", i, r.code, r.stderr)
+		if r := runCmd(t, env, "version"); r.Code != 0 {
+			t.Fatalf("run %d: exit %d, stderr: %s", i, r.Code, r.Stderr)
 		}
 		if i == 0 {
 			first = runtime.NumGoroutine()
@@ -241,7 +243,7 @@ func TestNoDirectServerImports(t *testing.T) {
 // TestExecPluginHangsPastDeadline: client-go runs exec credential plugins with
 // no context, so the command must stop waiting for one at its deadline.
 func TestExecPluginHangsPastDeadline(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
 	script := filepath.Join(dir, "hang.sh")
@@ -281,40 +283,40 @@ func TestExecPluginHangsPastDeadline(t *testing.T) {
 	}
 	for _, args := range [][]string{{"version"}, {"get", "gw", "-A"}} {
 		r := runCmd(t, &execEnv, append(args, "--request-timeout", "1s")...)
-		if r.code != 1 || r.stdout != "" {
-			t.Errorf("%v: exit %d, stdout %q; want 1 and empty", args, r.code, r.stdout)
+		if r.Code != 1 || r.Stdout != "" {
+			t.Errorf("%v: exit %d, stdout %q; want 1 and empty", args, r.Code, r.Stdout)
 		}
-		if r.stderr != "Error: timed out during discovery\n" {
-			t.Errorf("%v: stderr = %q, want the discovery timeout", args, r.stderr)
+		if r.Stderr != "Error: timed out during discovery\n" {
+			t.Errorf("%v: stderr = %q, want the discovery timeout", args, r.Stderr)
 		}
-		if r.took > 2*time.Second {
-			t.Errorf("%v: returned after %v, want within 2s of start", args, r.took)
+		if r.Took > 2*time.Second {
+			t.Errorf("%v: returned after %v, want within 2s of start", args, r.Took)
 		}
 	}
 	// proxy dump and routes are exit 2: they could not read the dump (phase 3 design §3.3).
 	for _, sub := range []string{"dump", "routes"} {
 		r := runCmd(t, &execEnv, "proxy", sub, "http", "-n", "kgateway-system", "--request-timeout", "1s")
-		if r.code != 2 || r.stdout != "" {
-			t.Errorf("proxy %s: exit %d, stdout %q; want 2 and empty", sub, r.code, r.stdout)
+		if r.Code != 2 || r.Stdout != "" {
+			t.Errorf("proxy %s: exit %d, stdout %q; want 2 and empty", sub, r.Code, r.Stdout)
 		}
-		if !strings.Contains(r.stderr, "--request-timeout 1s") {
-			t.Errorf("proxy %s: stderr = %q, want the deadline named", sub, r.stderr)
+		if !strings.Contains(r.Stderr, "--request-timeout 1s") {
+			t.Errorf("proxy %s: stderr = %q, want the deadline named", sub, r.Stderr)
 		}
-		if r.took > 2*time.Second {
-			t.Errorf("proxy %s: returned after %v, want within 2s of start", sub, r.took)
+		if r.Took > 2*time.Second {
+			t.Errorf("proxy %s: returned after %v, want within 2s of start", sub, r.Took)
 		}
 	}
 	// check is exit 2: it could not check (design §3.4).
 	for _, args := range [][]string{{"check"}, {"check", "--live", "--timeout", "1m"}} {
 		r := runCmd(t, &execEnv, append(args, "--request-timeout", "1s")...)
-		if r.code != 2 || r.stdout != "" {
-			t.Errorf("%v: exit %d, stdout %q; want 2 and empty", args, r.code, r.stdout)
+		if r.Code != 2 || r.Stdout != "" {
+			t.Errorf("%v: exit %d, stdout %q; want 2 and empty", args, r.Code, r.Stdout)
 		}
-		if !strings.Contains(r.stderr, "discovery did not finish") {
-			t.Errorf("%v: stderr = %q, want the discovery timeout", args, r.stderr)
+		if !strings.Contains(r.Stderr, "discovery did not finish") {
+			t.Errorf("%v: stderr = %q, want the discovery timeout", args, r.Stderr)
 		}
-		if r.took > 2*time.Second {
-			t.Errorf("%v: returned after %v, want within 2s of start", args, r.took)
+		if r.Took > 2*time.Second {
+			t.Errorf("%v: returned after %v, want within 2s of start", args, r.Took)
 		}
 	}
 }

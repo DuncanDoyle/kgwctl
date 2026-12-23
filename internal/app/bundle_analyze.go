@@ -23,8 +23,9 @@ var clusterFlags = []string{flagKubeconfig, flagContext, flagNamespace, flagAllN
 	flagInstall, flagAllControllers}
 
 // newBundleAnalyzeCmd builds bundle analyze (phase 4c design §3, §6). It reads
-// the archive offline: no kubeconfig and no Kubernetes API request.
-func newBundleAnalyzeCmd() *cobra.Command {
+// the archive offline: no kubeconfig and no Kubernetes API request. The
+// offline recompute uses Snellius's stock registry, never the build's (§15.2a).
+func newBundleAnalyzeCmd(hooks bundleTestHooks) *cobra.Command {
 	var output, maxSize string
 	cmd := &cobra.Command{
 		Use:   "analyze <archive>|-",
@@ -64,7 +65,10 @@ func newBundleAnalyzeCmd() *cobra.Command {
 				// R2 and R3: no envelope, the reason on stderr.
 				return &ExitError{Code: 2, Err: readError(err)}
 			}
-			a := bundleview.New(b)
+			a := bundleview.New(b, bundleview.WithContext(cmd.Context()), bundleview.WithRunner(hooks.OfflineRun))
+			if hooks.Analyzed != nil {
+				hooks.Analyzed(a)
+			}
 			if err := writeAnalysis(cmd.OutOrStdout(), output, a); err != nil {
 				return &ExitError{Code: 2, Err: err}
 			}

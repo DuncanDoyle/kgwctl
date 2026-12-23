@@ -97,6 +97,7 @@ func (c metricsCollector) capture(ctx context.Context, env pb.Env, s pb.Sink, r 
 	}
 	rctx, cancel := requestContext(ctx, env.RequestTimeout)
 	defer cancel()
+	rctx, get := beginGet(rctx, s)
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: r.Namespace, Name: r.Pod, UID: r.UID}}
 	body, err := c.s.Scrape(rctx, pod, port)
 	if err != nil {
@@ -107,10 +108,10 @@ func (c metricsCollector) capture(ctx context.Context, env pb.Env, s pb.Sink, r 
 		if ctx.Err() != nil && !errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("%s: %w", pb.OpMetrics, context.DeadlineExceeded)
 		}
-		s.Error(p, src, err)
+		get.errSink().Error(p, src, err)
 		return nil
 	}
 	defer body.Close()
-	// ctx, not rctx: the Sink bounds its re-read itself.
-	return sealed(s.Prometheus(ctx, p, body, src))
+	// ctx, not rctx: the Sink bounds its re-read itself. The window ends at the body's last byte.
+	return sealed(get.streamSink().Prometheus(ctx, p, body, src))
 }

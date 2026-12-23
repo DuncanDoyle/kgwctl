@@ -55,7 +55,7 @@ A support engineer's first command on a cluster they troubleshoot: what is wrong
 One command that collects what support asks for, so nobody hand-collects it (D-010).
 - Gateway API and kgateway resources, workloads, install metadata, controller and proxy logs (including previous containers), controller metrics, and per-replica proxy config dumps, stats and metrics; `version` and `check` output.
 - One `tar.gz`, cluster-wide by default; namespace, install and time-window filters.
-- No API request for Secrets or ConfigMaps, enforced on every client, so no Helm values. No controller admin snapshots: `/snapshots/xds` holds private keys, `/snapshots/krt` can return raw ConfigMaps (D-025).
+- No API request for Secrets or ConfigMaps, enforced on every client, so no Helm values. kgwctl does not read controller admin paths (D-025).
 - Mandatory redaction in the archive writer, tested on the extracted archive (D-026).
 - Bundle collectors are an extension point for downstream builds (D-009).
 - Prior art: `agctl bug-report` ([agentgateway#3991](https://github.com/agentgateway/agentgateway/pull/3991)). Borrow kind discovery by CRD category (`kgateway`), partial results with an `errors.txt` under a global `--timeout`, and previous-container logs only after a restart (D-019).
@@ -76,7 +76,7 @@ One command that collects what support asks for, so nobody hand-collects it (D-0
 - Close: tag `v0.1.0`, the first release.
 
 ### Phase 4c — Bundle analysis
-**Status:** In progress — 4c.1 and 4c.2 done (kgwbundle `v0.2.0`, 2026-12-01); 4c.3 `bundle analyze` next
+**Status:** In progress — 4c.1–4c.5 done; `bundle analyze` released in `v0.2.0` (2026-12-02); the offline recompute and writer fields ship in `v0.3.0`, after the phase review and the xdsview `v0.10.0` tag
 **Docs:** `docs/phases/phase-4c/`
 **Waits on:** none to start; where the bundle-to-snapshot reader lives is agreed with Snellius in the design (E16, snellius#74)
 

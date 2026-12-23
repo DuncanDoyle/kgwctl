@@ -99,6 +99,7 @@ var leftOut = map[string]string{
 	"QueryParamMatch.Regex":                  "the same as kind regex",
 	"Snapshot.ListenersOnly":                 "proxy parses in full, so it is never set",
 	"Coverage.Listeners":                     "sections[] marks the used listener section parsed, earlier ones ignored",
+	"Coverage.SkippedListenersUnknown":       "the section-skipped warning in warnings[] names the lost list",
 }
 
 // TestPayloadCoversModel fails when an xdsview model field is neither mapped

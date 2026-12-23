@@ -1,0 +1,100 @@
+BUNDLE
+  Format:                1
+  Written by:            kgwctl v0.1.0 (commit a1b2c3d)
+  Captured:              2026-01-02 03:04:05 to 2026-01-02 03:04:05 UTC
+  Namespace:             all namespaces
+  Controllers:           the selected installs
+  Endpoints:             captured
+  Installs:              kgw-a/kgateway (flag, discovery selectors)
+  Workload namespaces:   kgw-a, team-a
+  Outside the -n bound:  none
+
+COVERAGE: incomplete, 2 gaps
+  Gaps:
+    records                           status not ok (1)
+    replica team-a/web-6f7c9d8b4-ax0  no record
+  Items not used as evidence: 1
+    proxies/team-a/web-6f7c9d8b4-ax0  failed  proxy Pod has no gateway.kgateway.dev/gateway-full-name annotation: identity unverified, not captured
+  Collectors:
+    resources           ok
+    workloads           ok
+    install             ok
+    version             ok
+    api                 ok
+    check               ok
+    logs                ok
+    controller-metrics  ok
+    proxy-metrics       ok
+    proxy-admin         ok
+  Manifest cuts:          none
+  Member limit:           200000, 0 refused
+  Proxy inventory:        ok, 1 proxy replica
+  Finalization:           complete
+  Format metadata:        manifest.json ok, errors.txt ok, redactions.json ok, run.log ok
+  Exclusions (not gaps):  gateway.kgateway.dev/TrafficPolicy ownership 1, gateway.networking.k8s.io/Gateway ownership 1, gateway.networking.k8s.io/HTTPRoute ownership 1, gateway.networking.k8s.io/HTTPRoute scope 2
+  Lists not proven (not gaps): 18
+    l1   gateway.kgateway.dev/v1alpha1/backends                        all-namespaces  complete  empty list cannot prove emptiness
+    l2   gateway.kgateway.dev/v1alpha1/backendconfigpolicies           all-namespaces  complete  empty list cannot prove emptiness
+    l3   gateway.kgateway.dev/v1alpha1/directresponses                 all-namespaces  complete  empty list cannot prove emptiness
+    l4   gateway.kgateway.dev/v1alpha1/gatewayextensions               all-namespaces  complete  empty list cannot prove emptiness
+    l5   gateway.kgateway.dev/v1alpha1/gatewayparameters               all-namespaces  complete  empty list cannot prove emptiness
+    l6   gateway.kgateway.dev/v1alpha1/listenerpolicies                all-namespaces  complete  empty list cannot prove emptiness
+    l7   gateway.kgateway.dev/v1alpha1/trafficpolicies                 all-namespaces  filtered  empty list cannot prove emptiness
+    l8   gateway.networking.k8s.io/v1/backendtlspolicies               all-namespaces  complete  empty list cannot prove emptiness
+    l9   gateway.networking.k8s.io/v1/grpcroutes                       all-namespaces  complete  empty list cannot prove emptiness
+    l13  gateway.networking.k8s.io/v1/listenersets                     all-namespaces  complete  empty list cannot prove emptiness
+    l14  gateway.networking.k8s.io/v1/referencegrants                  all-namespaces  complete  empty list cannot prove emptiness
+    l15  gateway.networking.k8s.io/v1/tcproutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l16  gateway.networking.k8s.io/v1/tlsroutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l17  gateway.networking.k8s.io/v1/udproutes                        all-namespaces  complete  empty list cannot prove emptiness
+    l18  gateway.networking.x-k8s.io/v1alpha1/xbackends                all-namespaces  complete  empty list cannot prove emptiness
+    l19  gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies  all-namespaces  complete  empty list cannot prove emptiness
+    l20  gateway.networking.x-k8s.io/v1alpha1/xlistenersets            all-namespaces  complete  empty list cannot prove emptiness
+    l21  gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies       all-namespaces  complete  empty list cannot prove emptiness
+  Unknown facts (not gaps): none
+
+FINDINGS RECORDED AT CAPTURE
+  Check report: checked 2026-12-12 12:06:22 UTC · kgwctl v0.1.0 · Snellius v0.10.0 · schema kgwctl.kgateway.dev/v1alpha2
+  0 errors, 2 warnings, 3 info
+  Install kgw-a/kgateway · state: unknown
+    warning  KGWUI-004  HTTPRoute team-c/stray       Namespace not watched by the controller
+    warning  KGWUI-004  HTTPRoute team-c/stray-bare  Namespace not watched by the controller
+    info     KGWUI-003  Gateway team-a/web           Being processed by the controller
+    info     KGWUI-003  HTTPRoute team-a/web         Being processed by the controller
+    info     KGWUI-003  GatewayClass kgateway        Being processed by the controller
+
+PROXIES (1)
+  team-a/web-6f7c9d8b4-ax0  uid 3fce2aea-82f8-461b-9a98-c027f62b028e
+    Config dump: not usable (no record)
+    Routes: unknown (route joins are not decided from a bundle: redaction can make different names match) · Convergence: unknown
+
+FINDINGS RECOMPUTED OFFLINE
+  Snellius SNELLIUS · now 2026-01-02 03:04:05 UTC · convergence unknown
+  Install kgw-a.kgateway · state: unknown
+    Evaluated branches:
+      controller pods/not-ready  decided
+      stuck rollouts/controller  decided
+    No recomputed findings.
+    Other branches: 30 could not check
+  Selection: 1 selected, 1 decided, shortfall 0
+    kgw-a/kgateway (flag, found kgw-a.kgateway)
+  Snellius notes (not gaps): 12
+    not evaluated yet (4)
+    failed: proxy Pod has no gateway.kgateway.dev/gateway-full-name annotation: identity unverified, not captured (1)
+    usable, no annotation clipped; completeness not evaluated in this release (1)
+    not-collected: completeness not evaluated in this release (4)
+    filtered: Events before the capture window left out (2)
+  Adapter rejections: none
+
+DIFFERENCES (5)
+  undecided-offline  KGWUI-004  HTTPRoute team-c/stray       recorded warning  recomputed none  compare absent
+  undecided-offline  KGWUI-004  HTTPRoute team-c/stray-bare  recorded warning  recomputed none  compare absent
+  undecided-offline  KGWUI-003  Gateway team-a/web           recorded info     recomputed none  compare absent
+  undecided-offline  KGWUI-003  HTTPRoute team-a/web         recorded info     recomputed none  compare absent
+  undecided-offline  KGWUI-003  GatewayClass kgateway        recorded info     recomputed none  compare absent
+
+NOT EVALUATED BY THIS VERSION
+  offline-branches-unsupported, logs, stats, metrics, proxy-admin (Envoy admin output outside the config dump's listeners section)
+  Shown in coverage when not ok; never decides a finding.
+
+2 recorded findings; coverage incomplete (2 gaps).

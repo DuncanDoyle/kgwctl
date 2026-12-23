@@ -192,18 +192,22 @@ func TestWriterUndeclaredType(t *testing.T) {
 	h := newHarness(t, mustLimits(t, 32<<20), redact.Options{}, "")
 	s := h.w.Sink("downstream")
 	// The sink offers the typed Sink methods plus the built-in JSON writer,
-	// whose JSONArtifact parameter code outside the module cannot name (D-029).
+	// whose JSONArtifact parameter code outside the module cannot name (D-029),
+	// and the Reads seam, whose List and Window take types it cannot name either.
 	got := reflect.TypeOf(s)
-	want := reflect.TypeOf((*JSONSink)(nil)).Elem()
-	if got.NumMethod() != want.NumMethod() {
+	want := reflect.TypeOf((*JSONSink)(nil)).Elem().NumMethod() + reflect.TypeOf((*Reads)(nil)).Elem().NumMethod()
+	if got.NumMethod() != want {
 		var names []string
 		for i := range got.NumMethod() {
 			names = append(names, got.Method(i).Name)
 		}
-		t.Fatalf("sink methods %v, want only the %d JSONSink methods", names, want.NumMethod())
+		t.Fatalf("sink methods %v, want only the %d JSONSink and Reads methods", names, want)
 	}
-	if m, _ := got.MethodByName("JSON"); m.Type.In(2) != reflect.TypeOf(JSONArtifact(0)) {
-		t.Fatalf("JSON takes %v, want a JSONArtifact", m.Type)
+	for name, typ := range map[string]reflect.Type{"JSON": reflect.TypeOf(JSONArtifact(0)), "List": reflect.TypeOf(ListSpec{}), "Window": reflect.TypeOf(ReadWindow{})} {
+		m, _ := got.MethodByName(name)
+		if !slices.Contains(slices.Collect(m.Type.Ins()), typ) {
+			t.Fatalf("%s takes %v, want a %v", name, m.Type, typ)
+		}
 	}
 	if _, ok := s.(io.Writer); ok {
 		t.Fatal("sink is an io.Writer")

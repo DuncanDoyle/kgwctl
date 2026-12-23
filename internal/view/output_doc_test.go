@@ -63,7 +63,7 @@ func TestOutputDocMatchesSchema(t *testing.T) {
 		ConditionBlock{}, ConditionRow{}, Relations{}, ParentSummary{}, ListenerRoutes{},
 		RouteLink{}, Condition{}, DelegationChild{}, Backend{}, DeclaredRefs{},
 		VersionView{}, BuildInfo{}, InstallVersion{}, ProxyVersion{}, CRDVersion{},
-		Check{}, InstallRef{}, InstallCheck{}, Counts{}, CheckGroup{}, CheckFinding{}, NextStep{}, Fix{},
+		Check{}, InstallRef{}, InstallCheck{}, Counts{}, CheckGroup{}, CheckFinding{}, Compare{}, NextStep{}, Fix{},
 		CheckStatus{}, Hold{}, Observation{}, ObservedFinding{}, SeverityAt{},
 		load.Input{}, objects.Ref{}, objects.ParentRef{}, objects.GroupKind{},
 	}

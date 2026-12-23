@@ -22,10 +22,12 @@ import (
 type sink struct {
 	w    *Writer
 	name string
+	// read is what this Sink's writes record: a list or a read window (Reads).
+	read read
 }
 
 func (s *sink) Object(ctx context.Context, p pb.Path, u *unstructured.Unstructured, src pb.Source) error {
-	c, err := s.w.begin(ctx, s.name, p, ContentObject, src, false)
+	c, err := s.w.begin(ctx, s.name, s.read, p, ContentObject, src, false)
 	if err != nil {
 		return err
 	}
@@ -124,7 +126,7 @@ func (s *sink) JSON(ctx context.Context, a JSONArtifact, p pb.Path, r io.Reader,
 		s.Error(p, src, errNoJSON)
 		return errNoJSON
 	}
-	c, err := s.w.begin(ctx, s.name, p, jw.content, src, false)
+	c, err := s.w.begin(ctx, s.name, s.read, p, jw.content, src, false)
 	if err != nil {
 		return err
 	}
@@ -137,7 +139,7 @@ func (s *sink) JSON(ctx context.Context, a JSONArtifact, p pb.Path, r io.Reader,
 }
 
 func (s *sink) Prometheus(ctx context.Context, p pb.Path, r io.Reader, src pb.Source) error {
-	c, err := s.w.begin(ctx, s.name, p, ContentPrometheus, src, false)
+	c, err := s.w.begin(ctx, s.name, s.read, p, ContentPrometheus, src, false)
 	if err != nil {
 		return err
 	}
@@ -147,7 +149,7 @@ func (s *sink) Prometheus(ctx context.Context, p pb.Path, r io.Reader, src pb.So
 // Text stages redacted lines as they are read; a log (.log) is capped at the
 // log cap, other text at the other cap.
 func (s *sink) Text(ctx context.Context, p pb.Path, r io.Reader, src pb.Source) error {
-	c, err := s.w.begin(ctx, s.name, p, ContentText, src, true)
+	c, err := s.w.begin(ctx, s.name, s.read, p, ContentText, src, true)
 	if err != nil {
 		return err
 	}
@@ -156,7 +158,7 @@ func (s *sink) Text(ctx context.Context, p pb.Path, r io.Reader, src pb.Source) 
 		limit = s.w.lim.Log
 	}
 	// The reader's error, if any, is recorded as a truncation; errStop is ours.
-	res, err := redact.Text(r, lineSink{s.w, c}, limit-markerReserve, s.w.ro)
+	res, err := redact.Text(s.w.timed(c, r), lineSink{s.w, c}, limit-markerReserve, s.w.ro)
 	if res.Reason == redact.ReasonReadError && errors.Is(err, context.DeadlineExceeded) {
 		res.Reason = ReasonTimeout // the item's request timeout cut the stream
 	}
@@ -196,7 +198,11 @@ func (s *sink) Error(p pb.Path, src pb.Source, err error) {
 	if s.w.sealed {
 		return
 	}
-	s.w.addRecord(s.name, Item{Path: path, CapturedAt: s.w.now(), Source: safeSource(src), Status: ItemStatus(err), Reason: text}, nil, nil)
+	// An error record names its list, so a failed LIST links to its outcome, or
+	// keeps a GET's read window; a stream's window has no end here, so it is dropped.
+	c := &call{collector: s.name, read: s.read}
+	s.w.addCallRecord(c, Item{Path: path, CapturedAt: s.w.now(), Source: safeSource(src), Status: ItemStatus(err), Reason: text,
+		Observed: c.observed()}, nil)
 }
 
 func (s *sink) Exclude(gk schema.GroupKind, reason pb.ExcludeReason) error {

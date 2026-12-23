@@ -29,6 +29,14 @@ var docTypes = map[string]reflect.Type{
 	"Window":           reflect.TypeFor[kgwbundle.Window](),
 	"Replica":          reflect.TypeFor[kgwbundle.Replica](),
 	"ReplicaContainer": reflect.TypeFor[kgwbundle.Container](),
+	"ListOutcome":      reflect.TypeFor[kgwbundle.ListOutcome](),
+	"ListExclusion":    reflect.TypeFor[kgwbundle.ListExclusion](),
+	"Observed":         reflect.TypeFor[kgwbundle.Observed](),
+	"Detection":        reflect.TypeFor[kgwbundle.Detection](),
+	"WatchSelector":    reflect.TypeFor[kgwbundle.WatchSelector](),
+	"FoundInstall":     reflect.TypeFor[kgwbundle.FoundInstall](),
+	"FoundPod":         reflect.TypeFor[kgwbundle.FoundPod](),
+	"PodRef":           reflect.TypeFor[kgwbundle.PodRef](),
 }
 
 func jsonFields(t reflect.Type) []string {
@@ -90,11 +98,18 @@ func TestBundleManifestDocMatchesSchema(t *testing.T) {
 		{"ManifestItem", "status", []string{"ok", "skipped", "denied", "disabled", "failed", "timeout", "dropped"}},
 		{"Exclusion", "reason", reasonValues()},
 		{"ItemSource", "identity", identityValues()},
+		{"ListOutcome", "status", []string{"complete", "filtered", "incomplete", "denied", "failed", "not-attempted"}},
+		{"ListOutcome", "reason", []string{"dropped", "late", "in-flight", "no-body", "undecodable", "error-after-page"}},
+		{"Detection", "status", []string{string(kgwbundle.DetectionComplete), string(kgwbundle.DetectionIncomplete)}},
+		{"Detection", "reason", []string{kgwbundle.DetectionDenied, kgwbundle.DetectionFailed, kgwbundle.DetectionLoading}},
+		{"FoundInstall", "scopeSource", []string{kgwbundle.ScopeFromPod, kgwbundle.ScopeFromTemplate, kgwbundle.ScopeAssumed, kgwbundle.ScopeFromProvider}},
 	}
 	for _, e := range enums {
 		row := regexp.MustCompile("(?m)^\\| `" + e.field + "` \\|.*$").FindString(subs[e.sub])
+		// The values are the code spans after the field's own cell.
+		row = strings.TrimPrefix(row, "| `"+e.field+"` |")
 		var got []string
-		for _, m := range regexp.MustCompile("`([a-z-]+)`").FindAllStringSubmatch(row, -1)[1:] {
+		for _, m := range regexp.MustCompile("`([a-z-]+)`").FindAllStringSubmatch(row, -1) {
 			got = append(got, m[1])
 		}
 		sort.Strings(got)

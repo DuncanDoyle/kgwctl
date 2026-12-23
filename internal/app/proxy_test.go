@@ -36,6 +36,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
 
@@ -69,17 +70,17 @@ func (d fakeDialer) Dial(context.Context, types.NamespacedName, int) (io.ReadWri
 }
 
 // runProxy runs the root command with h's dialer against kubeconfig.
-func runProxy(t *testing.T, kubeconfig string, h app.ProxyTestHooks, args ...string) result {
+func runProxy(t *testing.T, kubeconfig string, h app.ProxyTestHooks, args ...string) apptest.Result {
 	t.Helper()
 	var out, errb bytes.Buffer
-	root := app.NewRootWithProxyHooks(app.Config{Build: testBuild, Out: &out, Err: &errb, Now: testNow}, h)
+	root := app.NewRootWithProxyHooks(app.Config{Build: apptest.TestBuild, Out: &out, Err: &errb, Now: apptest.TestNow}, h)
 	start := time.Now()
-	code := run(root, append([]string{"--kubeconfig", kubeconfig}, args...)...)
-	return result{code: code, stdout: out.String(), stderr: errb.String(), took: time.Since(start)}
+	code := apptest.Run(root, append([]string{"--kubeconfig", kubeconfig}, args...)...)
+	return apptest.Result{Code: code, Stdout: out.String(), Stderr: errb.String(), Took: time.Since(start)}
 }
 
 func TestProxyDumpStreams(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 	// 3 MiB of arbitrary bytes: streamed unchanged, with no size cap.
 	body := make([]byte, 3<<20)
 	for i := range body {
@@ -91,11 +92,11 @@ func TestProxyDumpStreams(t *testing.T) {
 		_, _ = w.Write(body)
 	})
 	r := runProxy(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, dumpArgs...)
-	if r.code != 0 || r.stderr != "" {
-		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.code, r.stderr)
+	if r.Code != 0 || r.Stderr != "" {
+		t.Fatalf("exit %d, stderr %q; want 0 and empty", r.Code, r.Stderr)
 	}
-	if !bytes.Equal([]byte(r.stdout), body) {
-		t.Fatalf("stdout differs from the dump (%d bytes, want %d)", len(r.stdout), len(body))
+	if !bytes.Equal([]byte(r.Stdout), body) {
+		t.Fatalf("stdout differs from the dump (%d bytes, want %d)", len(r.Stdout), len(body))
 	}
 	if len(paths) != 1 {
 		t.Fatalf("got %d requests, want 1", len(paths))
@@ -106,24 +107,24 @@ func TestProxyDumpStreams(t *testing.T) {
 }
 
 func TestProxyDumpWriteError(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 	d := newFakeDialer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) })
 	var errb bytes.Buffer
-	root := app.NewRootWithProxyHooks(app.Config{Build: testBuild, Out: failWriter{}, Err: &errb, Now: testNow}, app.ProxyTestHooks{Dialer: d})
-	code := run(root, append([]string{"--kubeconfig", env.Kubeconfig}, dumpArgs...)...)
+	root := app.NewRootWithProxyHooks(app.Config{Build: apptest.TestBuild, Out: failWriter{}, Err: &errb, Now: apptest.TestNow}, app.ProxyTestHooks{Dialer: d})
+	code := apptest.Run(root, append([]string{"--kubeconfig", env.Kubeconfig}, dumpArgs...)...)
 	if code != 2 || !strings.Contains(errb.String(), "write config dump") {
 		t.Fatalf("exit %d, stderr %q; want 2 and a write error", code, errb.String())
 	}
 }
 
 func TestProxyDumpNoGatewayArg(t *testing.T) {
-	env := newEnv(t, testenv.Options{})
+	env := apptest.NewEnv(t, testenv.Options{})
 	r := runProxy(t, env.Kubeconfig, app.ProxyTestHooks{}, "proxy", "dump")
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty", r.code, r.stdout)
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty", r.Code, r.Stdout)
 	}
-	if !strings.Contains(r.stderr, "Gateway") || !strings.Contains(r.stderr, "Usage:") {
-		t.Fatalf("stderr = %q, want a usage error naming the Gateway", r.stderr)
+	if !strings.Contains(r.Stderr, "Gateway") || !strings.Contains(r.Stderr, "Usage:") {
+		t.Fatalf("stderr = %q, want a usage error naming the Gateway", r.Stderr)
 	}
 }
 
@@ -133,8 +134,8 @@ func TestProxyUsage(t *testing.T) {
 	// No cluster is reached: parsing fails before the kubeconfig is read.
 	const kc = "unused-kubeconfig"
 	bare := runProxy(t, kc, app.ProxyTestHooks{}, "proxy")
-	if bare.code != 0 || !strings.Contains(bare.stdout, "dump") || !strings.Contains(bare.stdout, "routes") || bare.stderr != "" {
-		t.Errorf("proxy: exit %d, stdout %q, stderr %q; want 0 and help naming dump and routes", bare.code, bare.stdout, bare.stderr)
+	if bare.Code != 0 || !strings.Contains(bare.Stdout, "dump") || !strings.Contains(bare.Stdout, "routes") || bare.Stderr != "" {
+		t.Errorf("proxy: exit %d, stdout %q, stderr %q; want 0 and help naming dump and routes", bare.Code, bare.Stdout, bare.Stderr)
 	}
 	for _, tc := range []struct {
 		name string
@@ -147,34 +148,34 @@ func TestProxyUsage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := runProxy(t, kc, app.ProxyTestHooks{}, tc.args...)
-			if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, tc.want) {
-				t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and %q", r.code, r.stdout, r.stderr, tc.want)
+			if r.Code != 2 || r.Stdout != "" || !strings.Contains(r.Stderr, tc.want) {
+				t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and %q", r.Code, r.Stdout, r.Stderr, tc.want)
 			}
 		})
 	}
 }
 
 func TestProxyDumpNoReplica(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{idleGateway}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{idleGateway}})
 	r := runProxy(t, env.Kubeconfig, app.ProxyTestHooks{}, "proxy", "dump", "idle", "-n", "kgateway-system")
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty", r.code, r.stdout)
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty", r.Code, r.Stdout)
 	}
-	if !strings.Contains(r.stderr, "kgateway-system/idle") || !strings.Contains(r.stderr, "--pod") {
-		t.Fatalf("stderr = %q, want the Gateway and --pod", r.stderr)
+	if !strings.Contains(r.Stderr, "kgateway-system/idle") || !strings.Contains(r.Stderr, "--pod") {
+		t.Fatalf("stderr = %q, want the Gateway and --pod", r.Stderr)
 	}
 }
 
 func TestProxyDumpPortForwardForbidden(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 	env.Proxies[0].Rule(testenv.Match{Resource: "pods", Subresource: "portforward"}, testenv.Action{Status: http.StatusForbidden})
 	r := runProxy(t, env.Kubeconfig, app.ProxyTestHooks{}, dumpArgs...)
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 	for _, want := range []string{"create pods/portforward", "docs/rbac.yaml"} {
-		if !strings.Contains(r.stderr, want) {
-			t.Errorf("stderr = %q, want %q", r.stderr, want)
+		if !strings.Contains(r.Stderr, want) {
+			t.Errorf("stderr = %q, want %q", r.Stderr, want)
 		}
 	}
 }
@@ -182,36 +183,36 @@ func TestProxyDumpPortForwardForbidden(t *testing.T) {
 // TestProxyDumpForbiddenHint: a refused upgrade prints the RBAC hint, and the
 // denial's body reaches no output.
 func TestProxyDumpForbiddenHint(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 	hits := env.Proxies[0].Rule(testenv.Match{Resource: "pods", Subresource: "portforward"}, testenv.Action{Status: http.StatusForbidden})
 	r := runProxy(t, env.Kubeconfig, app.ProxyTestHooks{}, dumpArgs...)
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
 	if hits.N() == 0 {
 		t.Fatal("no port-forward request reached the denial rule")
 	}
 	const hint = "needs create pods/portforward in namespace kgateway-system: see the kgwctl-proxy-portforward Role in docs/rbac.yaml"
-	if !strings.Contains(r.stderr, "\nport-forward to Pod kgateway-system/") || !strings.Contains(r.stderr, hint) {
-		t.Errorf("stderr = %q, want the RBAC hint", r.stderr)
+	if !strings.Contains(r.Stderr, "\nport-forward to Pod kgateway-system/") || !strings.Contains(r.Stderr, hint) {
+		t.Errorf("stderr = %q, want the RBAC hint", r.Stderr)
 	}
-	if strings.Contains(r.stderr, "injected by testenv") {
-		t.Errorf("stderr = %q, carries the denial's body", r.stderr)
+	if strings.Contains(r.Stderr, "injected by testenv") {
+		t.Errorf("stderr = %q, carries the denial's body", r.Stderr)
 	}
 }
 
 func TestProxyDumpDeadline(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 	d := newFakeDialer(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 	r := runProxy(t, env.Kubeconfig, app.ProxyTestHooks{Dialer: d}, append(dumpArgs, "--request-timeout", "300ms")...)
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
-	if !strings.Contains(r.stderr, "--request-timeout") {
-		t.Errorf("stderr = %q, want the deadline named", r.stderr)
+	if !strings.Contains(r.Stderr, "--request-timeout") {
+		t.Errorf("stderr = %q, want the deadline named", r.Stderr)
 	}
-	if r.took > 3*time.Second {
-		t.Fatalf("returned after %v, want within 3s", r.took)
+	if r.Took > 3*time.Second {
+		t.Fatalf("returned after %v, want within 3s", r.Took)
 	}
 }
 
@@ -237,14 +238,14 @@ func requireUpgradeAbandoned(t *testing.T, hits *testenv.RuleHits) {
 }
 
 func TestProxyDumpUpgradeHangs(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 	hits := holdPortForward(t, env)
 	r := runProxy(t, env.Kubeconfig, app.ProxyTestHooks{}, append(dumpArgs, "--request-timeout", "2s")...)
-	if r.code != 2 || r.stdout != "" {
-		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+	if r.Code != 2 || r.Stdout != "" {
+		t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 	}
-	if r.took > 5*time.Second {
-		t.Fatalf("returned after %v, want within 5s", r.took)
+	if r.Took > 5*time.Second {
+		t.Fatalf("returned after %v, want within 5s", r.Took)
 	}
 	requireUpgradeAbandoned(t, hits)
 }
@@ -258,17 +259,17 @@ func TestProxyDumpUpgradeHangsViaProxy(t *testing.T) {
 		{name: "socks5", start: startSOCKS5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+			env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 			hits := holdPortForward(t, env)
 			tp := tc.start(t)
 			kc := withProxyURL(t, env.Kubeconfig, tp.url)
 			const timeout = 2 * time.Second
 			r := runProxy(t, kc, app.ProxyTestHooks{}, append(dumpArgs, "--request-timeout", timeout.String())...)
-			if r.code != 2 || r.stdout != "" {
-				t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.code, r.stdout, r.stderr)
+			if r.Code != 2 || r.Stdout != "" {
+				t.Fatalf("exit %d, stdout %q; want 2 and empty; stderr %q", r.Code, r.Stdout, r.Stderr)
 			}
-			if r.took > timeout+3*time.Second {
-				t.Fatalf("returned after %v, want within %v", r.took, timeout+3*time.Second)
+			if r.Took > timeout+3*time.Second {
+				t.Fatalf("returned after %v, want within %v", r.Took, timeout+3*time.Second)
 			}
 			requireUpgradeAbandoned(t, hits)
 			select {
@@ -287,7 +288,7 @@ func TestProxyDumpUpgradeHangsViaProxy(t *testing.T) {
 // signed by the kubeconfig's CA, discovery and the upgrade go through the
 // proxy, and the stalled upgrade is torn down.
 func TestProxyDumpViaHTTPSProxy(t *testing.T) {
-	env := newEnv(t, testenv.Options{Fixtures: []string{checkInstall}})
+	env := apptest.NewEnv(t, testenv.Options{Fixtures: []string{apptest.CheckInstall}})
 	hits := holdPortForward(t, env)
 	caPEM, serverTLS := testCA(t)
 	front, upgradeClosed := startTLSFront(t, env, serverTLS)
@@ -297,8 +298,8 @@ func TestProxyDumpViaHTTPSProxy(t *testing.T) {
 	})
 	const timeout = 2 * time.Second
 	r := runProxy(t, kc, app.ProxyTestHooks{}, append(dumpArgs, "--request-timeout", timeout.String())...)
-	if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "--request-timeout") {
-		t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and the deadline named", r.code, r.stdout, r.stderr)
+	if r.Code != 2 || r.Stdout != "" || !strings.Contains(r.Stderr, "--request-timeout") {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want 2, empty and the deadline named", r.Code, r.Stdout, r.Stderr)
 	}
 	requireUpgradeAbandoned(t, hits)
 	select {
@@ -386,18 +387,18 @@ func testCA(t *testing.T) ([]byte, *tls.Config) {
 
 // TestCheckAsReader: the kgwctl-reader ClusterRole from docs/rbac.yaml alone serves check.
 func TestCheckAsReader(t *testing.T) {
-	env := checkEnv(t, checkInstall, checkController, checkRouteBroken, rbacYAML, readerBinding)
-	admin := runCheck(t, env, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check")
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController, checkRouteBroken, rbacYAML, readerBinding)
+	admin := apptest.RunCheck(t, env, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check")
 	reader := *env
 	reader.Kubeconfig = env.AsUser(t, "kgwctl-test-reader")
-	r := runCheck(t, &reader, statsRegistry(fakeStats{}), fastHooks(metricsScraper{}), "check")
-	if admin.code != 1 || !strings.Contains(admin.stdout, "KGWUI-013") {
-		t.Fatalf("admin run: exit %d, want 1 with KGWUI-013\n%s", admin.code, admin.stdout)
+	r := apptest.RunCheck(t, &reader, apptest.StatsRegistry(apptest.FakeStats{}), apptest.FastHooks(apptest.MetricsScraper{}), "check")
+	if admin.Code != 1 || !strings.Contains(admin.Stdout, "KGWUI-013") {
+		t.Fatalf("admin run: exit %d, want 1 with KGWUI-013\n%s", admin.Code, admin.Stdout)
 	}
-	if r.code != admin.code || r.stderr != "" {
-		t.Fatalf("reader run: exit %d, stderr %q; want %d and empty", r.code, r.stderr, admin.code)
+	if r.Code != admin.Code || r.Stderr != "" {
+		t.Fatalf("reader run: exit %d, stderr %q; want %d and empty", r.Code, r.Stderr, admin.Code)
 	}
-	if got, want := normalizeTimes(r.stdout), normalizeTimes(admin.stdout); got != want {
+	if got, want := normalizeTimes(r.Stdout), normalizeTimes(admin.Stdout); got != want {
 		t.Fatalf("reader report differs from admin's\n--- reader ---\n%s\n--- admin ---\n%s", got, want)
 	}
 	// The scrapers above are faked, so ask the API server what the reader may do.

@@ -68,6 +68,10 @@ type Env struct {
 func ContextName(i int) string { return fmt.Sprintf("ctx-%d", i) }
 
 // shared is the package's envtest, started by the first New and stopped by Run.
+// FixtureAdvertiseAddress is the apiserver address envtest advertises: a
+// documentation address (RFC 5737), so no host address reaches test data.
+const FixtureAdvertiseAddress = "192.0.2.1"
+
 var shared struct {
 	mu        sync.Mutex
 	env       *envtest.Environment
@@ -125,6 +129,9 @@ func admin(t testing.TB, crdDirs []string) *rest.Config {
 		}
 		ctrllog.SetLogger(logr.Discard())
 		env := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: abs, ErrorIfPathMissing: true}}
+		// The apiserver otherwise advertises the host's network address in the
+		// default/kubernetes EndpointSlice, which lands in captured fixtures.
+		env.ControlPlane.GetAPIServer().Configure().Set("advertise-address", FixtureAdvertiseAddress)
 		cfg, err := env.Start()
 		if err != nil {
 			t.Fatalf("testenv: start envtest: %v", err)

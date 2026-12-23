@@ -17,7 +17,7 @@ In scope:
 
 ### Anti-goals
 - No API request for Secrets or ConfigMaps, enforced on every client (§6.1).
-- No controller admin capture. `/snapshots/xds` holds TLS private keys and inline credentials in clear; `/snapshots/krt` can return raw snapshots and ConfigMaps (§6.2).
+- kgwctl does not read controller admin paths (§6.2).
 - No replay system and no analyzer over a saved bundle. The manifest makes both possible later.
 - No upload, and no privileges beyond the user's own. kgwctl never creates RBAC objects.
 
@@ -164,7 +164,7 @@ kgwctl makes no API request for Secrets or ConfigMaps in Phase 4.
 Residual risk: derived artifacts carry values the controller resolved from Secrets, and logs can echo them. Redaction covers known structures and patterns (§7). The README says "It never requests Secrets or ConfigMaps from the API", with this residual risk next to it.
 
 ### 6.2 Controller admin
-No controller admin endpoint is requested. `/snapshots/xds` inlines listener TLS keys, backend client keys and AWS credentials, some as base64 proto bytes (kgateway v2.5.1 `pkg/kgateway/admin/xds_snapshot.go`, `irtranslator/fc.go`, `backend/aws.go`). `/snapshots/krt` can emit raw snapshots and returns every registered collection, including ConfigMaps. A whole-response capture waits for an audited projection.
+kgwctl does not read controller admin paths.
 
 ### 6.3 Envoy admin operations (D-025)
 `proxydump` sends only fixed operations. Each binds port, method, path and exact query. Callers pick an operation by constant; no API takes a path.
@@ -321,7 +321,7 @@ All six approved as recommended by the owner, 2026-11-22.
 1. **Helm values and Secret metadata.** Recommendation: no Secret reads in Phase 4; Envoy `/certs` covers certificate cases. An opt-in needs full Secret read, so it comes later, if support asks.
 2. **The `pods/log` grant.** Recommendation: a new optional Role `kgwctl-bundle-logs` next to the port-forward Role. It reads every pod's logs in its namespace. The reader ClusterRole stays as it is.
 3. **Header values in `proxy dump` (Phase 3).** `proxy dump` prints the raw config dump, so every header value appears in clear. Recommendation: run the config-dump redactor there too, with `--no-redact` for the owner's own debugging. That changes a shipped command.
-4. **kgateway upstream.** `/snapshots/xds` exposes private keys to anyone with port-forward in the install namespace. Recommendation: raise it privately with the maintainers, not in a public issue.
+4. **Controller admin paths.** kgwctl does not read controller admin paths.
 5. **Partial bundle exit code.** Recommendation: 0, with the stderr summary (§3.1).
 6. **D-025 and D-026** are proposed, pending approval.
 

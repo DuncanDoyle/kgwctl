@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/DuncanDoyle/kgwbundle"
+	"github.com/DuncanDoyle/xdsview/pkg/envoy/model"
 )
 
 // listenerSummary is bundle.listeners of a conformance fixture summary: the
@@ -191,6 +192,7 @@ func TestProxiesParse(t *testing.T) {
 		return `{"configs":[{"@type":"type.googleapis.com/envoy.admin.v3.ListenersConfigDump",` + lists + `}]}`
 	}
 	const errorEntry = `{"name":"l","error_state":{"details":"bad"}}`
+	const staticEntry = `{"listener":{"name":"admin"},"last_updated":"2026-01-02T03:00:00Z"}`
 	for _, tc := range []struct {
 		name, dump, reason string
 		eligible           bool
@@ -218,6 +220,10 @@ func TestProxiesParse(t *testing.T) {
 			reason: string(kgwbundle.ReasonListenersUndecodable), lost: true},
 		{name: "entry skipped, no list lost", dump: section(`"dynamic_listeners":[null,` + errorEntry + `]`),
 			reason: string(kgwbundle.ReasonListenersSkipped), eligible: true},
+		// The dynamic list is an object and a static entry is skipped: the count is still unknown.
+		{name: "list not a list beside a skipped static entry",
+			dump:   section(`"dynamic_listeners":{"name":"l"},"static_listeners":[` + staticEntry + `,{"listener":"x"}]`),
+			reason: string(kgwbundle.ReasonListenersSkipped), eligible: true, lost: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, gaps := onlyProxy(t, dumpArchive(t, tc.dump))
@@ -241,6 +247,42 @@ func TestProxiesParse(t *testing.T) {
 			}
 			if (len(gaps) > 0) != (tc.reason != "") {
 				t.Errorf("gaps = %+v", gaps)
+			}
+		})
+	}
+}
+
+// TestListenerFactsUnknownSkipped: xdsview's SkippedListenersUnknown decides a
+// lost list, whatever its warnings say, and a partial section alone does not.
+func TestListenerFactsUnknownSkipped(t *testing.T) {
+	skipped := model.Warning{Code: model.WarnListenerSkipped, Message: "skipped static listener L1"}
+	other := model.Warning{Code: model.WarnSectionSkipped, Message: "list did not decode"}
+	snap := func(unknown bool, listeners int, ws ...model.Warning) *model.Snapshot {
+		s := &model.Snapshot{Warnings: ws, Listeners: make([]model.Listener, listeners)}
+		s.Coverage.Sections = []model.SectionCoverage{{Type: listenersType, Status: model.CoveragePartial}}
+		s.Coverage.SkippedListenersUnknown = unknown
+		return s
+	}
+	for _, tc := range []struct {
+		name     string
+		snap     *model.Snapshot
+		want     kgwbundle.ListenerSections
+		wantLost bool
+	}{
+		{"list lost beside a skipped entry", snap(true, 1, other, skipped),
+			kgwbundle.ListenerSections{Used: 0, Last: 0, Decoded: true, Skipped: 1}, true},
+		{"list lost, no listener left", snap(true, 0, other),
+			kgwbundle.ListenerSections{Used: -1, Last: 0}, true},
+		{"entry skipped, no list lost", snap(false, 1, skipped),
+			kgwbundle.ListenerSections{Used: 0, Last: 0, Decoded: true, Skipped: 1}, false},
+		// A partial section with every listener decoded, such as a skipped HCM.
+		{"partial, nothing skipped", snap(false, 1),
+			kgwbundle.ListenerSections{Used: 0, Last: 0, Decoded: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, lost := listenerFacts(tc.snap)
+			if got != tc.want || lost != tc.wantLost {
+				t.Errorf("facts %+v, lost %v; want %+v, %v", got, lost, tc.want, tc.wantLost)
 			}
 		})
 	}

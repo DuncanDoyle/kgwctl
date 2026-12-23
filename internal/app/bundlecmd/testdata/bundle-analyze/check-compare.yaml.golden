@@ -1,0 +1,657 @@
+item:
+  bundle:
+    capture:
+      end: "2026-01-02T03:04:05Z"
+      start: "2026-01-02T03:04:05Z"
+    format: 1
+    producer:
+      commit: a1b2c3d
+      version: v0.1.0
+    scope:
+      allControllers: false
+      installs:
+      - chosen: detected
+        deployment: kgateway
+        discovery: all
+        namespace: kgateway-system
+      noEndpoints: false
+      workloadNamespaces:
+      - default
+      - kgateway-system
+  coverage:
+    collectors:
+    - name: resources
+      status: ok
+    - name: workloads
+      status: ok
+    - name: install
+      status: ok
+    - name: version
+      reason: flag
+      status: skipped
+    - name: api
+      status: ok
+    - name: check
+      status: ok
+    - name: logs
+      status: ok
+    - name: controller-metrics
+      status: partial
+    - name: proxy-metrics
+      status: ok
+    - name: proxy-admin
+      status: ok
+    finalization: complete
+    gaps:
+    - count: 2
+      kind: records
+      reason: status not ok
+    - kind: collector
+      reason: skipped
+      subject: version
+    - kind: collector
+      reason: partial
+      subject: controller-metrics
+    - kind: replica
+      reason: no record
+      subject: kgateway-system/http-6f7c9d8b4-ax0
+    items:
+    - path: controller/kgateway-system/kgateway-7d9f8b6c5-abcde/metrics.txt
+      reason: 400 Bad Request (BadRequest)
+      status: failed
+    - path: proxies/kgateway-system/http-6f7c9d8b4-ax0
+      reason: 'proxy Pod has no gateway.kgateway.dev/gateway-full-name annotation:
+        identity unverified, not captured'
+      status: failed
+    lists:
+    - domain: all-namespaces
+      id: l1
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backends
+      status: complete
+    - domain: all-namespaces
+      id: l2
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/backendconfigpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l3
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/directresponses
+      status: complete
+    - domain: all-namespaces
+      id: l4
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayextensions
+      status: complete
+    - domain: all-namespaces
+      id: l5
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/gatewayparameters
+      status: complete
+    - domain: all-namespaces
+      id: l6
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/listenerpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l7
+      reason: empty list cannot prove emptiness
+      resource: gateway.kgateway.dev/v1alpha1/trafficpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l8
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/backendtlspolicies
+      status: complete
+    - domain: all-namespaces
+      id: l9
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/grpcroutes
+      status: complete
+    - domain: all-namespaces
+      id: l13
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/listenersets
+      status: complete
+    - domain: all-namespaces
+      id: l14
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/referencegrants
+      status: complete
+    - domain: all-namespaces
+      id: l15
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tcproutes
+      status: complete
+    - domain: all-namespaces
+      id: l16
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/tlsroutes
+      status: complete
+    - domain: all-namespaces
+      id: l17
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.k8s.io/v1/udproutes
+      status: complete
+    - domain: all-namespaces
+      id: l18
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackends
+      status: complete
+    - domain: all-namespaces
+      id: l19
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies
+      status: complete
+    - domain: all-namespaces
+      id: l20
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xlistenersets
+      status: complete
+    - domain: all-namespaces
+      id: l21
+      reason: empty list cannot prove emptiness
+      resource: gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies
+      status: complete
+    memberLimit:
+      limit: 200000
+      refused: 0
+    metadata:
+    - clipped: false
+      name: manifest.json
+      present: true
+      valid: true
+    - clipped: false
+      name: errors.txt
+      present: true
+      valid: true
+    - clipped: false
+      name: redactions.json
+      present: true
+      valid: true
+    - clipped: false
+      name: run.log
+      present: true
+      valid: true
+    omissions:
+      collectors: 0
+      discoverySelectors: 0
+      discoveryUnwatched: 0
+      installs: 0
+      items: 0
+      outsideBound: 0
+      replicas: 0
+      truncated: false
+      workloadNamespaces: 0
+    proxyInventory:
+      replicas: 1
+      status: ok
+      valid: true
+    unknownFacts: []
+    verdict: incomplete
+  differences:
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-008
+      compareState: absent
+      id: f1-i44vsvg27aflfxqijgobvmazjm
+      install: kgateway-system.kgateway
+      severity: info
+  - class: undecided-offline
+    recorded:
+      code: KGWUI-008
+      compareState: absent
+      id: f1-ym4wesugh67nhljswyqoweuobj
+      install: kgateway-system.kgateway
+      severity: info
+  notEvaluated:
+  - offline-branches-unsupported
+  - logs
+  - stats
+  - metrics
+  - proxy-admin
+  proxies:
+  - convergence: unknown
+    endpoints: unknown
+    listeners: []
+    namespace: kgateway-system
+    pod: http-6f7c9d8b4-ax0
+    reason: no record
+    routes: unknown
+    routesReason: 'route joins are not decided from a bundle: redaction can make different
+      names match'
+    uid: 46fd09ca-8899-44a5-be4f-a7ba5015af93
+    usable: false
+  recomputed:
+    adapterRejections: []
+    compared: true
+    convergence: unknown
+    coverage:
+    - input: collector version
+      reason: skipped, 0 late
+    - input: collector controller-metrics
+      reason: partial, 0 late
+    - input: check/
+      reason: not evaluated yet
+    - input: controller/
+      reason: not evaluated yet
+    - input: controller/kgateway-system/kgateway-7d9f8b6c5-abcde/metrics.txt
+      reason: 'failed: 400 Bad Request (BadRequest)'
+    - input: proxies/kgateway-system/http-6f7c9d8b4-ax0
+      reason: 'failed: proxy Pod has no gateway.kgateway.dev/gateway-full-name annotation:
+        identity unverified, not captured'
+    - input: proxies/
+      reason: not evaluated yet
+    - input: cluster/crds.json
+      reason: usable, no annotation clipped; completeness not evaluated in this release
+    - input: resources/gateway.networking.k8s.io/Gateway
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.networking.k8s.io/GatewayClass
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: resources/gateway.networking.k8s.io/HTTPRoute
+      reason: 'not-collected: completeness not evaluated in this release'
+    - input: workloads/default/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: workloads/kgateway-system/events.yaml
+      reason: 'filtered: Events before the capture window left out'
+    - input: proxies
+      reason: 'not-collected: completeness not evaluated in this release'
+    evaluated:
+    - branch: not-ready
+      check: controller pods
+    - branch: controller
+      check: stuck rollouts
+    installs:
+    - branches:
+      - branch: access
+        check: cluster access
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: served
+        check: served kinds
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: scope
+        check: controller scope
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: not-ready
+        check: controller pods
+        codes:
+        - KGWUI-005
+        state: decided
+      - branch: status
+        check: resource status
+        codes:
+        - KGWUI-002
+        - KGWUI-003
+        - KGWUI-013
+        - KGWUI-014
+        - KGWUI-015
+        - KGWUI-017
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: status-target
+        check: resource status
+        codes:
+        - KGWUI-016
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: declared
+        check: resource status
+        codes:
+        - KGWUI-011
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: computed-trigger
+        check: resource status
+        codes:
+        - KGWUI-011
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: policy-target
+        check: resource status
+        codes:
+        - KGWUI-016
+        - KGWUI-012
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: proxy
+        check: gateway proxies
+        codes:
+        - KGWUI-006
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: self-managed
+        check: gateway proxies
+        codes:
+        - KGWUI-010
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: gauge
+        check: xDS rejects
+        codes:
+        - KGWUI-001
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: growth
+        check: xDS rejects
+        codes:
+        - KGWUI-001
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: restart-hold
+        check: xDS rejects
+        codes:
+        - KGWUI-001
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: unavailable
+        check: xDS rejects
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: unwatched
+        check: watched namespaces
+        codes:
+        - KGWUI-004
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: ambiguous
+        check: gateway ownership
+        codes:
+        - KGWUI-009
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: mismatch
+        check: scope matches controller
+        codes:
+        - KGWUI-007
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: unavailable
+        check: scope matches controller
+        codes:
+        - KGWUI-008
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: backend
+        check: backend status
+        codes:
+        - KGWUI-002
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: restarts
+        check: process restarts
+        codes:
+        - KGWUI-019
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: probes
+        check: probe failures
+        codes:
+        - KGWUI-020
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: controller
+        check: stuck rollouts
+        codes:
+        - KGWUI-021
+        state: decided
+      - branch: proxy
+        check: stuck rollouts
+        codes:
+        - KGWUI-021
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: skew
+        check: version skew
+        codes:
+        - KGWUI-022
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: warming
+        check: proxy config warming
+        codes:
+        - KGWUI-025
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: disconnected
+        check: proxy connection
+        codes:
+        - KGWUI-026
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: computed
+        check: computed views
+        codes:
+        - KGWUI-012
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: progress
+        check: status progress
+        codes:
+        - KGWUI-018
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: endpoints
+        check: backend endpoints
+        codes:
+        - KGWUI-023
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: withheld
+        check: withheld config
+        codes:
+        - KGWUI-024
+        reason: not decided offline in this release
+        state: could-not-check
+      - branch: released
+        check: withheld config
+        codes:
+        - KGWUI-024
+        reason: not decided offline in this release
+        state: could-not-check
+      findings:
+      - code: KGWUI-005
+        compare:
+          key: '["kgateway-system.kgateway","KGWUI-005","not-ready","apps","Deployment","kgateway-system","kgateway",""]'
+          reason: not-ready
+        id: f1-5xwani5tunmffmqygyu7f2xulv
+        install: kgateway-system.kgateway
+        message: Controller not ready (0 of 1 replicas)
+        resource:
+          group: apps
+          kind: Deployment
+          name: kgateway
+          namespace: kgateway-system
+        severity: error
+        slug: controller-not-ready
+      install: kgateway-system.kgateway
+      state: unknown
+    now: "2026-01-02T03:04:05Z"
+    ran: true
+    selection:
+      decided: 1
+      installs:
+      - chosen: detected
+        deployment: kgateway
+        found: kgateway-system.kgateway
+        namespace: kgateway-system
+      selected: 1
+      shortfall: 0
+    snellius: SNELLIUS
+  recorded:
+    check:
+      context: ctx-0
+      generatedAt: "2026-12-12T12:05:30.013891Z"
+      installs:
+      - checks:
+        - name: backend endpoints
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: backend status
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: cluster access
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: computed views
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: controller pods
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: controller scope
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: gateway ownership
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: gateway proxies
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: probe failures
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: process restarts
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: proxy config warming
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: proxy connection
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: resource status
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: controller metrics unavailable
+          name: scope matches controller
+          ok: false
+          pending: false
+          unavailable: ""
+        - name: served kinds
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: status progress
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: stuck rollouts
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: version skew
+          ok: true
+          pending: false
+          unavailable: ""
+        - name: watched namespaces
+          ok: true
+          pending: false
+          unavailable: ""
+        - error: no ready controller pod to scrape
+          name: withheld config
+          ok: false
+          pending: false
+          unavailable: failing
+        - error: no ready controller pod to scrape
+          name: xDS rejects
+          ok: false
+          pending: false
+          unavailable: ""
+        counts:
+          error: 1
+          info: 2
+          warning: 0
+        findings:
+        - code: KGWUI-005
+          compare:
+            key: '["kgateway-system.kgateway","KGWUI-005","not-ready","apps","Deployment","kgateway-system","kgateway",""]'
+            reason: not-ready
+          group: f1-rnm52ujzxj5ky7isqqpgyaosol
+          id: f1-5xwani5tunmffmqygyu7f2xulv
+          message: Controller not ready (0 of 1 replicas)
+          resource:
+            group: apps
+            kind: Deployment
+            name: kgateway
+            namespace: kgateway-system
+          severity: error
+          slug: controller-not-ready
+        - code: KGWUI-008
+          detail: no ready controller pod to scrape
+          group: f1-whuk3latj4ebrstftjtyg3kkd7
+          id: f1-i44vsvg27aflfxqijgobvmazjm
+          message: Could not check xDS rejects
+          severity: info
+          slug: signal-unavailable
+        - code: KGWUI-008
+          detail: controller metrics unavailable
+          group: f1-whuk3latj4ebrstftjtyg3kkd7
+          id: f1-ym4wesugh67nhljswyqoweuobj
+          message: Could not verify scope against the controller
+          severity: info
+          slug: signal-unavailable
+        groups:
+        - cause:
+            group: apps
+            kind: Deployment
+            name: kgateway
+            namespace: kgateway-system
+          findings:
+          - f1-5xwani5tunmffmqygyu7f2xulv
+          id: f1-rnm52ujzxj5ky7isqqpgyaosol
+        - findings:
+          - f1-i44vsvg27aflfxqijgobvmazjm
+          - f1-ym4wesugh67nhljswyqoweuobj
+          id: f1-whuk3latj4ebrstftjtyg3kkd7
+        install:
+          id: kgateway-system.kgateway
+          name: kgateway
+          namespace: kgateway-system
+          uid: a674d6dc-6b07-4247-abac-a96f235309db
+          version: 2.5.0
+        state: error
+      producer:
+        kgwctl: v0.1.0
+        module: github.com/DuncanDoyle/kgwctl
+        registry: stock
+        snellius: v0.10.0
+    counts:
+      error: 1
+      info: 2
+      warning: 0
+    generatedAt: "2026-12-12T12:05:30.013891Z"
+    incomplete: false
+    producer:
+      kgwctl: v0.1.0
+      module: github.com/DuncanDoyle/kgwctl
+      registry: stock
+      snellius: v0.10.0
+    schemaVersion: kgwctl.kgateway.dev/v1alpha2
+    usable: true
+kind: BundleAnalysis
+schemaVersion: kgwctl.kgateway.dev/v1alpha2

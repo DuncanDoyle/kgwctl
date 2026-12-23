@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DuncanDoyle/kgwbundle"
 	"github.com/DuncanDoyle/kgwctl/internal/view"
 )
 
@@ -51,40 +52,30 @@ func typeShape(t reflect.Type, prefix string, out map[string]string) {
 	}
 }
 
-// shapeMap flattens s as typeShape does.
-func shapeMap(s *shape, prefix, nullable string, out map[string]string) {
-	names := map[shapeKind]string{shapeString: "string", shapeBool: "boolean", shapeInt: "integer", shapeTime: "time",
-		shapeAnyObject: "any object", shapeList: "list", shapeObject: "object"}
-	out[prefix] = names[s.kind] + nullable
-	switch s.kind {
-	case shapeList:
-		shapeMap(s.elem, prefix+"[]", "", out)
-	case shapeObject:
-		for _, f := range s.fields {
-			n := ""
-			if f.nullable {
-				n = "?"
-			}
-			shapeMap(f.shape, prefix+"."+f.name, n, out)
-		}
-	}
-}
-
-// TestCheckShapeMirrorsView pins the recorded report's shape check to the
-// Check that kgwctl writes: a new or changed field in view.Check must be
-// mirrored, or R21 would stop checking it.
+// TestCheckShapeMirrorsView pins kgwbundle's shape check of the recorded
+// report to the Check that kgwctl writes: a new or changed field in
+// view.Check must be mirrored there, or R21 would stop checking it. A
+// lenient field (compare) is read by its own decoder, so any type, or none,
+// matches it.
 func TestCheckShapeMirrorsView(t *testing.T) {
-	want, got := map[string]string{}, map[string]string{}
+	want, got := map[string]string{}, kgwbundle.CheckReportShape()
 	typeShape(reflect.TypeFor[view.Check](), "", want)
-	shapeMap(checkShape, "", "", got)
+	lenient := func(k string) bool {
+		for p, v := range got {
+			if v == "lenient" && (k == p || strings.HasPrefix(k, p+".") || strings.HasPrefix(k, p+"[")) {
+				return true
+			}
+		}
+		return false
+	}
 	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s: view.Check has %s, checkShape has %q", k, v, got[k])
+		if got[k] != v && !lenient(k) {
+			t.Errorf("%s: view.Check has %s, kgwbundle's shape has %q", k, v, got[k])
 		}
 	}
 	for k, v := range got {
-		if _, ok := want[k]; !ok {
-			t.Errorf("%s: checkShape has %s, view.Check has none", k, v)
+		if _, ok := want[k]; !ok && v != "lenient" {
+			t.Errorf("%s: kgwbundle's shape has %s, view.Check has none", k, v)
 		}
 	}
 }

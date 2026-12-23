@@ -367,7 +367,7 @@ Text from the cluster (finding message and detail, evidence, check error and det
 | `installs` | InstallCheck[] | One entry per selected install, ordered by install ID. Always present, `[]` when none. |
 | `incomplete` | Input[] | Inputs the report depends on that are not `ok`. Absent when all are `ok`. |
 | `observation` | Observation | What `--live` saw during the run; absent without `--live`. |
-| `producer` | Producer | The tool versions that wrote the report; set on `check/check.json` in a bundle only, absent from `check -o json`. |
+| `producer` | Producer | The tool versions and build that wrote the report; set on `check/check.json` in a bundle only, absent from `check -o json`. |
 
 ### Producer
 
@@ -375,6 +375,8 @@ Text from the cluster (finding message and detail, evidence, check error and det
 |---|---|---|
 | `kgwctl` | string | The kgwctl version; `unknown` when the build sets none. |
 | `snellius` | string | The Snellius module version kgwctl is built with; `unknown` when the build has none or replaces the module with a local directory. |
+| `module` | string | Main module path of the binary that wrote the report, such as `github.com/DuncanDoyle/kgwctl` or a downstream main's; `unknown` when the build has none. Readers of older reports see `unknown`. |
+| `registry` | string | `stock`, or `custom` when the build passed its own registry (`cli.WithRegistry`). Readers of older reports see `unknown`. |
 
 ### InstallCheck
 
@@ -395,6 +397,7 @@ Text from the cluster (finding message and detail, evidence, check error and det
 | `namespace` | string | Namespace of the controller. |
 | `name` | string | Name of the controller. |
 | `version` | string | Controller version; absent when unknown. |
+| `uid` | string | UID of the controller Deployment the check resolved; set on `check/check.json` in a bundle only, absent from `check -o json`. |
 
 ### Counts
 
@@ -420,6 +423,14 @@ Text from the cluster (finding message and detail, evidence, check error and det
 | `evidence` | object | Typed evidence with a `kind` tag, passed through from the engine; absent when none. |
 | `nextSteps` | NextStep[] | Commands to learn more, with the kube context filled in; absent when none. |
 | `fix` | Fix | The one change the evidence leaves, when there is one. |
+| `compare` | Compare | Comparison key and reason, so offline analysis can match this finding with a recomputed one; absent when the engine gives none. |
+
+### Compare
+
+| Field | Type | Meaning |
+|---|---|---|
+| `key` | string | The engine's comparison key. The report passes through redaction, so a key can hold the redaction marker. |
+| `reason` | string | The engine's reason token. |
 
 ### CheckGroup
 
@@ -853,7 +864,7 @@ Once its output exists, `bundle` always writes an archive, except on an interrup
 
 Setup that can fail, such as reading the kubeconfig and creating the spool, comes before the output is created, so it leaves no file. The stderr summary names the failed collectors.
 
-`manifest.json` in a support bundle is one envelope with `kind: BundleManifest`. Every list in it is bounded and has an omitted count. When the manifest still would not fit its size cap, it is replaced by a minimal one with `truncated: true`: build, flags, times, finalization, `excluded`, the omitted counts, `memberLimit`, and the scope's namespace and up to 64 installs. The minimal manifest is under 1 MiB, below the smallest manifest cap. The types are those of the `github.com/DuncanDoyle/kgwbundle` module.
+`manifest.json` in a support bundle is one envelope with `kind: BundleManifest`. Every list in it is bounded and has an omitted count. When the manifest still would not fit its size cap, it is replaced by a minimal one with `truncated: true`: build, flags, times, finalization, `excluded`, the omitted counts (`foundOmitted` counts every found install), `memberLimit`, and the scope's namespace and up to 64 installs. The minimal manifest is under 1 MiB, below the smallest manifest cap. The types are those of the `github.com/DuncanDoyle/kgwbundle` module.
 
 ### BundleManifest
 
@@ -880,6 +891,66 @@ Setup that can fail, such as reading the kubeconfig and creating the spool, come
 | `truncated` | boolean | True for the minimal manifest. Absent otherwise. |
 | `memberLimit` | MemberLimit | The archive member limit and the items refused for it. Kept in the minimal manifest. |
 | `proxyInventory` | ProxyInventory | The outcome of the proxy Pod list. Absent when no inventory ran, for example when install detection failed, and in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
+| `guarantees` | string[] | Facts the writer vouches for. A fact without its guarantee is unknown. The writer always gives `labels-marked`: every `metadata.labels` value that redaction rewrote holds `[redacted]`, any other value is the API server's, and no label key is removed or renamed. It also covers `selectorsClipped`. The writer always gives `lists` too: `lists`, each item's `list` and each item's `observed` are recorded, so a bundle that lists nothing is told apart from an earlier writer's. `bundle` also gives `install-detection`: the scope's `detection` and `found` are recorded. Absent in bundles of earlier writers. Kept in the minimal and placeholder manifests. |
+| `lists` | ListOutcome[] | One outcome per built-in LIST. Absent in bundles of earlier writers, and in the minimal and placeholder manifests. |
+| `listsOmitted` | integer | Outcomes left out of `lists`. |
+
+### ListOutcome
+
+One outcome per built-in LIST that produces a population: resources, workloads (Deployments, Pods, Services, EndpointSlices, Events), the Namespace list in all-namespace mode, GatewayClasses in the install collector, and the CRD list. The proxy Pod list has `proxyInventory` instead. A GET, such as a Namespace under `-n` or an install's Deployment, is an independent read: its item has its own `observed`.
+
+An outcome is registered before the first request, accounted per page, and frozen when the collection deadline seals the bundle. Its status says what the writer placed, not what survives in the manifest: a reader that needs the population checks the committed items that name the list (kgwbundle `ProveList`). An empty custom-resource list never proves its domain empty.
+
+Before client-go's decoding is trusted, each page body is checked: `items` is an array, `metadata.continue` is absent or a string, `apiVersion` is the requested group version, `kind` is `<Kind>List` for a built-in kind (any other kind for a custom resource), and each item's `apiVersion` and `kind`, when present, are the requested ones. A page that fails fails the list with reason `undecodable`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | Unique in the bundle: `l1`, `l2`, …, in collector order. Items name it in `list`. |
+| `group` | string | The requested API group. Absent for the core group. |
+| `version` | string | The requested version. |
+| `resource` | string | The requested resource, plural. |
+| `kind` | string | The kind discovery gave for the resource. |
+| `domain` | string | `namespace` (one namespace), `all-namespaces` (a namespaced kind listed cluster-wide) or `cluster` (a cluster-scoped kind). |
+| `namespace` | string | The listed namespace, for `domain: namespace`. |
+| `shape` | string | `object` (whole objects), or `projection` for the Namespace files (name and labels) and `crds.json` (metadata only). |
+| `status` | string | `complete`, `filtered`, `incomplete`, `denied`, `failed` or `not-attempted`. |
+| `reason` | string | Why an incomplete, denied or failed list fell short: `dropped`, `late`, `in-flight`, `no-body`, `undecodable` or `error-after-page`. |
+| `pages` | integer | Pages accounted before the seal. |
+| `bodyReceived` | boolean | Whether a successful response delivered any body byte, even one that did not decode. |
+| `listed` | integer | Objects in the accounted pages. |
+| `written` | integer | Objects in the members placed in the archive. |
+| `members` | integer | Members due for the list, empty files included, fixed before the first is written. |
+| `excluded` | ListExclusion[] | Objects the writer's filters left out, per namespace and reason. |
+| `filters` | string[] | Filters applied, even when nothing matched: `keep`, `since` (Events, with `window.since`), `gateway-api-crds`. |
+| `listKind` | string | The `kind` of the list envelope the server returned. |
+| `observed` | Observed | From the first page's request being sent to the last byte of the last accounted page's body. Absent when no page was accounted. |
+
+The writer's status rules:
+
+- `complete`: every page answered, nothing excluded, no `since` filter, and every member placed with `written` equal to `listed`. A `keep` filter that excluded nothing still gives `complete`.
+- `filtered`: as `complete`, but something was excluded or the `since` filter applied, and `written` plus the exclusions equals `listed`. Events are always `filtered`.
+- `incomplete`: every page answered, but a member was not placed (reason `dropped`, or `late` when the seal came first) or objects were lost.
+- `denied`: a page got a 403. `failed`: another error or the deadline. Reason `no-body` when no page was accounted and no successful response sent a body byte; `error-after-page` after an accounted page; `undecodable` for a page that failed its checks; `in-flight` when the seal came while a page was in flight or between pages. A `failed` list may carry no reason: a successful response whose body was cut off mid-page, with `bodyReceived: true`.
+- `not-attempted`: registered, never sent.
+
+A reader may fall back to another read of the same objects only for `denied` or `failed` with reason `no-body`, `pages: 0` and `bodyReceived: false`, and only through the error item that names the outcome.
+
+### ListExclusion
+
+| Field | Type | Meaning |
+|---|---|---|
+| `namespace` | string | The namespace of the left-out objects. Absent for a cluster-scoped kind. |
+| `reason` | string | `ownership` or `scope` for the `keep` filter, `since` for Events outside the window, `gateway-api-crds` for other CRDs. |
+| `count` | integer | Objects left out. |
+
+### Observed
+
+A read window on kgwctl's clock, the clock of `start` and `capturedAt`, in UTC.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `start` | string | RFC3339 time the request was last written to the wire on the connection that answered it, never later than its response headers; a read whose transport reported no write or no response has no window: at the HTTP transport for LIST pages, GETs, log streams, metrics scrapes and discovery (the first request of `served.json`), and at the first write on the open tunnel for admin captures and `server_info.json`. |
+| `end` | string | RFC3339 time the last byte of the response body was read, before decoding and staging. |
 
 ### MemberLimit
 
@@ -934,6 +1005,67 @@ Values appear only for `-A`, `--all-controllers`, `--since`, `--tail`, `--timeou
 | `workloadNamespacesOmitted` | integer | Names left out of `workloadNamespaces`. |
 | `outsideBound` | string[] | Backend namespaces of kept routes in the `-n` bound that the bound leaves out. A scope exclusion: shown, not a gap. Nothing from them is requested and no item records them. Absent without `-n`. |
 | `outsideBoundOmitted` | integer | Names left out of `outsideBound`. Above zero the manifest is clipped, like the other omitted counts. |
+| `detection` | Detection | What install detection saw. Absent in bundles of earlier writers and in the minimal and placeholder manifests. |
+| `found` | FoundInstall[] | Every install detection resolved, selected or not. An empty list means detection found none; absent means not recorded, as when detection failed. |
+| `foundOmitted` | integer | Installs left out of `found`. Above zero the manifest is clipped. |
+
+### Detection
+
+The facts of install detection, with no verdict. kgwctl does not decide whether a scope proves which install owns a resource; that is the consumer's rule. No consumer may rule out a competing install unless `status` is `complete`, `found` is present, `foundOmitted` is `0` and `rejected` is `0` (kgwbundle `InstallDetection`). These conditions are necessary, not sufficient. Detection reads controller Deployments and Pods in every namespace, also under `-n`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `status` | string | `complete` when the Deployment and Pod inputs of detection were read whole and detection settled before its deadline, else `incomplete`. |
+| `reason` | string | Why detection is incomplete: `denied` (an input got a 403), `failed` (another error) or `loading` (an input or the load was cut by the deadline). A denial is named over a failure, and a failure over a deadline. |
+| `rejected` | integer | Candidates detection rejected though their reads succeeded, such as an install with an invalid ID. Their errors are not recorded, since they can quote cluster data. Absent when detection is incomplete, since the count is then unknown. |
+| `observed` | Observed | From the loader's start to detection settling. Every fact in `found` was read inside it. |
+| `watchSelectors` | WatchSelector[] | The controller Pod watch selectors that fed detection, one per detector. The Pods detection saw match at least one of them. |
+
+### WatchSelector
+
+| Field | Type | Meaning |
+|---|---|---|
+| `detector` | string | The detector's name. |
+| `selector` | string | Its controller Pod selector, rendered like `selectors` in DiscoveryScope. It gets the pattern pass, so a rewritten label value holds `[redacted]`. |
+
+### FoundInstall
+
+One install as detection saw it. The ID, selectors and `podTemplateHash` get the pattern pass, so a rewritten label value holds `[redacted]`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | The install ID detection resolved: the detector's custom ID, else `<namespace>.<name>`. `--install` and the recorded check report name the install by it. It gets the pattern pass, as the check report does; an ID that holds `[redacted]` cannot join check findings. Two found installs can share an ID, as a downstream detector's custom ID that equals another Deployment's default ID; the ID then names neither, and `--install` with it is a usage error. A found install without it is invalid. |
+| `namespace` | string | Namespace of the controller Deployment. |
+| `deployment` | string | Name of the controller Deployment. |
+| `uid` | string | The Deployment's UID. |
+| `generation` | integer | The Deployment's `metadata.generation`. |
+| `observedGeneration` | integer | The Deployment's `status.observedGeneration`. |
+| `podSelector` | string | The Deployment's `spec.selector`, rendered like `selectors` in DiscoveryScope. |
+| `detector` | string | The detector whose `Detect` returned the install during discovery. |
+| `controllerNames` | string[] | The GatewayClass controller names the detector claims for the install. |
+| `selected` | boolean | True for an install in the scope's `installs`. Absent otherwise. |
+| `discovery` | DiscoveryScope | The install's resolved scope. |
+| `scopeSource` | string | Where the scope came from: `pod` (a controller Pod's env), `template` (the Deployment's Pod template, when the loader held no Pod), `assumed` (no scope provider, so all namespaces) or `provider` (another registered scope provider). |
+| `scopeProvider` | string | The provider's name, for `provider`. |
+| `scopePod` | PodRef | The Pod the scope was read from, for `pod`; it is one of `pods`. A found install with source `pod` and no `scopePod` is invalid. |
+| `pods` | FoundPod[] | The Pods the loader held for the Deployment: those in its namespace that its `spec.selector` matches, among the Pods a watch selector matched. |
+
+### PodRef
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Pod name. |
+| `uid` | string | Pod UID. |
+
+### FoundPod
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Pod name. |
+| `uid` | string | Pod UID. |
+| `podTemplateHash` | string | The Pod's `pod-template-hash` label. |
+| `ready` | boolean | True when the Pod's Ready condition is true. Absent otherwise. |
+| `terminating` | boolean | True when the Pod has a deletion timestamp. Absent otherwise. |
 
 ### Install
 
@@ -950,8 +1082,9 @@ Values appear only for `-A`, `--all-controllers`, `--since`, `--tail`, `--timeou
 | Field | Type | Meaning |
 |---|---|---|
 | `mode` | string | `all`, `selectors`, `unknown` or `namespaces-unreadable`. |
-| `selectors` | string[] | Namespace selectors, at most 64 of at most 256 bytes each. Each one gets the pattern pass before the cut. |
+| `selectors` | string[] | Namespace selectors, at most 64 of at most 256 bytes each. Each one gets the pattern pass before the cut. An empty selector, which matches every namespace, is `<none>`. |
 | `selectorsOmitted` | integer | Selectors left out of `selectors`. |
+| `selectorsClipped` | integer | Selectors in `selectors` that were cut to 256 bytes. The scope is usable for assignment only as a whole: no selector omitted or clipped, and none holding `[redacted]`. |
 | `source` | string | Where the selectors were read from. |
 | `reason` | string | Why the mode is `unknown` or `namespaces-unreadable`. For `unknown`, one of these fixed codes: `invalid selector`, `invalid selector list`, `envFrom`, `valueFrom`, `no controller`, `no controller container` or `unresolved`. The controller's own error text is never recorded. |
 | `unwatched` | string[] | Names of namespaces the install does not watch. |
@@ -1021,7 +1154,9 @@ Values appear only for `-A`, `--all-controllers`, `--since`, `--tail`, `--timeou
 | `source` | ItemSource | Where the item came from. |
 | `status` | string | `ok`, `skipped`, `denied`, `disabled`, `failed`, `timeout` or `dropped`. |
 | `reason` | string | Why the item has its status, such as `no install`, `timeout` or `missing kind`. |
-| `redactions` | integer | Values redacted in the file. |
+| `redactions` | integer | Values redacted in the file. A value that redaction keeps, such as a boolean or a typed Pod field of the key-name rule ([threat model](bundle-threat-model.md#redaction-rules)), is not counted. |
+| `list` | string | The `id` of the list outcome whose objects the item holds. An error item of a failed LIST names it too. Absent for other items. |
+| `observed` | Observed | The item's own read window: a GET, a log, a metrics scrape, a config dump, stats, certs, `server_info.json` and `served.json`. A failed read keeps its window on its error record only when response headers (or, for a tunnel, response bytes) arrived. Absent for an item of a list, which uses its list's window, for computed items such as `check.json` and `version.json`, and for items of downstream collectors. |
 
 Some items stand for a file that was not written:
 
@@ -1079,9 +1214,11 @@ A CRD has `name`, `servedVersions` (string[], in the CRD's order), and `bundleVe
 Exit codes, first match wins:
 
 1. `2`: the archive can't be read.
-2. `1`: a recorded finding of severity `warning` or `error`, or a listener with Envoy error details (`status: rejected`, or any status with `error`). Info findings don't count.
-3. `2`: `coverage.verdict` is `incomplete`.
+2. `1`: a recorded finding of severity `warning` or `error`, a recomputed finding of severity `warning` or `error` in any install of `recomputed`, or a listener with Envoy error details (`status: rejected`, or any status with `error`). Info findings don't count. A recorded finding that the offline run clears, or leaves undecided, still counts.
+3. `2`: `coverage.verdict` is `incomplete`, offline gaps included.
 4. `0`: otherwise.
+
+The offline recompute only adds to rows 2 and 3. Against a kgwctl without it, an exit `1` stays `1`, a `2` can become `1` (a recomputed finding), and a `0` can become `1` or `2` (an offline gap). Nothing becomes `0`. A bundle whose manifest records a collector Snellius does not know always has an offline gap, since the controller is then not identified offline.
 
 ### BundleAnalysis
 
@@ -1091,9 +1228,52 @@ Exit codes, first match wins:
 | `coverage` | Coverage | What the bundle holds and lacks, and the verdict. Always present. |
 | `recorded` | Recorded | The check report saved at capture. Always present. |
 | `proxies` | AnalysisProxy[] | The inventoried proxy replicas, in manifest order. Always present, `[]` when none. |
-| `notEvaluated` | string[] | Evidence this version shows but never decides from: `offline-checks`, `logs`, `stats`, `metrics`, `proxy-admin` (Envoy admin output outside the config dump's listeners section). |
+| `notEvaluated` | string[] | Evidence this version shows but never decides from: `offline-checks` (while the offline run did not run) or `offline-branches-unsupported` (once it ran: the offline branches outside `recomputed.evaluated`), `logs`, `stats`, `metrics`, `proxy-admin` (Envoy admin output outside the config dump's listeners section). |
+| `recomputed` | Recomputed | The offline recompute of the archive on Snellius's stock checks. Always present. |
+| `differences` | Difference[] | The recorded and recomputed findings that are not the same in both. Absent when the comparison is skipped (no usable recorded report, or the run did not run); `[]` when it runs and nothing differs. |
 
-Recorded findings stay in `recorded.check`. They are never merged with findings this command derives.
+Recorded findings stay in `recorded.check` and recomputed ones in `recomputed`. The two lists are never merged.
+
+### Recomputed
+
+The offline run reads only the archive, with Snellius's stock registry. Only the branches in `evaluated` decide coverage; every other branch reads `could-not-check` in this release and is shown, not a gap.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ran` | boolean | Whether the run produced a result. |
+| `error` | string | Why it did not run: `no capture end`, the run's error, or `offline run panicked: …`. |
+| `snellius` | string | The Snellius version that computed the result. Absent when the run did not run. |
+| `now` | string | The run's clock: the capture end, RFC3339. Absent when the run did not run. |
+| `convergence` | string | Always `unknown`. Absent when the run did not run. |
+| `evaluated` | object[] | `check` and `branch` of the branches this version evaluates: `controller pods`/`not-ready` and `stuck rollouts`/`controller`. |
+| `installs` | RecomputedInstall[] | The result's installs. Always present, `[]` when none. |
+| `selection` | object | The capture's selected installs and how many results decided them: `installs` (`namespace`, `deployment`, `chosen`, and `found`, the detected install ID, on a bundle that guarantees install detection), `reason` (why the detection facts are not usable, once for the whole selection), `selected`, `decided` (result installs that decided every evaluated branch) and `shortfall`. Absent when the run did not run. No result install is labelled selected. |
+| `coverage` | object[] | Snellius's notes on the input it could not use: `input` and `reason`. Always present. Shown, not gaps. |
+| `adapterRejections` | object[] | Members the bundle adapter rejected: `source` and `reason`. Always present. Any is an `offline` gap. |
+| `compared` | boolean | Whether the recorded report was usable and compared. |
+
+### RecomputedInstall
+
+| Field | Type | Meaning |
+|---|---|---|
+| `install` | string | The engine's install ID. |
+| `state` | string | The offline roll-up; never `healthy`. |
+| `findings` | RecomputedFinding[] | The findings decided offline. Always present. |
+| `branches` | object[] | Every branch Snellius reports: `check`, `branch`, `codes`, `state` (`decided` or `could-not-check`) and `reason`, text for people, not a contract. |
+
+### RecomputedFinding
+
+`id`, `code`, `slug`, `severity`, `install`, `resource`, `message` and `detail` as in [CheckFinding](#checkfinding); `evidence` is the same projection of the typed facts; `compare` is the [Compare](#compare) key and reason. There are no next steps: those are commands against a cluster.
+
+### Difference
+
+| Field | Type | Meaning |
+|---|---|---|
+| `class` | string | `changed` (same key, another severity or reason token), `cleared-offline` (the key was assessed and nothing was found), `undecided-offline` (any other recorded entry), or `new-offline` (a recomputed finding no recorded entry has). |
+| `reason` | string | Why a finding the run cleared is shown as `undecided-offline`: `producer not stock`, `subject not the same object` or `subject UID not recorded`. |
+| `key` | string | The comparison key, when there is one. |
+| `recorded` | object | The recorded entry: `install`, `id`, `code`, `severity`, `resource` and `compareState` (`present`, `absent` or `unusable`). |
+| `recomputed` | RecomputedFinding | The recomputed finding. |
 
 ### AnalysisHeader
 
@@ -1138,6 +1318,31 @@ A field named in `unknown` is not recorded, so it reads as absent, not as its ze
 | `exclusions` | Exclusion[] | Objects left out on purpose. Shown, not gaps. |
 | `metadata` | object[] | `name`, `present`, `valid` and `clipped` for `manifest.json`, `errors.txt`, `redactions.json` and `run.log`. `redactions.json` also has `partial` when an entry lists its file only in part. |
 | `missing` | string[] | Inputs a format 0 bundle lacks. |
+| `lists` | ListCoverage[] | The valid list outcomes that do not prove their population, in manifest order. Absent when the bundle has no usable list facts; `[]` when every list proves. Shown, not gaps. |
+| `unknownFacts` | UnknownFact[] | The writer facts the bundle does not establish. Always present. Shown, not gaps. |
+
+### ListCoverage
+
+A list proves its population as kgwbundle's `ProveList` decides: a `complete` or `filtered` outcome whose committed members and entries match its counts. An empty list proves its domain empty only for a few built-in kinds, so an empty custom-resource list is shown here too.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | string | The outcome's ID in the manifest. |
+| `resource` | string | The request: `group/version/resource`, or `version/resource` for the core group. |
+| `domain`, `namespace` | string | `namespace` (with `namespace`), `all-namespaces` or `cluster`. |
+| `status`, `listReason` | string | The writer's status and reason token. |
+| `reason` | string | Why the bundle does not prove the list. |
+
+### UnknownFact
+
+| `fact` | When |
+|---|---|
+| `lists` | The writer does not guarantee list outcomes and read windows (`reason: fact not guaranteed by the writer`), the facts are unreadable (a minimal manifest or a malformed field), outcomes were cut (`reason: cut`, with `count`), or some outcomes are invalid (`reason: invalid outcome`, with `count`). |
+| `install-detection` | kgwbundle's `InstallDetection` gives a reason: no guarantee, detection unknown or incomplete, found installs missing or cut, or rejected candidates. No competing install can then be ruled out. |
+| `labels-marked` | The writer does not guarantee that rewritten label values hold the marker. No discovery scope is then whole. |
+| `discovery` | `subject` names an install, selected or found, whose discovery scope is not whole: another mode than `all` or `selectors`, no selector, selectors omitted or clipped, or a selector redacted or not rendered. |
+
+Each has `fact` and `reason`, and `subject` and `count` when they apply.
 
 ### Gap
 
@@ -1154,6 +1359,7 @@ The gap rule is conservative: it doesn't try to tell which evidence a failure af
 | `check-report` | `check/check.json` missing, not usable or `incomplete`. |
 | `missing-input` | An input a format 0 bundle lacks. |
 | `replica` | A proxy replica without a usable config dump, or whose listener evidence is incomplete. |
+| `offline` | `subject: run`: the offline run produced no result (`reason` as `recomputed.error`). `subject: selection`: fewer result installs decided every evaluated branch than the capture selected; `count` is the shortfall and `reason` the `could-not-check` reasons Snellius gave on those branches, text for people, not a contract. `subject: adapter-rejections`: the bundle adapter rejected members; `count` says how many. |
 
 Each gap has `kind`, and `subject`, `reason` and `count` when they apply.
 

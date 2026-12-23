@@ -12,21 +12,17 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/DuncanDoyle/kgwctl/internal/app"
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/testenv"
 )
 
 func TestMain(m *testing.M) { os.Exit(testenv.Run(m)) }
 
-func run(root *cobra.Command, args ...string) int {
-	root.SetArgs(args)
-	return app.Execute(root)
-}
-
 func TestContextFlagWins(t *testing.T) {
-	env := newEnv(t, testenv.Options{Contexts: 2})
+	env := apptest.NewEnv(t, testenv.Options{Contexts: 2})
 	var out, errb bytes.Buffer
 	root := app.NewRoot(app.Config{Out: &out, Err: &errb})
-	code := run(root, "--kubeconfig", env.Kubeconfig, "--context", testenv.ContextName(1), "version")
+	code := apptest.Run(root, "--kubeconfig", env.Kubeconfig, "--context", testenv.ContextName(1), "version")
 	if code != 0 {
 		t.Fatalf("exit %d, stderr: %s", code, errb.String())
 	}
@@ -46,7 +42,7 @@ func TestContextFlagWins(t *testing.T) {
 }
 
 func TestNamespaceDefaultsToContext(t *testing.T) {
-	env := newEnv(t, testenv.Options{Contexts: 2})
+	env := apptest.NewEnv(t, testenv.Options{Contexts: 2})
 	kc, err := clientcmd.LoadFromFile(env.Kubeconfig)
 	if err != nil {
 		t.Fatal(err)
@@ -90,14 +86,14 @@ func TestFlagsParse(t *testing.T) {
 		}}
 	}
 	root := app.NewRoot(app.Config{Commands: []*cobra.Command{probe()}})
-	if code := run(root, "-A", "-n", "ns", "--request-timeout", "5s", "--install", "a/b", "--all-controllers", "probe"); code != 0 {
+	if code := apptest.Run(root, "-A", "-n", "ns", "--request-timeout", "5s", "--install", "a/b", "--all-controllers", "probe"); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	if !got.AllNamespaces || got.Namespace != "ns" || got.RequestTimeout.Seconds() != 5 || got.Install != "a/b" || !got.AllControllers {
 		t.Errorf("flags = %+v", got)
 	}
 	root = app.NewRoot(app.Config{Commands: []*cobra.Command{probe()}})
-	if code := run(root, "probe"); code != 0 || got.RequestTimeout.Seconds() != 30 {
+	if code := apptest.Run(root, "probe"); code != 0 || got.RequestTimeout.Seconds() != 30 {
 		t.Errorf("default request timeout = %v, want 30s", got.RequestTimeout)
 	}
 }
@@ -106,7 +102,7 @@ func TestExecuteExitCodes(t *testing.T) {
 	var out, errb bytes.Buffer
 	boom := &cobra.Command{Use: "boom", RunE: func(*cobra.Command, []string) error { return errors.New("boom") }}
 	root := app.NewRoot(app.Config{Commands: []*cobra.Command{boom}, Out: &out, Err: &errb})
-	if code := run(root, "boom"); code != 1 {
+	if code := apptest.Run(root, "boom"); code != 1 {
 		t.Errorf("exit = %d, want 1", code)
 	}
 	if got := errb.String(); got != "Error: boom\n" {
@@ -120,7 +116,7 @@ func TestExecuteExitCodes(t *testing.T) {
 func TestExecuteUnknownFlagIsError(t *testing.T) {
 	var out, errb bytes.Buffer
 	root := app.NewRoot(app.Config{Out: &out, Err: &errb})
-	if code := run(root, "--nope"); code != 1 {
+	if code := apptest.Run(root, "--nope"); code != 1 {
 		t.Errorf("exit = %d, want 1", code)
 	}
 	if !strings.HasPrefix(errb.String(), "Error: ") || strings.Contains(errb.String(), "Usage:") || out.Len() != 0 {
@@ -159,7 +155,7 @@ func TestNegativeRequestTimeoutIsUsageError(t *testing.T) {
 		return err
 	}}
 	root := app.NewRoot(app.Config{Commands: []*cobra.Command{cmd}, Out: &out, Err: &errb})
-	if code := run(root, "--request-timeout=-1s", "probe"); code != 1 || !ran {
+	if code := apptest.Run(root, "--request-timeout=-1s", "probe"); code != 1 || !ran {
 		t.Errorf("exit = %d, ran = %v, want 1", code, ran)
 	}
 	if !strings.Contains(errb.String(), "Error: invalid --request-timeout") || out.Len() != 0 {

@@ -1,0 +1,891 @@
+{
+  "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
+  "kind": "BundleAnalysis",
+  "item": {
+    "bundle": {
+      "format": 1,
+      "producer": {
+        "version": "v0.1.0",
+        "commit": "a1b2c3d"
+      },
+      "capture": {
+        "start": "2026-01-02T03:04:05Z",
+        "end": "2026-01-02T03:04:05Z"
+      },
+      "scope": {
+        "allControllers": false,
+        "noEndpoints": false,
+        "installs": [
+          {
+            "namespace": "kgateway-system",
+            "deployment": "kgateway",
+            "chosen": "flag",
+            "discovery": "all"
+          }
+        ],
+        "workloadNamespaces": [
+          "default",
+          "kgateway-system"
+        ]
+      }
+    },
+    "coverage": {
+      "verdict": "complete",
+      "gaps": [],
+      "items": [],
+      "collectors": [
+        {
+          "name": "resources",
+          "status": "ok"
+        },
+        {
+          "name": "workloads",
+          "status": "ok"
+        },
+        {
+          "name": "install",
+          "status": "ok"
+        },
+        {
+          "name": "version",
+          "status": "ok"
+        },
+        {
+          "name": "api",
+          "status": "ok"
+        },
+        {
+          "name": "check",
+          "status": "ok"
+        },
+        {
+          "name": "logs",
+          "status": "ok"
+        },
+        {
+          "name": "controller-metrics",
+          "status": "ok"
+        },
+        {
+          "name": "proxy-metrics",
+          "status": "ok"
+        },
+        {
+          "name": "proxy-admin",
+          "status": "ok"
+        }
+      ],
+      "omissions": {
+        "items": 0,
+        "replicas": 0,
+        "collectors": 0,
+        "installs": 0,
+        "workloadNamespaces": 0,
+        "outsideBound": 0,
+        "discoverySelectors": 0,
+        "discoveryUnwatched": 0,
+        "truncated": false
+      },
+      "memberLimit": {
+        "limit": 200000,
+        "refused": 0
+      },
+      "proxyInventory": {
+        "status": "ok",
+        "replicas": 1,
+        "valid": true
+      },
+      "finalization": "complete",
+      "metadata": [
+        {
+          "name": "manifest.json",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "errors.txt",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "redactions.json",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        },
+        {
+          "name": "run.log",
+          "present": true,
+          "valid": true,
+          "clipped": false
+        }
+      ],
+      "lists": [
+        {
+          "id": "l1",
+          "resource": "gateway.kgateway.dev/v1alpha1/backends",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l2",
+          "resource": "gateway.kgateway.dev/v1alpha1/backendconfigpolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l3",
+          "resource": "gateway.kgateway.dev/v1alpha1/directresponses",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l4",
+          "resource": "gateway.kgateway.dev/v1alpha1/gatewayextensions",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l5",
+          "resource": "gateway.kgateway.dev/v1alpha1/gatewayparameters",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l6",
+          "resource": "gateway.kgateway.dev/v1alpha1/listenerpolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l7",
+          "resource": "gateway.kgateway.dev/v1alpha1/trafficpolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l8",
+          "resource": "gateway.networking.k8s.io/v1/backendtlspolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l9",
+          "resource": "gateway.networking.k8s.io/v1/grpcroutes",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l13",
+          "resource": "gateway.networking.k8s.io/v1/listenersets",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l14",
+          "resource": "gateway.networking.k8s.io/v1/referencegrants",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l15",
+          "resource": "gateway.networking.k8s.io/v1/tcproutes",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l16",
+          "resource": "gateway.networking.k8s.io/v1/tlsroutes",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l17",
+          "resource": "gateway.networking.k8s.io/v1/udproutes",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l18",
+          "resource": "gateway.networking.x-k8s.io/v1alpha1/xbackends",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l19",
+          "resource": "gateway.networking.x-k8s.io/v1alpha1/xbackendtrafficpolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l20",
+          "resource": "gateway.networking.x-k8s.io/v1alpha1/xlistenersets",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        },
+        {
+          "id": "l21",
+          "resource": "gateway.networking.x-k8s.io/v1alpha1/xtelemetrypolicies",
+          "domain": "all-namespaces",
+          "status": "complete",
+          "reason": "empty list cannot prove emptiness"
+        }
+      ],
+      "unknownFacts": []
+    },
+    "recorded": {
+      "usable": true,
+      "schemaVersion": "kgwctl.kgateway.dev/v1alpha2",
+      "producer": {
+        "kgwctl": "v0.1.0",
+        "snellius": "v0.10.0",
+        "module": "github.com/DuncanDoyle/kgwctl",
+        "registry": "stock"
+      },
+      "generatedAt": "2026-12-12T12:06:26.270133Z",
+      "incomplete": false,
+      "counts": {
+        "error": 0,
+        "warning": 1,
+        "info": 0
+      },
+      "check": {
+        "context": "ctx-0",
+        "generatedAt": "2026-12-12T12:06:26.270133Z",
+        "installs": [
+          {
+            "install": {
+              "id": "kgateway-system.kgateway",
+              "namespace": "kgateway-system",
+              "name": "kgateway",
+              "version": "2.5.0",
+              "uid": "e88e89e3-3a38-4629-8fd9-e208a9c2f8f5"
+            },
+            "state": "warning",
+            "counts": {
+              "error": 0,
+              "warning": 1,
+              "info": 0
+            },
+            "findings": [
+              {
+                "id": "f1-7ilf2stlkrleja4os7qxlw57x4",
+                "code": "KGWUI-009",
+                "slug": "ambiguous-ownership",
+                "severity": "warning",
+                "resource": {
+                  "group": "gateway.networking.k8s.io",
+                  "kind": "Gateway",
+                  "namespace": "kgateway-system",
+                  "name": "http"
+                },
+                "message": "Claimed by more than one controller install",
+                "detail": "[kgateway-system.kgateway kgw-dup.kgateway]",
+                "group": "f1-fqobskk6hu2r5cw7nced6uhepu"
+              }
+            ],
+            "groups": [
+              {
+                "id": "f1-fqobskk6hu2r5cw7nced6uhepu",
+                "cause": {
+                  "group": "gateway.networking.k8s.io",
+                  "kind": "Gateway",
+                  "namespace": "kgateway-system",
+                  "name": "http"
+                },
+                "findings": [
+                  "f1-7ilf2stlkrleja4os7qxlw57x4"
+                ]
+              }
+            ],
+            "checks": [
+              {
+                "name": "backend endpoints",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "backend status",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "cluster access",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "computed views",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "controller pods",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "controller scope",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "gateway ownership",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "gateway proxies",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "probe failures",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "process restarts",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "proxy config warming",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "proxy connection",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "resource status",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "scope matches controller",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "served kinds",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "status progress",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "stuck rollouts",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "version skew",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "watched namespaces",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              },
+              {
+                "name": "withheld config",
+                "ok": false,
+                "pending": false,
+                "unavailable": "not-on-version"
+              },
+              {
+                "name": "xDS rejects",
+                "ok": true,
+                "pending": false,
+                "unavailable": ""
+              }
+            ]
+          }
+        ],
+        "producer": {
+          "kgwctl": "v0.1.0",
+          "snellius": "v0.10.0",
+          "module": "github.com/DuncanDoyle/kgwctl",
+          "registry": "stock"
+        }
+      }
+    },
+    "proxies": [
+      {
+        "namespace": "kgateway-system",
+        "pod": "http-a",
+        "uid": "f7a4f9f8-1ef8-4674-8c12-8d3031bee771",
+        "owner": "kgateway-system/http",
+        "usable": true,
+        "sections": {
+          "used": 0,
+          "last": 0,
+          "decoded": true,
+          "skipped": 0,
+          "eligible": true,
+          "complete": true
+        },
+        "listeners": [
+          {
+            "id": "L0",
+            "name": "listener~8080",
+            "status": "active",
+            "lastUpdated": "2026-01-02T03:04:00Z"
+          }
+        ],
+        "routes": "unknown",
+        "routesReason": "route joins are not decided from a bundle: redaction can make different names match",
+        "convergence": "unknown",
+        "endpoints": "captured"
+      }
+    ],
+    "notEvaluated": [
+      "offline-branches-unsupported",
+      "logs",
+      "stats",
+      "metrics",
+      "proxy-admin"
+    ],
+    "recomputed": {
+      "ran": true,
+      "snellius": "SNELLIUS",
+      "now": "2026-01-02T03:04:05Z",
+      "convergence": "unknown",
+      "evaluated": [
+        {
+          "check": "controller pods",
+          "branch": "not-ready"
+        },
+        {
+          "check": "stuck rollouts",
+          "branch": "controller"
+        }
+      ],
+      "installs": [
+        {
+          "install": "kgateway-system.kgateway",
+          "state": "unknown",
+          "findings": [],
+          "branches": [
+            {
+              "check": "cluster access",
+              "branch": "access",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "served kinds",
+              "branch": "served",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "controller scope",
+              "branch": "scope",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "controller pods",
+              "branch": "not-ready",
+              "codes": [
+                "KGWUI-005"
+              ],
+              "state": "decided"
+            },
+            {
+              "check": "resource status",
+              "branch": "status",
+              "codes": [
+                "KGWUI-002",
+                "KGWUI-003",
+                "KGWUI-013",
+                "KGWUI-014",
+                "KGWUI-015",
+                "KGWUI-017"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "resource status",
+              "branch": "status-target",
+              "codes": [
+                "KGWUI-016"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "resource status",
+              "branch": "declared",
+              "codes": [
+                "KGWUI-011"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "resource status",
+              "branch": "computed-trigger",
+              "codes": [
+                "KGWUI-011"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "resource status",
+              "branch": "policy-target",
+              "codes": [
+                "KGWUI-016",
+                "KGWUI-012"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "gateway proxies",
+              "branch": "proxy",
+              "codes": [
+                "KGWUI-006"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "gateway proxies",
+              "branch": "self-managed",
+              "codes": [
+                "KGWUI-010"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "xDS rejects",
+              "branch": "gauge",
+              "codes": [
+                "KGWUI-001"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "xDS rejects",
+              "branch": "growth",
+              "codes": [
+                "KGWUI-001"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "xDS rejects",
+              "branch": "restart-hold",
+              "codes": [
+                "KGWUI-001"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "xDS rejects",
+              "branch": "unavailable",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "watched namespaces",
+              "branch": "unwatched",
+              "codes": [
+                "KGWUI-004"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "gateway ownership",
+              "branch": "ambiguous",
+              "codes": [
+                "KGWUI-009"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "scope matches controller",
+              "branch": "mismatch",
+              "codes": [
+                "KGWUI-007"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "scope matches controller",
+              "branch": "unavailable",
+              "codes": [
+                "KGWUI-008"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "backend status",
+              "branch": "backend",
+              "codes": [
+                "KGWUI-002"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "process restarts",
+              "branch": "restarts",
+              "codes": [
+                "KGWUI-019"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "probe failures",
+              "branch": "probes",
+              "codes": [
+                "KGWUI-020"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "stuck rollouts",
+              "branch": "controller",
+              "codes": [
+                "KGWUI-021"
+              ],
+              "state": "decided"
+            },
+            {
+              "check": "stuck rollouts",
+              "branch": "proxy",
+              "codes": [
+                "KGWUI-021"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "version skew",
+              "branch": "skew",
+              "codes": [
+                "KGWUI-022"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "proxy config warming",
+              "branch": "warming",
+              "codes": [
+                "KGWUI-025"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "proxy connection",
+              "branch": "disconnected",
+              "codes": [
+                "KGWUI-026"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "computed views",
+              "branch": "computed",
+              "codes": [
+                "KGWUI-012"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "status progress",
+              "branch": "progress",
+              "codes": [
+                "KGWUI-018"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "backend endpoints",
+              "branch": "endpoints",
+              "codes": [
+                "KGWUI-023"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "withheld config",
+              "branch": "withheld",
+              "codes": [
+                "KGWUI-024"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            },
+            {
+              "check": "withheld config",
+              "branch": "released",
+              "codes": [
+                "KGWUI-024"
+              ],
+              "state": "could-not-check",
+              "reason": "not decided offline in this release"
+            }
+          ]
+        }
+      ],
+      "selection": {
+        "installs": [
+          {
+            "namespace": "kgateway-system",
+            "deployment": "kgateway",
+            "chosen": "flag",
+            "found": "kgateway-system.kgateway"
+          }
+        ],
+        "selected": 1,
+        "decided": 1,
+        "shortfall": 0
+      },
+      "coverage": [
+        {
+          "input": "cluster/version.json",
+          "reason": "not evaluated yet"
+        },
+        {
+          "input": "proxies/",
+          "reason": "not evaluated yet"
+        },
+        {
+          "input": "check/",
+          "reason": "not evaluated yet"
+        },
+        {
+          "input": "controller/",
+          "reason": "not evaluated yet"
+        },
+        {
+          "input": "cluster/crds.json",
+          "reason": "usable, no annotation clipped; completeness not evaluated in this release"
+        },
+        {
+          "input": "resources/gateway.networking.k8s.io/Gateway",
+          "reason": "not-collected: completeness not evaluated in this release"
+        },
+        {
+          "input": "resources/gateway.networking.k8s.io/GatewayClass",
+          "reason": "not-collected: completeness not evaluated in this release"
+        },
+        {
+          "input": "resources/gateway.networking.k8s.io/HTTPRoute",
+          "reason": "not-collected: completeness not evaluated in this release"
+        },
+        {
+          "input": "workloads/default/events.yaml",
+          "reason": "filtered: Events before the capture window left out"
+        },
+        {
+          "input": "workloads/kgateway-system/events.yaml",
+          "reason": "filtered: Events before the capture window left out"
+        },
+        {
+          "input": "proxies",
+          "reason": "not-collected: completeness not evaluated in this release"
+        }
+      ],
+      "adapterRejections": [],
+      "compared": true
+    },
+    "differences": [
+      {
+        "class": "undecided-offline",
+        "recorded": {
+          "install": "kgateway-system.kgateway",
+          "id": "f1-7ilf2stlkrleja4os7qxlw57x4",
+          "code": "KGWUI-009",
+          "severity": "warning",
+          "resource": {
+            "group": "gateway.networking.k8s.io",
+            "kind": "Gateway",
+            "namespace": "kgateway-system",
+            "name": "http"
+          },
+          "compareState": "absent"
+        }
+      }
+    ]
+  }
+}

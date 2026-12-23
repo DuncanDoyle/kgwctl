@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DuncanDoyle/snellius/pkg/engine"
 	corev1 "k8s.io/api/core/v1"
 
+	"github.com/DuncanDoyle/snellius/pkg/engine"
+
+	"github.com/DuncanDoyle/kgwctl/internal/app/apptest"
 	"github.com/DuncanDoyle/kgwctl/internal/observe"
 )
 
@@ -33,7 +35,7 @@ func (s switchScraper) Scrape(ctx context.Context, p *corev1.Pod, port int32) (i
 	case scrapeFail:
 		return nil, errors.New("the server does not allow access to the requested resource")
 	}
-	return metricsScraper{}.Scrape(ctx, p, port)
+	return apptest.MetricsScraper{}.Scrape(ctx, p, port)
 }
 
 // observedEntry is the part of an ObservedFinding these tests read.
@@ -49,10 +51,10 @@ type observedEntry struct {
 // sets the mode and steps the clock until a published model satisfies want.
 func switchRun(t *testing.T, timeout string) (*liveRig, *atomic.Int32, func(int32, func(*engine.Published) bool)) {
 	t.Helper()
-	env := checkEnv(t, checkInstall, checkController)
+	env := apptest.CheckEnv(t, apptest.CheckInstall, apptest.CheckController)
 	mode := &atomic.Int32{}
 	published := make(chan *engine.Published, 100000)
-	h := fastHooks(switchScraper{mode})
+	h := apptest.FastHooks(switchScraper{mode})
 	h.Published = func(p observe.Publication) { published <- p.Published }
 	r := startLive(t, env, liveOpts{}, h, "--timeout", timeout, "-o", "json")
 	to := func(m int32, want func(*engine.Published) bool) {
@@ -116,12 +118,12 @@ func TestLiveRejectionThenScrapeFails(t *testing.T) {
 	to(scrapeReject, has001)
 	to(scrapeFail, func(p *engine.Published) bool { return !has001(p) && xdsDown(p) })
 	res := r.finish()
-	f := observed001(t, res.stdout)
+	f := observed001(t, res.Stdout)
 	if f.ClearedAt != nil || f.LostAt == nil || f.LostAt.Before(f.FirstSeen) {
-		t.Errorf("001 cleared %v lost %v, want lost after first seen and not cleared:\n%s", f.ClearedAt, f.LostAt, res.stdout)
+		t.Errorf("001 cleared %v lost %v, want lost after first seen and not cleared:\n%s", f.ClearedAt, f.LostAt, res.Stdout)
 	}
 	if len(f.Evidence) == 0 {
-		t.Errorf("001 lost its evidence:\n%s", res.stdout)
+		t.Errorf("001 lost its evidence:\n%s", res.Stdout)
 	}
 	p := r.progress.String()
 	if strings.Contains(p, "CLEARED  KGWUI-001") || !strings.Contains(p, "UNKNOWN  KGWUI-001") {
@@ -135,12 +137,12 @@ func TestLiveRejectionThenCleanScrape(t *testing.T) {
 	to(scrapeReject, has001)
 	to(scrapeClean, func(p *engine.Published) bool { return !has001(p) })
 	res := r.finish()
-	f := observed001(t, res.stdout)
+	f := observed001(t, res.Stdout)
 	if f.ClearedAt == nil || f.LostAt != nil {
-		t.Errorf("001 cleared %v lost %v, want cleared:\n%s", f.ClearedAt, f.LostAt, res.stdout)
+		t.Errorf("001 cleared %v lost %v, want cleared:\n%s", f.ClearedAt, f.LostAt, res.Stdout)
 	}
 	if len(f.Evidence) == 0 {
-		t.Errorf("cleared 001 lost its evidence:\n%s", res.stdout)
+		t.Errorf("cleared 001 lost its evidence:\n%s", res.Stdout)
 	}
 	if !strings.Contains(r.progress.String(), "CLEARED  KGWUI-001") {
 		t.Errorf("progress has no CLEARED line for 001:\n%s", r.progress.String())

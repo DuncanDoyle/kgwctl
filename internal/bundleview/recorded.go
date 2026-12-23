@@ -2,7 +2,6 @@ package bundleview
 
 import (
 	"encoding/json"
-	"fmt"
 	"sync/atomic"
 	"time"
 
@@ -48,10 +47,12 @@ type RecordedInstall struct {
 
 // RecordedFinding is one recorded finding, as written.
 type RecordedFinding struct {
-	Severity string
-	Code     string
-	Resource *RecordedRef
-	Message  string
+	// Install and ID name the finding as a difference's recorded entry does.
+	Install, ID string
+	Severity    string
+	Code        string
+	Resource    *RecordedRef
+	Message     string
 }
 
 // RecordedRef is the object a recorded finding is about.
@@ -74,19 +75,14 @@ func (r Recorded) HasFinding() bool {
 	return r.Usable && (r.Counts.Error > 0 || r.Counts.Warning > 0)
 }
 
-// Finding severities of a Check report.
-const (
-	severityError   = "error"
-	severityWarning = "warning"
-	severityInfo    = "info"
-)
-
 // newRecorded reads the recorded check report of b.
 func newRecorded(b *kgwbundle.Bundle) Recorded { return decodeRecorded(b).r }
 
 // recordedResult is the recorded report and why it is not evidence.
 type recordedResult struct {
-	r      Recorded
+	r Recorded
+	// report is DecodeCheck's result, which the offline adapter flattens.
+	report kgwbundle.CheckReport
 	reason kgwbundle.Reason
 	err    error
 }
@@ -98,103 +94,39 @@ var recordedDecodes atomic.Int64
 // evidence. Coverage uses the same result, so the two never disagree.
 func decodeRecorded(b *kgwbundle.Bundle) recordedResult {
 	recordedDecodes.Add(1)
-	r, reason, err := readRecorded(b)
-	return recordedResult{r, reason, err}
+	// kgwbundle's shared validation: bundle analyze accepts and refuses the same reports as every other reader.
+	rep, ev, reason := kgwbundle.DecodeCheck(b)
+	if reason != "" {
+		return recordedResult{r: unusable(reason, ev.Err), reason: reason, err: ev.Err}
+	}
+	return recordedResult{r: readRecorded(rep), report: rep}
 }
 
-func readRecorded(b *kgwbundle.Bundle) (Recorded, kgwbundle.Reason, error) {
-	producer, ev, reason := kgwbundle.DecodeCheckProducer(b)
-	if reason != "" {
-		return unusable(reason, ev.Err)
-	}
-	var env struct {
-		SchemaVersion string          `json:"schemaVersion"`
-		Item          json.RawMessage `json:"item"`
-	}
-	if ev, reason = kgwbundle.DecodeEvidence(b, kgwbundle.CheckPath, kgwbundle.ContentJSON, &env); reason != "" {
-		return unusable(reason, ev.Err)
-	}
-	invalid := func(format string, args ...any) (Recorded, kgwbundle.Reason, error) {
-		return unusable(kgwbundle.ReasonInvalidPayload, fmt.Errorf("%w: "+format, append([]any{kgwbundle.ErrInvalidPayload}, args...)...))
-	}
-	if !knownCheckSchemas[env.SchemaVersion] {
-		return invalid("unknown schema version %q", env.SchemaVersion)
-	}
-	if err := validateShape(env.Item, checkShape); err != nil {
-		return invalid("%v", err)
-	}
-	// Only what the view shows is decoded; the rest, observation included, stays raw in Check.
-	var item struct {
-		GeneratedAt time.Time  `json:"generatedAt"`
-		Incomplete  []struct{} `json:"incomplete"`
-		Installs    []struct {
-			Install struct {
-				Namespace string `json:"namespace"`
-				Name      string `json:"name"`
-			} `json:"install"`
-			State    string  `json:"state"`
-			Counts   *Counts `json:"counts"`
-			Findings []struct {
-				Severity string `json:"severity"`
-				Code     string `json:"code"`
-				Resource *struct {
-					Kind      string `json:"kind"`
-					Namespace string `json:"namespace"`
-					Name      string `json:"name"`
-				} `json:"resource"`
-				Message string `json:"message"`
-			} `json:"findings"`
-		} `json:"installs"`
-	}
-	if err := json.Unmarshal(env.Item, &item); err != nil {
-		return invalid("%v", err)
-	}
-	r := Recorded{Usable: true, SchemaVersion: env.SchemaVersion, Producer: producer, GeneratedAt: item.GeneratedAt,
-		Check: env.Item, Incomplete: len(item.Incomplete) > 0, incomplete: len(item.Incomplete)}
-	for i, in := range item.Installs {
-		// The entries decide; stored counts must match them exactly.
-		var seen Counts
-		ri := RecordedInstall{Namespace: in.Install.Namespace, Name: in.Install.Name, State: in.State}
+// readRecorded is the view of a report DecodeCheck accepted.
+func readRecorded(rep kgwbundle.CheckReport) Recorded {
+	r := Recorded{Usable: true, SchemaVersion: rep.SchemaVersion, Producer: rep.Producer, GeneratedAt: rep.GeneratedAt,
+		Check: rep.Item, Incomplete: rep.Incomplete > 0, incomplete: rep.Incomplete}
+	for _, in := range rep.Installs {
+		ri := RecordedInstall{Namespace: in.Namespace, Name: in.Name, State: in.State}
 		for _, f := range in.Findings {
-			rf := RecordedFinding{Severity: f.Severity, Code: f.Code, Message: f.Message}
+			rf := RecordedFinding{Install: f.Install, ID: f.ID, Severity: f.Severity, Code: f.Code, Message: f.Message}
 			if f.Resource != nil {
 				rf.Resource = &RecordedRef{Kind: f.Resource.Kind, Namespace: f.Resource.Namespace, Name: f.Resource.Name}
 			}
 			ri.Findings = append(ri.Findings, rf)
-			switch f.Severity {
-			case severityError:
-				seen.Error++
-			case severityWarning:
-				seen.Warning++
-			case severityInfo:
-				seen.Info++
-			default:
-				return invalid("install %d has a finding of severity %q", i, f.Severity)
-			}
-		}
-		if in.Counts == nil || *in.Counts != seen {
-			return invalid("install %d: counts %+v do not match its findings %+v", i, in.Counts, seen)
 		}
 		r.Installs = append(r.Installs, ri)
-		// Sums of entry counts, which the report's size bounds.
-		r.Counts.Error += seen.Error
-		r.Counts.Warning += seen.Warning
-		r.Counts.Info += seen.Info
+		r.Counts.Error += in.Counts.Error
+		r.Counts.Warning += in.Counts.Warning
+		r.Counts.Info += in.Counts.Info
 	}
-	return r, "", nil
+	return r
 }
 
-// knownCheckSchemas are the Check envelope versions this reader interprets;
-// v1alpha1 and v1alpha2 share the Check shape.
-var knownCheckSchemas = map[string]bool{
-	"kgwctl.kgateway.dev/v1alpha1": true,
-	"kgwctl.kgateway.dev/v1alpha2": true,
-}
-
-func unusable(reason kgwbundle.Reason, err error) (Recorded, kgwbundle.Reason, error) {
+func unusable(reason kgwbundle.Reason, err error) Recorded {
 	r := Recorded{Reason: string(reason)}
 	if err != nil {
 		r.Error = err.Error()
 	}
-	return r, reason, err
+	return r
 }
